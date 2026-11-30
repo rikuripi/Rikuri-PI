@@ -13,7 +13,7 @@ What matters, what you must never do, how far to go, and when to stop. How each 
 
 Never, unless the owner says so for this task:
 
-- **The live node.** Do not enter, run anything in, or change `/home/junc/rikuri/rikurinode`. Do not start, stop or exec into containers, or run `lncli`, `bitcoin-cli`, `systemctl` or `sudo` against the node. Run tests and the gate inside the outer test-safety layer the Build Records name (today rikuripi/rikurinode's `scripts/quality/safe-run.sh`).
+- **The live node.** Do not enter, run anything in, or change `/home/junc/rikuri/rikurinode`. Do not start, stop or exec into containers, or run `lncli`, `bitcoin-cli`, `systemctl` or `sudo` against the node. Run tests and the gate inside the outer test-safety layer the Build Records name (today rikuripi/rikurinode's `scripts/quality/safe-run.sh`). On a host with no live node, such as the owner's agent server (`srv2208811`), the gate runs directly (owner, 2026-11-29).
 - **Secrets.** Do not read secret files (`.env`, keys, cookies, macaroons, tokens), print credentials, or search where a secret file could be read. For repository-wide searches use `git grep`.
 - **Git and GitHub.** No push to `main`, force-push, merge, or change to branch protection or repository settings. Commit, push and open a PR only when the Task Contract or the owner allows it. `main` changes only by pull request with `Full gate (Ubuntu)` green.
 - **Other work and user data.**
