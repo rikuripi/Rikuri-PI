@@ -8,7 +8,7 @@
 | Base | `490883c5d91bd3e45388e42c4dac815e3deed2de` (`main` = fetched `origin/main`) |
 | Stage Gate | None changed; Foundation-0 remains under Stage Plan v2.1 |
 | Related ADR / requirement | Proposed ADR 0008; ADR 0007; MEM/KNOW/MISSION and CognitiveRecipe overlap |
-| Status | IN PROGRESS |
+| Status | NEEDS_OWNER_DECISION — reconciliation published; architecture not adopted |
 
 ## 1. Plan
 
@@ -48,7 +48,9 @@ N/A: document reconciliation, not a defect fix.
 
 ## 5. Close Out
 
-- Local reconciliation and documentation checks complete; publication and observed CI state pending.
+- Local reconciliation and documentation checks complete. Published [PR #47](https://github.com/rikuripi/Rikuri-PI/pull/47), base `main`, head `docs/paideia-reconciliation-2026-12-01`; GitHub read-back confirmed OPEN and head `f3ee14a55cec439cdbacccdff4d45fb14eca4201`, matching `git ls-remote`.
+- `gh pr checks 47 --watch --interval 15` observed **Full gate (Ubuntu): Pass**, duration 1m30s, [CI run 46577616230](https://github.com/rikuripi/Rikuri-PI/actions/runs/46577616230/job/142403945277), on that published revision. macOS core was skipped by existing PR workflow policy, not tested here. This close-out receipt is a subsequent documentation-only commit; its current-head check result is recorded on the PR after publication rather than inferred from the earlier green run.
+- The staged diff, pre-commit secret scan and documentation checks passed before the source/intake commit. The documentation checker is rerun for this receipt; the full gate on the final head is checked separately through GitHub.
 - No deploy, no stage completion, no implementation claims. No user data or other session work deleted; original handoff unchanged. No third-party dependency, installer, code or experimental model execution.
 - Architectural acceptance remains an explicit owner decision. Keep the task PR unmerged; normative integration and research are not started.
 
