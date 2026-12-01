@@ -1,0 +1,39 @@
+{
+  "status": "Preserved handoff sources, not an accepted architecture baseline",
+  "source_directory": "/home/hermes/rikuri-handoff",
+  "received_date": "2026-12-01",
+  "source_prepared_date": "2026-11-30",
+  "baseline_commit": "490883c5d91bd3e45388e42c4dac815e3deed2de",
+  "files": [
+    {
+      "name": "Rikuri_Architecture_Reconciliation_Instructions.md",
+      "bytes": 8264,
+      "sha256": "e6e8c6cc791c7d5df7af434ca093648b1f4e683e9f600a2e3cb11c686d2ffd85"
+    },
+    {
+      "name": "Rikuri_Decision_Genealogy_and_Context_Narrative.md",
+      "bytes": 21847,
+      "sha256": "d7d6df147f1b5a05db5c676cf8170710e4632e5d21cbaf5c7648b1bb2a5c80e6"
+    },
+    {
+      "name": "Rikuri_Intent_Adaptive_Skills_Architecture.md",
+      "bytes": 10506,
+      "sha256": "985bafd45ce731f4da01b4c33ad15cf22785738c4ecfa3e1740a427389fbc9f3"
+    },
+    {
+      "name": "Rikuri_PIV_Intellectual_Evolution_Addendum.md",
+      "bytes": 8552,
+      "sha256": "2dc003fc3185bf5f9eac7fe71089e9c24815f214cbc157a9927edccb7b46b286"
+    },
+    {
+      "name": "Rikuri_Paideia_Charter.md",
+      "bytes": 9427,
+      "sha256": "00f842a26377e05b57e8341c7ff8a6e744d9fe3670f5ffdec1ebf31283b9ddc3"
+    },
+    {
+      "name": "Rikuri_Paideia_Research_and_Implementation_Plan.md",
+      "bytes": 8578,
+      "sha256": "dac49926152191cb3563b304c1d6ca66a63491562857dca6ba46a7d06a17ef8e"
+    }
+  ]
+}

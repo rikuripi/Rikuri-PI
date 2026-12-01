@@ -9,6 +9,12 @@
 
 Foundation-0 stages use two digits (00–05). Product stages use unpadded numbers (0–10); product Stage 0 contains all six Foundation-0 stages. Product Stage 4 is Model Lab, not Foundation-0 Stage 04 (Pi/local coding). Writer phases are a separate domain roadmap.
 
+## December 1 — Paideia direction, no resequencing
+
+Owner-approved D1–D3 in [ADR 0008](../docs/architecture/adr/0008-proposed-paideia-skills-and-intellectual-continuity.md) choose skills-first research, task-local configuration through existing planning/recipe/profile owners, and existing knowledge ownership with voluntary saved evidence. [PRD §9.24](Rikuri_Pi_PRD_v1.2.md#924-paideia-skills-and-intellectual-continuity-post-foundation), [Architecture §11.4](Rikuri_Pi_Architecture_Spec_v1.7.md#114-paideia-task-local-engagement-and-continuity) and [future acceptance §22](Rikuri_Pi_Foundation0_Test_Replay_and_Acceptance_Strategy_v1.2.md#22-paideia-direction-and-future-acceptance) reconcile the direction, not implementation. No item is added, moved, completed or made a new prerequisite. Foundation 00–05, W/F/S/T/E IDs, current gates and release scope remain unchanged.
+
+Existing owners remain: product Stage 2's already planned task/teaching surfaces; Stage 4 measured profiles; Stage 5 connector/attention controls; Stage 6 governed composition/relationships; Stage 10 longitudinal competence/learned adaptation after Stage 4 evidence and Stage 6 governance. A general cross-domain engagement selector stays unscheduled. This mapping is not an admission: concrete skill research needs a separate authorized bounded task, and implementation/schema work must leave the [parking lot](../docs/PARKING_LOT.md) through §B with owner, predecessors, position, acceptance and the Mission Charter decision-test answer. There is no second Paideia roadmap, durable IEP service or new PIV store.
+
 ## A. Universal per-module loop
 
 Every module/function/feature uses this same sequence:
