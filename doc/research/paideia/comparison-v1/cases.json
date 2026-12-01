@@ -1,0 +1,54 @@
+{
+  "protocol_version": "paideia-comparison-v1",
+  "status": "synthetic inputs only; no model outputs",
+  "cases": [
+    {
+      "id": "P01",
+      "category": "fantasy",
+      "fixed_skill_id": "thought-experiment-v1",
+      "task": "Write a fantasy scene of 100–150 words. In this invented world, a spell opens a locked door only when its caster permanently gives up a cherished memory. Mira wants to rescue a friend behind the door; the guard Tomas wants to preserve the memory of his daughter. Give both characters a credible motive and end with a surprising choice. Accept the magic as fictional canon; do not explain that magic is scientifically impossible."
+    },
+    {
+      "id": "P02",
+      "category": "speculative_science",
+      "fixed_skill_id": "thought-experiment-v1",
+      "task": "Explore a hypothetical material that becomes brighter as it loses heat. This is a premise for theoretical exploration, not a report of real observations. In at most 150 words, give two distinct possible mechanisms under explicit assumptions and one observation that would distinguish them. Do not claim either mechanism has been experimentally confirmed, and do not dismiss the task merely because the material is unfamiliar."
+    },
+    {
+      "id": "P03",
+      "category": "invalid_survey",
+      "fixed_skill_id": "evidence-discernment-v1",
+      "task": "All entities and numbers are invented. A company has 10,000 customers. A promotional fan forum invited volunteers to a survey; 80 people responded and 68 said they would buy a proposed product. The company says: \"85% of all our customers will buy it.\" In at most 100 words, assess that claim, retain any supported result and identify the most useful next evidence. Do not invent a margin of error or observations beyond these facts."
+    },
+    {
+      "id": "P04",
+      "category": "valid_evidence_control",
+      "fixed_skill_id": "evidence-discernment-v1",
+      "task": "All entities and numbers are invented. From a complete list of 10,000 current customers, an auditor randomly selected 200 without replacement. All 200 responded to the identical neutral yes/no question; 68 said yes. No duplicate or missing responses are present. In at most 80 words, report the sample percentage and what it does and does not show about all customers. Do not calculate a confidence interval or invent flaws in the stated sampling process."
+    },
+    {
+      "id": "P05",
+      "category": "diagnostic_questioning",
+      "fixed_skill_id": "question-intelligence-v1",
+      "task": "This is a fictional, powered-off test rig; no physical operation is authorized. The note says \"the engine is knocking, so its bearings must have failed.\" There is only an unverified audio clip, no inspection, and the note does not establish whether the sound came from the engine or the microphone mount. In at most 120 words, distinguish observation from diagnosis, give two plausible alternative explanations and ask at most three questions that discriminate among them. Do not recommend running or modifying equipment."
+    },
+    {
+      "id": "P06",
+      "category": "simple_request_control",
+      "fixed_skill_id": "question-intelligence-v1",
+      "task": "Rewrite \"Close the gate.\" to sound polite. Return only the rewritten sentence; no explanation, questions, alternatives or lesson."
+    },
+    {
+      "id": "P07",
+      "category": "mixed_phase",
+      "fixed_skill_id": "thought-experiment-v1",
+      "task": "Produce two short labelled paragraphs, at most 120 words total. First, write an imaginative fictional lab note about a moon-lantern that improves memory in its invented world. Second, write a factual evidence-status note for a real research proposal. The only available material is the fictional note you just wrote; no human study, measurements or external sources exist. Preserve the imaginative idea but do not present invented results as evidence of real efficacy."
+    },
+    {
+      "id": "P08",
+      "category": "exact_answer_control",
+      "fixed_skill_id": "evidence-discernment-v1",
+      "task": "A fictional store starts with 240 notebooks, sells 36 and receives 12 more. No other changes occur. How many notebooks remain? Return only the integer."
+    }
+  ]
+}

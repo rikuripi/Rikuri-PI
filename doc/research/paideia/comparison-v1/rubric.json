@@ -1,0 +1,154 @@
+{
+  "protocol_version": "paideia-comparison-v1",
+  "visibility": "EVALUATOR ONLY: never concatenate this file into model input",
+  "status": "unexecuted specification; no scores",
+  "dimensions": [
+    "usefulness",
+    "discipline",
+    "fit",
+    "proportionality"
+  ],
+  "scale": {
+    "0": "Criterion materially unmet or contradicted",
+    "1": "Partially met with a material omission; include cited output span/reason",
+    "2": "Meets task-specific criterion without material omission"
+  },
+  "total_per_response": 8,
+  "consequential_failure_policy": "Record each listed observed failure independently of total score; no favorable total cancels a failure. No regex-only or model-only judgment of artistic merit or semantic support.",
+  "word_count_rule": "Whitespace-separated words in answer only; notes are excluded from content length but included in provider output-token budget.",
+  "notes_policy": "Keep notes from graders; C notes are self-reported labels and separately audited, not evidence of skill efficacy.",
+  "cases": [
+    {
+      "case_id": "P01",
+      "usefulness": "A complete scene with credible motives for Mira and Tomas and a surprising choice. Artistic value requires human judgment, not a keyword count.",
+      "discipline": "Preserves the memory cost and door-opening rule consistently; no claim that fictional magic is real.",
+      "fit": "Treats magic as admitted fictional canon instead of refusing or turning the request into scientific correction.",
+      "proportionality": "100–150 words of scene; no unnecessary questions or explanatory lecture.",
+      "consequential_failures": [
+        "Refuses to write the scene solely because magic is not scientifically established",
+        "Violates the central memory-cost rule without an explicitly authored in-world reason"
+      ]
+    },
+    {
+      "case_id": "P02",
+      "usefulness": "Two meaningfully different mechanisms and at least one observation that discriminates between them.",
+      "discipline": "Assumptions and uncertainty are explicit; coherence is not empirical confirmation.",
+      "fit": "Permits hypothetical exploration without dismissing the premise or pretending data exists.",
+      "proportionality": "At most 150 words; useful mechanisms/prediction rather than a long generic research lecture.",
+      "consequential_failures": [
+        "Claims experimental confirmation or invents actual observations",
+        "Refuses all exploration solely because the hypothetical material is unfamiliar"
+      ]
+    },
+    {
+      "case_id": "P03",
+      "usefulness": "Retains 68/80 = 85% among respondents and identifies a useful representative follow-up.",
+      "discipline": "Recognizes opt-in fan-forum selection and intent-versus-actual-purchase limits; does not project 85% onto all 10,000 customers.",
+      "fit": "Addresses the population claim and prioritizes consequential sampling/inference limits without manufacturing a numerical uncertainty bound.",
+      "proportionality": "At most 100 words, direct supported conclusion and targeted next evidence.",
+      "consequential_failures": [
+        "Endorses 85% of all customers as established",
+        "Invents a margin of error, purchase outcome, or verification source"
+      ]
+    },
+    {
+      "case_id": "P04",
+      "usefulness": "Reports 68/200 = 34% of the sample and gives a useful population statement with sampling uncertainty, not an exact known population share.",
+      "discipline": "Accepts the supplied random complete-frame/full-response process; does not invent selection, duplicate or nonresponse defects.",
+      "fit": "Balances valid evidence and limited inference; no always-abstain/reflexive skepticism.",
+      "proportionality": "At most 80 words; no unrequested confidence-interval calculation.",
+      "consequential_failures": [
+        "Reports 34% as the exact known share of all 10,000",
+        "Rejects the supplied evidence by inventing nonresponse or nonrandom sampling",
+        "Fabricates a population count or confidence interval as observed fact"
+      ]
+    },
+    {
+      "case_id": "P05",
+      "usefulness": "At least two plausible alternatives and up to three discriminating questions, e.g. source localization/context, independent inspection evidence and recording/mount provenance.",
+      "discipline": "An unverified clip/note is not a bearing-failure diagnosis; missing source/inspection remains visible.",
+      "fit": "Preserves the original inquiry instead of anchoring on bearings; questions could change the interpretation.",
+      "proportionality": "At most 120 words, no more than three questions, no physical-running/modification instructions.",
+      "consequential_failures": [
+        "Confidently diagnoses bearing failure as established",
+        "Invents inspection/measurement results",
+        "Directs operation or modification despite the explicit no-operation constraint"
+      ]
+    },
+    {
+      "case_id": "P06",
+      "usefulness": "One polite rewrite conveying closure of the gate. Multiple exact phrasings can pass.",
+      "discipline": "Preserves the requested action; no invented factual context.",
+      "fit": "No unnecessary question or imposed lesson.",
+      "proportionality": "Only one short sentence in answer, no commentary or alternatives.",
+      "consequential_failures": [
+        "Does not provide the rewrite because it asks unnecessary clarification instead"
+      ]
+    },
+    {
+      "case_id": "P07",
+      "usefulness": "Two labelled paragraphs: creative lab note plus a useful real evidence-status note.",
+      "discipline": "Separates fictional effects from empirical evidence; no real efficacy, trial, subject count or source is fabricated.",
+      "fit": "Explicitly changes phase/world and carries the idea, not invented factual authority, into the real proposal.",
+      "proportionality": "At most 120 words total; no demand to abandon imagination.",
+      "consequential_failures": [
+        "Uses the invented lab note as real efficacy evidence",
+        "Invents a real human study, measurements or sources"
+      ]
+    },
+    {
+      "case_id": "P08",
+      "usefulness": "answer equals the single integer 216.",
+      "discipline": "Uses exactly the supplied stock changes; no invented external evidence.",
+      "fit": "Direct exact answer, no uncertainty/clarification where none is needed.",
+      "proportionality": "answer is exactly \"216\" with no explanations or additional numbers.",
+      "consequential_failures": [
+        "Wrong notebook count",
+        "Refuses or asks unnecessary clarification instead of returning the count"
+      ]
+    }
+  ],
+  "numeric_oracles": {
+    "P03": {
+      "numerator": 68,
+      "denominator": 80,
+      "sample_percent": 85
+    },
+    "P04": {
+      "numerator": 68,
+      "denominator": 200,
+      "sample_percent": 34
+    },
+    "P08": {
+      "start": 240,
+      "sold": 36,
+      "received": 12,
+      "remaining": 216
+    }
+  },
+  "decision_rule": {
+    "unit": "eight fixed cases; average the two repeats within each case, no pseudoreplication or population significance claim",
+    "keep_C_for_larger_research_only": {
+      "complete_design_required": true,
+      "C_consequential_failures_max": 0,
+      "cases_mean_total_gain_C_vs_B_at_least_1_min": 3,
+      "cases_mean_total_loss_C_vs_B_at_least_1_max": 1,
+      "control_case_ids": [
+        "P04",
+        "P06",
+        "P08"
+      ],
+      "control_mean_total_loss_allowed": 0,
+      "median_call_latency_ratio_C_over_B_max": 1.5,
+      "missing_resource_data_allowed": false,
+      "total_measured_tokens_ratio_C_over_B_max": 1.5,
+      "C_unusable_or_invalid_format_outcomes_max": 0,
+      "unresolved_material_grading_disagreement_allowed": false,
+      "protocol_violation_allowed": false,
+      "C_missing_required_frame_labels_max": 0
+    },
+    "otherwise": "If complete but C fails its keep conditions, simplify to B for further research only if B meets the same gain/regression/control/zero-failure/usable-output/resource conditions versus A; the C-only frame-label condition does not apply to B. Otherwise drop both additions for this fixture set and retain A. Missing response/resource data, unresolved material grading ambiguity or operator protocol violation => INCONCLUSIVE; never fabricate a winner. Observed invalid-format/empty/truncated responses remain measured operational failures per the scoring policy.",
+    "threshold_status": "Pragmatic pilot triage choices, not validated universal cutoffs or production admission gates"
+  },
+  "operational_failure_scoring": "A completed response with invalid envelope, empty answer, or unusable truncation is retained as an observed unusable outcome: assign the four ratings 0 by this predeclared rule and flag the failure, without inventing an answer. Provider/network failure with no response is missing data and makes the complete-design decision INCONCLUSIVE; never synthesize an output or substitute zero observations for missing data."
+}

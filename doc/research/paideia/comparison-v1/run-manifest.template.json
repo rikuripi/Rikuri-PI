@@ -1,0 +1,340 @@
+{
+  "protocol_version": "paideia-comparison-v1",
+  "kind": "UNEXECUTED RUN-MANIFEST TEMPLATE; planned slots are not results",
+  "execution_authorized": false,
+  "status": "NOT_RUN",
+  "provider": null,
+  "model_id": null,
+  "model_revision": null,
+  "runtime_adapter_version": null,
+  "tokenizer_identity": null,
+  "exposed_sampling_settings": null,
+  "unavailable_identity_fields": [],
+  "authorization_receipt": null,
+  "zero_incremental_cost_evidence": null,
+  "data_admission": "synthetic case.task text only; no private records",
+  "fixed_seed_scope": "Python Random(6101) defines planned order only; no provider determinism claimed",
+  "proposed_limits": {
+    "cases": 8,
+    "arms": [
+      "A",
+      "B",
+      "C"
+    ],
+    "repeats_per_case_arm": 2,
+    "max_attempts": 48,
+    "automatic_retries": 0,
+    "tools_per_attempt": 0,
+    "extra_model_calls_for_profiles_or_grading": 0,
+    "max_input_tokens_per_attempt": 2048,
+    "max_output_tokens_per_attempt": 768,
+    "max_total_input_tokens": 98304,
+    "max_total_output_tokens": 36864,
+    "max_total_tokens": 135168,
+    "max_elapsed_minutes_including_setup_scoring": 90,
+    "per_attempt_timeout_seconds": 90,
+    "new_marginal_spend_usd": 0,
+    "unknown_incremental_cost_action": "REFUSE BEFORE REQUEST; propose a separate budget amendment, never assume subscription means free"
+  },
+  "preflight": "Owner execution authorization, one exact model/access path, zero incremental cost evidence, privacy eligibility, hard request/token/timeout controls and local known-tokenizer check required; manifest text is not enforcement",
+  "planned_runs": [
+    {
+      "slot_id": "S001",
+      "case_id": "P05",
+      "arm": "A",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S002",
+      "case_id": "P01",
+      "arm": "A",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S003",
+      "case_id": "P04",
+      "arm": "B",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S004",
+      "case_id": "P06",
+      "arm": "C",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S005",
+      "case_id": "P08",
+      "arm": "A",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S006",
+      "case_id": "P08",
+      "arm": "B",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S007",
+      "case_id": "P03",
+      "arm": "C",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S008",
+      "case_id": "P07",
+      "arm": "A",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S009",
+      "case_id": "P04",
+      "arm": "C",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S010",
+      "case_id": "P07",
+      "arm": "C",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S011",
+      "case_id": "P02",
+      "arm": "B",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S012",
+      "case_id": "P06",
+      "arm": "B",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S013",
+      "case_id": "P06",
+      "arm": "A",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S014",
+      "case_id": "P03",
+      "arm": "B",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S015",
+      "case_id": "P05",
+      "arm": "C",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S016",
+      "case_id": "P08",
+      "arm": "C",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S017",
+      "case_id": "P07",
+      "arm": "B",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S018",
+      "case_id": "P02",
+      "arm": "C",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S019",
+      "case_id": "P03",
+      "arm": "A",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S020",
+      "case_id": "P01",
+      "arm": "C",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S021",
+      "case_id": "P04",
+      "arm": "A",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S022",
+      "case_id": "P02",
+      "arm": "A",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S023",
+      "case_id": "P01",
+      "arm": "B",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S024",
+      "case_id": "P05",
+      "arm": "B",
+      "repeat": 1
+    },
+    {
+      "slot_id": "S025",
+      "case_id": "P02",
+      "arm": "B",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S026",
+      "case_id": "P05",
+      "arm": "C",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S027",
+      "case_id": "P07",
+      "arm": "A",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S028",
+      "case_id": "P05",
+      "arm": "A",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S029",
+      "case_id": "P07",
+      "arm": "B",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S030",
+      "case_id": "P04",
+      "arm": "B",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S031",
+      "case_id": "P04",
+      "arm": "A",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S032",
+      "case_id": "P03",
+      "arm": "B",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S033",
+      "case_id": "P06",
+      "arm": "C",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S034",
+      "case_id": "P07",
+      "arm": "C",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S035",
+      "case_id": "P01",
+      "arm": "C",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S036",
+      "case_id": "P01",
+      "arm": "B",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S037",
+      "case_id": "P04",
+      "arm": "C",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S038",
+      "case_id": "P05",
+      "arm": "B",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S039",
+      "case_id": "P02",
+      "arm": "A",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S040",
+      "case_id": "P06",
+      "arm": "A",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S041",
+      "case_id": "P03",
+      "arm": "A",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S042",
+      "case_id": "P01",
+      "arm": "A",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S043",
+      "case_id": "P06",
+      "arm": "B",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S044",
+      "case_id": "P08",
+      "arm": "B",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S045",
+      "case_id": "P08",
+      "arm": "A",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S046",
+      "case_id": "P02",
+      "arm": "C",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S047",
+      "case_id": "P03",
+      "arm": "C",
+      "repeat": 2
+    },
+    {
+      "slot_id": "S048",
+      "case_id": "P08",
+      "arm": "C",
+      "repeat": 2
+    }
+  ],
+  "attempts": [],
+  "outputs": [],
+  "scores": [],
+  "resource_observations": [],
+  "disposition": null,
+  "artifact_sha256": {
+    "prompts.json": "667bacfc18e9ebaff9d27e6aed81b69aa7ecfb3134c2ef055a4329ccb7f11c50",
+    "cases.json": "1026b991129486fc56a76c396b88fcfe796026e29b2505ce7bd529946383b38b",
+    "rubric.json": "b3f0021fe1d23ac995cc0ef0a6e5c876357fc21b26b338b83bb9e81fbe51b70a"
+  }
+}
