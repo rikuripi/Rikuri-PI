@@ -8,7 +8,9 @@
 | Base | `490883c5d91bd3e45388e42c4dac815e3deed2de` (`main` = fetched `origin/main`) |
 | Stage Gate | None changed; Foundation-0 remains under Stage Plan v2.1 |
 | Related ADR / requirement | Proposed ADR 0008; ADR 0007; MEM/KNOW/MISSION and CognitiveRecipe overlap |
-| Status | NEEDS_OWNER_DECISION — reconciliation published; architecture not adopted |
+| Status | INTAKE COMPLETE — D1–D3 subsequently approved; see dated continuation below |
+
+The original task sections below preserve the intake/proposal scope and its then-pending decisions. The owner later approved D1–D3; the dated continuation at the end and its separate Build Record govern the subsequent integration. Earlier test/status receipts are not rewritten as runtime or experiment evidence.
 
 ## 1. Plan
 
@@ -67,4 +69,10 @@ N/A: document reconciliation, not a defect fix.
 
 - Preflight and repository reads: 2026-12-01; observed UTC time during inspection `2026-12-01T04:34:54Z`.
 - Execution/profile identity, task/run receipts, model experiment outputs: N/A (documentation-only).
-- Checks, publication revision and CI receipts: pending.
+- Initial intake checks and publication receipts are recorded above; the intake close-out head `67223bc781e07d63b52fe4af5d20feb6c1f1baba` also passed Ubuntu in run `46577893609`, as recorded on PR #47. These receipts predate the approved integration and do not prove its final head.
+
+## December 1 — owner approval and continuation
+
+The owner explicitly replied **“Approved D1-D3”** in the Hermes chat. This resolves the intake's pending architecture choices: skills-first research under the existing mission, task-local configuration on existing planning/recipe/profile owners, and existing knowledge ownership with voluntary saved evidence. Inferred competence and longitudinal learned adaptation stay Stage 10 with their existing predecessors; no durable IEP or new PIV store was selected.
+
+The [owner-approved integration Build Record](2026-12-01-paideia-owner-approved-integration.md) scopes the governing PRD/Architecture/future-acceptance/sequence reconciliation on the same PR #47. It supersedes the initial instruction to hold for D1–D3, not the initial evidence or exclusions on runtime, dependencies, experiments, controls and Foundation gates. Routine merge proceeds only after final-head CI and the repository's §6 conditions. No experimental execution or next-stage task is authorized by this continuation.

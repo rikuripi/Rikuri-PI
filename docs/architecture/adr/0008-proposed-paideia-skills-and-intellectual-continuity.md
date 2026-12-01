@@ -1,16 +1,16 @@
-# ADR 0008 — Proposed Paideia skills and intellectual continuity
+# ADR 0008 — Paideia skills and intellectual continuity
 
 **Date:** 2026-12-01
 
-**Status:** Proposed; awaiting owner decisions D1–D3. Not accepted, implemented or empirically validated.
+**Status:** Accepted architectural/research direction, December 1, 2026, by the owner's explicit Hermes-chat approval **“Approved D1-D3”**. Not implemented or empirically validated.
 
-**Scope:** Research direction and candidate integration with existing product contracts; no Foundation-0 scope change.
+**Scope:** Accepted D1–D3 direction and governing-document reconciliation; no Foundation-0 scope change, runtime/schema adoption or experiment execution authorization.
 
 **Supersedes:** Nothing.
 
 **Evidence baseline:** `490883c5d91bd3e45388e42c4dac815e3deed2de`; [reconciliation matrix](../../../doc/research/paideia/README.md#3-reconciliation-matrix) and preserved November 30 sources.
 
-**Authority:** Current AGENTS.md, Stage Plan, PRD, accepted ADRs, policy, canonical-data owners and owner decisions continue to govern. Archiving or merging this proposal does not accept it or authorize implementation.
+**Authority:** Current AGENTS.md, Stage Plan, PRD, accepted ADRs, policy, canonical-data owners and owner decisions continue to govern. Acceptance comes from the explicit owner decision recorded below, not from imported documents or a PR merge. This decision does not authorize runtime implementation or an experiment.
 
 ## Context
 
@@ -20,37 +20,39 @@ Existing [Mission Charter](../../../doc/Rikuri_Pi_Mission_Charter_v1.0.md), PRD 
 
 ## Options and owner decisions
 
+The owner accepted the recommended option for each of D1–D3 on December 1, 2026. Alternatives are retained as decision history and are **not selected**. The existing filename containing `proposed` is retained to preserve links; the status and decision record govern.
+
 ### D1 — Direction and meaning of Paideia
 
-**Recommended:** Accept skills-first Paideia as a bounded research direction under the existing mission. Start with Question Intelligence, Thought Experiment and Evidence Discernment only through a separate authorized research task. Treat “Escape Velocity” and “Breakthrough Mode” as aspirations, not promises or required UI modes. Do not rename Rikuri, replace the adopted charter, create standalone engines or add Foundation gates.
+**Accepted option:** Accept skills-first Paideia as a bounded research direction under the existing mission. Start with Question Intelligence, Thought Experiment and Evidence Discernment only through a separate authorized research task. Treat “Escape Velocity” and “Breakthrough Mode” as aspirations, not promises or required UI modes. Do not rename Rikuri, replace the adopted charter, create standalone engines or add Foundation gates.
 
-**Alternative:** Retain the entire package as an unadopted research reference. This avoids a new product-direction commitment; existing inquiry, creativity and knowledge work continues unchanged.
+**Alternative (not selected):** Retain the entire package as an unadopted research reference. This avoids a new product-direction commitment; existing inquiry, creativity and knowledge work continues unchanged.
 
-**Consequence of recommendation:** Methods can be evaluated without a completed Rikuri system, but no benefit, staffing plan, execution budget or implementation schedule is approved by this ADR alone. Additional mission wording, if wanted, needs a narrow PRD/charter reconciliation rather than wholesale source adoption.
+**Consequence of accepted option:** Methods can be evaluated without a completed Rikuri system, but no benefit, staffing plan, execution budget or implementation schedule is approved by this ADR alone. Additional mission wording, if wanted, needs a narrow PRD/charter reconciliation rather than wholesale source adoption.
 
 ### D2 — Engagement configuration ownership
 
-**Recommended:** Explore **task-local frame metadata** on the existing TaskRequirements/CognitiveRecipe path, resolved into the existing concrete Execution Profile. Candidate dimensions are intent, world of reference, phase, imagination, rigor, verification obligations and engagement preference. Preserve the original objective, assumptions, missing decisions and relevant profile-change rationale. No new persistent service or canonical schema is selected now; do not casually add fields to an existing experimental closed contract.
+**Accepted option:** Explore **task-local frame metadata** on the existing TaskRequirements/CognitiveRecipe path, resolved into the existing concrete Execution Profile. Candidate dimensions are intent, world of reference, phase, imagination, rigor, verification obligations and engagement preference. Preserve the original objective, assumptions, missing decisions and relevant profile-change rationale. No new persistent service or canonical schema is selected now; do not casually add fields to an existing experimental closed contract.
 
 Methodological path: authenticated objective → existing planner and task requirements → selected method/frame → RIEMS strategy selection when that future capability is admitted → existing router/profile → Context Compiler and model-aware adapter compilation → governed tools → task-appropriate acceptance and Performance Ledger. RIEMS does not become a competing prompt compiler or intent parser. Source access/privacy admission still occurs before any context assembly or dispatch.
 
-**Alternative:** Commission a separately versioned, durable IEP contract. This may help cross-task reuse but adds ownership, migration, stale-version, consent and compatibility costs; it needs an additional design decision before schema work. Do not silently choose a new object family because the source includes a YAML sketch.
+**Alternative (not selected):** Commission a separately versioned, durable IEP contract. This may help cross-task reuse but adds ownership, migration, stale-version, consent and compatibility costs; it needs an additional design decision before schema work. Do not silently choose a new object family because the source includes a YAML sketch.
 
-**Consequence of recommendation:** Start smaller and compare B (fixed skill) against C (skill plus adaptive frame). A frame remains a correctable task interpretation, not a user identity or permission grant. Inference from demonstrated competence across history stays Stage 10 under MISSION-006; an explicit task preference is not that learned profile. Task-local inference itself remains a proposal until this choice is accepted and its owning stage admits it.
+**Consequence of accepted option:** Start smaller and compare B (fixed skill) against C (skill plus adaptive frame). A frame remains a correctable task interpretation, not a user identity or permission grant. Inference from demonstrated competence across history stays Stage 10 under MISSION-006; an explicit task preference is not that learned profile. Task-local interpretation is accepted as the design direction; its concrete representation and execution still require admission by the owning stage. It is not a durable model of the user.
 
 ### D3 — Durable continuity and developmental evidence
 
-**Recommended:** Reuse existing sources, source spans, versioned ideas/decisions, typed relationships and derived candidates. Map each proposed record kind before considering a new table. Preserve original inquiries plus reframings and link evidence/assumptions. Reassessment traverses recorded dependencies and discloses gaps; it does not promise a complete causal graph, erase old conclusions or automatically invalidate descendants as false.
+**Accepted option:** Reuse existing sources, source spans, versioned ideas/decisions, typed relationships and derived candidates. Map each proposed record kind before considering a new table. Preserve original inquiries plus reframings and link evidence/assumptions. Reassessment traverses recorded dependencies and discloses gaps; it does not promise a complete causal graph, erase old conclusions or automatically invalidate descendants as false.
 
 Keep saved lessons and voluntarily supplied demonstrations within already planned MISSION-002/006 and Writer teaching scope. Do not introduce inferred competence scores, hidden psychological profiles, automatic permanent learning records or a new PIV store. Longitudinal competence/adaptive-learning research remains product Stage 10 after Stage 4 evidence and Stage 6 governance.
 
-**Alternative:** Open a separately governed competency/continuity schema design now, still without runtime adoption or moving its implementation earlier. This requires explicit questions about consent, correction, retention, access, derived records, export, backups and recovery. It should not block Foundation-0 or turn a conversation into mandatory assessment.
+**Alternative (not selected):** Open a separately governed competency/continuity schema design now, still without runtime adoption or moving its implementation earlier. This requires explicit questions about consent, correction, retention, access, derived records, export, backups and recovery. It should not block Foundation-0 or turn a conversation into mandatory assessment.
 
-**Consequence of recommendation:** Most continuity work reuses existing contracts; only demonstrated gaps justify later durable metadata. Independent user ability must be assessed on chosen unfamiliar tasks with assistance disclosed, not inferred from an AI-produced answer.
+**Consequence of accepted option:** Most continuity work reuses existing contracts; only demonstrated gaps justify later durable metadata. Independent user ability must be assessed on chosen unfamiliar tasks with assistance disclosed, not inferred from an AI-produced answer.
 
 ## Candidate behavior and invariants
 
-If direction is accepted and subsequently admitted, the implementation proposal must preserve:
+Any subsequently admitted implementation of this accepted direction must preserve:
 
 - **Imagination and rigor are independent.** Fictional canon, hypothetical assumptions, simulated consequences and observed results remain distinct. Entertaining a premise does not confirm it. Changing from exploration to factual reporting changes verification obligations, not authority.
 - **Proportional intervention.** Direct help, a targeted skill or a composed workflow are alternatives. A simple request is not automatically a seminar. Important missing evidence remains visible even when the user prefers brevity.
@@ -71,7 +73,7 @@ No experiment has run for this ADR. The following are candidate research checks,
 
 ## Stage fit, consequences and admission
 
-The [live Stage Plan](../../../doc/Rikuri_Pi_Foundation0_Rebaselined_Stage_Plan_v2.1.md) remains unchanged: stages 00–05, existing S/T/E IDs and gates, deterministic Foundation routing and single-role execution. Existing source/provenance/context evidence seams are reused; this proposal demands no new Foundation metadata, migration, optimizer or release-blocking experiment.
+The [live Stage Plan](../../../doc/Rikuri_Pi_Foundation0_Rebaselined_Stage_Plan_v2.1.md) remains unchanged: stages 00–05, existing S/T/E IDs and gates, deterministic Foundation routing and single-role execution. Existing source/provenance/context evidence seams are reused; this accepted direction requires no new Foundation metadata, migration, optimizer or release-blocking experiment.
 
 Potential later owners remain the existing task/teaching surfaces at product Stage 2, measured profile evaluation at Stage 4, connector/attention work at Stage 5, governed workflow/relationships at Stage 6 and learned adaptation/inquiry at Stage 10. These are dependency mappings, not an admission or calendar. Standalone research requires its own bounded task and does not change production-stage prerequisites.
 
@@ -84,15 +86,15 @@ Benefits are hypotheses: method reuse, better framing, appropriate rigor and dur
 - **Benchmarks:** Not run; no efficacy claim.
 - **Security/privacy:** Existing boundaries unchanged; new record/profile behavior is not implemented or qualified. Actual boundary, retention or schema changes must be re-tiered and independently verified as required.
 - **Migration:** None. No production schema or dependency changes.
-- **Rollback:** This documentation proposal can be reverted independently. A later admitted implementation must define its own version compatibility, recovery and rollback before promotion.
-- **Normative integration:** After explicit owner disposition, a separate task reconciles affected PRD/Architecture/acceptance and stage documentation together. Merge of this intake is not that disposition.
+- **Rollback:** This documentation decision can be reverted through a follow-up reviewed PR; no runtime migration is involved. A later admitted implementation must define its own version compatibility, recovery and rollback before promotion.
+- **Normative integration:** Owner-approved direction is reconciled in [PRD §9.24](../../../doc/Rikuri_Pi_PRD_v1.2.md#924-paideia-skills-and-intellectual-continuity-post-foundation), [Architecture §11.4](../../../doc/Rikuri_Pi_Architecture_Spec_v1.7.md#114-paideia-task-local-engagement-and-continuity), [future Test Strategy §22](../../../doc/Rikuri_Pi_Foundation0_Test_Replay_and_Acceptance_Strategy_v1.2.md#22-paideia-direction-and-future-acceptance), the Collaborative Intelligence companion and Master Build Sequence note. No stage is resequenced; future implementation and research remain separately admitted. See the [integration Build Record](../../build-records/2026-12-01-paideia-owner-approved-integration.md).
 
 ## Decision record
 
 | Decision | Owner disposition | Accepted scope / reason / date |
 | --- | --- | --- |
-| D1 — research direction | Pending | No acceptance inferred from packaging or current reconciliation request |
-| D2 — task-local versus durable IEP | Pending | No representation/schema adopted |
-| D3 — voluntary continuity versus new competency design | Pending | Existing Stage 10 deferral and voluntary earlier teaching remain controlling |
+| D1 — research direction | Accepted | Owner: “Approved D1-D3”, 2026-12-01. Skills-first Paideia research under existing mission; no rename, engines or Foundation expansion. Separate bounded research task still required |
+| D2 — task-local versus durable IEP | Accepted | Same explicit owner approval. Task-local metadata on existing TaskRequirements/CognitiveRecipe → concrete Execution Profile path; no durable IEP service or new canonical schema |
+| D3 — voluntary continuity versus new competency design | Accepted | Same explicit owner approval. Existing knowledge owners and voluntary saved demonstrations; no inferred scores/new PIV store; longitudinal learning remains Stage 10 after Stage 4/6 prerequisites |
 
-Until the owner records these choices, this ADR stays **Proposed**. No next-stage implementation or experiment starts from it.
+D1–D3 are resolved for this documentation integration. No next-stage implementation, schema migration, scheduled job or experiment starts from this acceptance alone. Benefit claims remain **Not yet proven**.
