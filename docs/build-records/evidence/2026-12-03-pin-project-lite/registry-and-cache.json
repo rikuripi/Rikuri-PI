@@ -1,0 +1,134 @@
+{
+  "observed_at": "2026-12-03T03:12:47+00:00",
+  "primary_index": "https://index.crates.io/pi/n-/pin-project-lite",
+  "primary_versions": [
+    {
+      "name": "pin-project-lite",
+      "vers": "0.2.17",
+      "deps": [
+        {
+          "name": "rustversion",
+          "req": "^1",
+          "features": [],
+          "optional": false,
+          "default_features": true,
+          "target": null,
+          "kind": "dev"
+        },
+        {
+          "name": "static_assertions",
+          "req": "^1",
+          "features": [],
+          "optional": false,
+          "default_features": true,
+          "target": null,
+          "kind": "dev"
+        }
+      ],
+      "cksum": "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd",
+      "features": {},
+      "yanked": true,
+      "rust_version": "1.37",
+      "pubtime": "2026-02-27T15:19:08Z"
+    },
+    {
+      "name": "pin-project-lite",
+      "vers": "0.2.18",
+      "deps": [
+        {
+          "name": "rustversion",
+          "req": "^1",
+          "features": [],
+          "optional": false,
+          "default_features": true,
+          "target": null,
+          "kind": "dev"
+        },
+        {
+          "name": "static_assertions",
+          "req": "^1",
+          "features": [],
+          "optional": false,
+          "default_features": true,
+          "target": null,
+          "kind": "dev"
+        }
+      ],
+      "cksum": "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752",
+      "features": {},
+      "yanked": true,
+      "rust_version": "1.37",
+      "pubtime": "2026-11-19T16:48:32Z"
+    },
+    {
+      "name": "pin-project-lite",
+      "vers": "0.2.19",
+      "deps": [
+        {
+          "name": "build-context",
+          "req": "^0.1",
+          "features": [],
+          "optional": false,
+          "default_features": true,
+          "target": null,
+          "kind": "dev"
+        },
+        {
+          "name": "static_assertions",
+          "req": "^1",
+          "features": [],
+          "optional": false,
+          "default_features": true,
+          "target": null,
+          "kind": "dev"
+        }
+      ],
+      "cksum": "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe",
+      "features": {},
+      "yanked": false,
+      "rust_version": "1.37",
+      "pubtime": "2026-12-02T16:29:14Z"
+    }
+  ],
+  "local_caches": {
+    "existing": [
+      {
+        "path": "/home/hermes/.cargo/registry/index/index.crates.io-1949cf8c6b5b557f/.cache/pi/n-/pin-project-lite",
+        "versions": [
+          {
+            "vers": "0.2.17",
+            "yanked": false,
+            "cksum": "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+          },
+          {
+            "vers": "0.2.18",
+            "yanked": false,
+            "cksum": "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+          }
+        ]
+      }
+    ],
+    "fresh": [
+      {
+        "path": "/home/hermes/.hermes/cache/scratch/pin-project-lite-fresh-cargo-20261203/registry/index/index.crates.io-1949cf8c6b5b557f/.cache/pi/n-/pin-project-lite",
+        "versions": [
+          {
+            "vers": "0.2.17",
+            "yanked": true,
+            "cksum": "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+          },
+          {
+            "vers": "0.2.18",
+            "yanked": true,
+            "cksum": "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+          },
+          {
+            "vers": "0.2.19",
+            "yanked": false,
+            "cksum": "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+          }
+        ]
+      }
+    ]
+  }
+}

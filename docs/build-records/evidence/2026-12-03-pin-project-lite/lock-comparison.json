@@ -1,0 +1,20 @@
+{
+  "kind": "semantic lock comparison",
+  "base": "7baf7b6afd89da4bbb9e6d81781a3dc4b8395993",
+  "red_commit": "ec478b2d25a0f7ca0711b25f884fcd1bdf882820",
+  "package_count_before": 108,
+  "package_count_after": 108,
+  "changed_package": "pin-project-lite",
+  "fields_changed": [
+    "version",
+    "checksum"
+  ],
+  "old_version": "0.2.17",
+  "new_version": "0.2.19",
+  "other_graph_changes": false,
+  "new_direct_dependency": false,
+  "candidate_build_script": false,
+  "candidate_proc_macro": false,
+  "candidate_normal_dependencies": [],
+  "target_observation": "not present on current Linux target; all-target path via futures-util/js-sys"
+}
