@@ -65,6 +65,10 @@ governs scope and evidence, not this README as a second roadmap.
    readback. It leaves `e2_complete` and `reference_host_admitted` false. There is
    no worker-data artifact/cache upload and no fabricated live receipt here.
 
+Pi and the worker share a UID. Pi could forge worker output through `/proc`; this
+is a driveability probe, **not tamper-resistant measurement**. Host broker receipts
+and container state are independent checks, not proof of honest Pi internals.
+
 ## Local verification only
 
 ```sh

@@ -8,7 +8,7 @@
 | Branch / base | `spike/e2-pi-standalone` / `fcb59cb71c8e5febdc97f09f7c60b7f261fa01f7` |
 | Stage Gate | Foundation-0 Stage 00, S00.12 / E2 preparation only |
 | Related requirement | Architecture §13.1; existing E2 runner admission and PR #54 artifact assessment |
-| Status | IN PROGRESS — preparation only; execution not authorized |
+| Status | DONE — preparation published and independently verified; awaiting owner merge; execution not authorized |
 
 ## 1. Plan — Task Contract
 
@@ -26,7 +26,7 @@
 - [x] Existing mechanism reused: pinned Python base, Docker restrictions and trusted first-party admission pattern; no new sandbox platform or host workaround.
 - [x] First-party implementation complete; typed profile/data/trace validation, real fixture deadlines and budgets tested.
 - [x] Real ordinary-host refusal and first-party allowed protocol/failure/cleanup fixtures exercised; hosted positive path remains execution-deferred.
-- [ ] Independent check and required PR-head CI pass; owner merge/dispatch boundary visible.
+- [x] Independent check and reviewed-head required CI pass; owner merge/dispatch boundary visible. Final receipt-only head CI is checked on the PR before handoff.
 
 **I will know preparation works when** the real CLI refuses an ordinary host before temporary files, downloads, sockets or Docker; first-party fixture tests catch invalid profiles, wire data, grant/sequence/budget violations and RPC cancellation mistakes; and the complete future hosted path gates actual Pi execution on admission rather than containing a preparation stub or manufactured pass.
 
@@ -50,12 +50,25 @@ Test changes after the initial slices added stricter negative cases, actual boun
 - `node --check` on all three first-party `.mjs` files: **Pass**; syntax only, not a Pi dependency import or runtime compatibility test.
 - Verified PR #54 owner merge by readback: `MERGED`, `2026-12-03T20:16:01Z`, merge `fcb59cb71c8e5febdc97f09f7c60b7f261fa01f7`.
 - Real pinned archive inspected by the first-party reader: **Pass**, 235 members, exact archive and ELF hashes. Fourteen public Pi source contents re-fetched from immutable commit and compared byte-for-byte: **Pass**; hashes in `spikes/e2-pi/preparation-review.json`.
-- Frozen executable revision `12ac0427bafba0167a52c56de5e5ccac6aa55e0a`: `scripts/quality/full-gate.sh` **Pass**, 15 steps, exit 0; raw log `/home/hermes/.hermes/cache/scratch/e2-standalone-gate.eXOAdZ.log` (787 lines). `git diff --check`, JSON/syntax checks and 52 local documentation link/anchor checks **Pass**. Final targeted suite: 15/15 in 0.735 s, no warnings. Independent verification and required PR-head CI pending. The repository gate does not establish upstream/Pi behavior.
+- Frozen executable revision `12ac0427bafba0167a52c56de5e5ccac6aa55e0a`: `scripts/quality/full-gate.sh` **Pass**, 15 steps, exit 0; durable raw log `/home/hermes/reviews/Rikuri-PI/pr55-preparation/builder-gate.log` (787 lines; SHA-256 in sibling `manifest.json`). `git diff --check`, JSON/syntax checks and 52 local documentation link/anchor checks **Pass**. Final targeted suite: 15/15 in 0.735 s, no warnings. Independent verification and CI evidence follow below. The repository gate does not establish upstream/Pi behavior.
 - Exact live Pi-profile admission, Pi tool/result/cancellation, production placement, S00.13 and Stage 00 closure: **Not yet proven**. No Pi/provider execution or manual dispatch occurred.
 
 ## 5. Close Out
 
-Preparation implementation and local checks are complete; independent review and required PR-head CI are pending. High-risk PR stays for owner merge; no dispatch or actual Pi execution is authorized. Reverting the preparation PR removes its new experiment files and restores its README/progress notes, without changing prior evidence or any deployed runtime.
+**DONE: preparation only.** [PR #55](https://github.com/rikuripi/Rikuri-PI/pull/55) is published for the owner's high-risk merge. No dispatch, actual Pi execution or stage closure is authorized. Reverting it removes its new experiment files and restores its README/progress notes, without changing prior evidence or any deployed runtime.
+
+Independent verifier: **PASS**, no Important finding, Claude Opus 5.5 (`anthropic`), 230 seconds, reviewed head `db846ef12d390fe1999a90dd3f8dca6da22d16b4`. Durable report `/home/hermes/reviews/Rikuri-PI/pr55-db846ef12-r1.md`; [posted report read back](https://github.com/rikuripi/Rikuri-PI/pull/55#issuecomment-7392443793). The verifier observed all 15 preparation tests, two Node tests, 107 guard tests, syntax, 52 documentation links/anchors and the real host refusal under syscall tracing. It independently repeated the full gate (Pass, 15 steps); the builder did not rerun it. Both full logs are now durable under `/home/hermes/reviews/Rikuri-PI/pr55-preparation/`, checksum-bound by `manifest.json`.
+
+Reviewed-head required CI: **Pass**, Full gate (Ubuntu), 1m32s, [run 47203415992 / job 144600948893](https://github.com/rikuripi/Rikuri-PI/actions/runs/47203415992/job/144600948893); macOS skipped. The receipt-only follow-up changes no executable/profile/workflow files; its own final PR-head CI must also be observed green before handoff.
+
+Non-blocking verifier notes and dispositions (no repair/review follow-up required):
+
+1. New harness tests are not in required CI; the manual workflow runs them before execution. Kept explicit because changing required CI is outside scope; owner owns any later controls task.
+2. Pi and worker share UID, so Pi could forge worker output via `/proc`. This is a driveability probe, not tamper-resistant measurement; host broker receipts and container state are independent but not proof of honest Pi internals. README now states this limit. Production measurement/placement needs its own approved design.
+3. Scratch gate logs were non-durable: addressed by checksum-verified durable copies and the CI/report links above.
+4. Socket/noexec/Bun/RPC compatibility remains live-unproven: retained as explicit stop conditions for the separately authorized run, not waived.
+
+No new third-party dependency, provider credential, experimental generation, Docker/Pi/namespace operation on this VPS, host-security change or live-node access occurred. Parent/verifier cost is unknown; no experimental model spending was authorized. Preparation remains within its stated window; repair cycles zero, review rounds one. The next task, not started, is owner adoption followed by a separate explicit decision about one exact-profile hosted admission/Pi run.
 
 ## Skipped / Deferred / Resequenced
 
