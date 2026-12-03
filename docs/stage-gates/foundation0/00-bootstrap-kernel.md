@@ -74,7 +74,7 @@ Build items S00.01–S00.13 as worded in the Stage Plan. S00.12 (E2) includes th
 
 ## Blockers
 
-- E2 runner preparation, 2026-12-03: a separate [high-risk manual hosted-runner workflow PR](../../build-records/2026-12-03-e2-github-runner.md) prepares synthetic parent/child containment checks without retrying the refused VPS operation. Owner merge and separately authorized dispatch are pending; live admission, Pi driveability and E2 completion remain **Not yet proven**. This does not change the reference installation or S00.13 requirements.
+- E2 hosted-runner smoke prerequisite, 2026-12-03: the owner merged the [manual workflow preparation](../../build-records/2026-12-03-e2-github-runner.md) as PR #51 and separately authorized one dispatch. [Actual run and captured receipt](../../build-records/2026-12-03-e2-runner-admission-result.md): **Pass**, 15 parent and 15 child checks on the pinned Python image. The refused VPS operation was not retried. This admits only that smoke profile, not a different Node/Pi runtime; actual Pi-profile admission, driveability/E2 completion, reference installation and S00.13 remain **Not yet proven**.
 
 - ~~**Branch protection on `main` (S00.01, Bootstrap gate, T00.01 "blocks").**~~ RESOLVED 2026-10-06: the owner upgraded `rikuripi` to GitHub Pro and created ruleset 24616501 "Protect main" (PR required, no approvals, required check `Full gate (Ubuntu)` on an up-to-date branch, no force-push or deletion, no bypass). T00.01 "blocks" Pass ([Build Record](../../build-records/2026-10-05-s00-bootstrap-ci-quality-gates.md#t0001-blocks-2026-10-06-after-the-owner-enabled-protection)). Kernel code may now merge to `main` once CI and the `verifier` are green (kickoff decision).
 
