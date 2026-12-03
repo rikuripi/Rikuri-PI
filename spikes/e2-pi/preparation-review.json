@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "kind": "standalone preparation metadata, NOT live admission or Pi evidence",
+  "observed_utc": "2026-12-03T21:03:16.986565+00:00",
+  "owner_authority": "Merged. Resume standalone preparation.",
+  "adopted_audit_merge": "fcb59cb71c8e5febdc97f09f7c60b7f261fa01f7",
+  "preparation_only": true,
+  "node_npm_hold_unchanged": true,
+  "candidate_source_commit": "867444aa64f64a5dd69efe74a620530fa5fd37ea",
+  "archive_sha256": "acb943e33e71fe6f4db786f869724d3f43fa20dccac5d6b6b7e0d7461831a2f0",
+  "archive_members": 235,
+  "elf_sha256": "72aa83c6fbfb1ff3bf40a61251180f346cecd2ddff0f89e1da838aed679699bd",
+  "archive_checked_with_real_first_party_reader": true,
+  "archive_extracted_in_this_reactivation": false,
+  "pi_executed": false,
+  "immutable_source_sha256": {
+    "packages/coding-agent/docs/custom-provider.md": "78e01e866af7969e2d8e70937988bc0fb7b4a2a43bc25aab665c3549e169971f",
+    "packages/coding-agent/docs/rpc.md": "54e29df00e080c962df4fbb516dc441a9ce6805287bea61d45f3c99f92078446",
+    "packages/coding-agent/docs/rpc-commands.md": "a9b930a96292138e3f06dc9d1346294814eb481b83d77ac705e5047ff7abc2b9",
+    "packages/coding-agent/src/core/extensions/virtual-modules.ts": "adac2605d8f3e010a96a5a37bfd066e48eed8ddef024b354c21697da8d6dbf0d",
+    "packages/ai/src/providers/faux.ts": "80ed6d9e760d1cc1bce6a894ffe1a35bd814a60762e3a8c6f3d4b09730afaf88",
+    "packages/ai/src/types.ts": "c9622b3c594eb1363b6ac73cf45efb13e6b1ac44ac13cd9cc8a53f57261e2fe8",
+    "packages/ai/src/utils/event-stream.ts": "9fd5e33a8e295d88b5911af71d7afbfd437c9620288808d18331f16811e24dac",
+    "packages/coding-agent/docs/cli.md": "e5fdf380a7de0e2ff8e46c2b5704c02d1357f69665df3bfb871594244cf41f14",
+    "packages/coding-agent/docs/json.md": "f103191816fdcf3627dfc98b89acad8a28eee737697130ddaeb2581131213543",
+    "packages/ai/src/index.ts": "1544db2b798c4745e180e6fadcff771c253211a21aba989b95d25d95f3b25ae1",
+    "packages/coding-agent/src/core/extensions/pi-ai-extension-view.ts": "119d56316bd9b344fea619f5441367c2a916de58d0ffc8aa665b5c9d44244455",
+    "packages/coding-agent/src/core/extensions/types.ts": "088433dfc47dee291a54bd3f993fcdcd1abbf4f81d76495ab534c52f4470fc9f",
+    "packages/ai/src/compat.ts": "fe077a90f918a69fa6595cf9a7b4571e28e78b57fd52ccde498c5151838569be",
+    "packages/ai/src/models.ts": "cc2a3940030d09e201cdc1598b290586779c5e860c162bfc46a68dbf52841a55"
+  },
+  "source_count": 14,
+  "source_review_scope": [
+    "RPC request/response and asynchronous event interfaces",
+    "CLI resource/tool/offline selection",
+    "native provider factory and credential-free auth resolver",
+    "virtual pi-ai extension exports and Type schema API",
+    "tool execution AbortSignal and synthetic assistant stream event shape"
+  ],
+  "runtime_adoption": "Exact Python image/config already reviewed in spikes/e2-runner/runtime-review.json; changed Pi workload profile remains unadmitted.",
+  "limitations": [
+    "No installer, Pi/Bun execution, third-party package import or generation here",
+    "No complete compiled-binary/native SBOM or full-image CVE certification",
+    "SDK compatibility, actual Pi trace and containment remain Not yet proven",
+    "Historical npm graph advisory inventory is not a standalone runtime SBOM; artifact assessment is candidate-specific"
+  ],
+  "new_third_party_dependencies": [],
+  "new_extension_imports": [
+    "Pi-provided @earendil-works/pi-ai compatibility export",
+    "Bun node:net builtin",
+    "first-party wire-client.mjs"
+  ]
+}
