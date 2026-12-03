@@ -1,0 +1,31 @@
+{
+  "name": "E2 runner admission (manual; no Pi)",
+  "on": {"workflow_dispatch": {}},
+  "permissions": {"contents": "read"},
+  "concurrency": {
+    "group": "e2-runner-admission",
+    "cancel-in-progress": false
+  },
+  "jobs": {
+    "admission": {
+      "name": "E2 disposable runner smoke check",
+      "if": "${{ github.event_name == 'workflow_dispatch' && github.repository == 'rikuripi/Rikuri-PI' && github.ref == 'refs/heads/main' }}",
+      "runs-on": "ubuntu-24.04",
+      "timeout-minutes": 10,
+      "steps": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {"persist-credentials": false}
+        },
+        {
+          "name": "Test preparation and fail-closed guards (not live admission)",
+          "run": "python3 -I -B spikes/e2-runner/test_admission.py"
+        },
+        {
+          "name": "Probe disposable container; stop on any refusal",
+          "run": "python3 -I -B spikes/e2-runner/admission.py --run"
+        }
+      ]
+    }
+  }
+}

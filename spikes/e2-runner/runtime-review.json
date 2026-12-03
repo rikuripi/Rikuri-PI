@@ -1,0 +1,37 @@
+{
+  "kind": "static public runtime review; NOT live admission or a vulnerability audit",
+  "reviewed_utc": "2026-12-03",
+  "image": "docker.io/library/python@sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d",
+  "platform": "linux/amd64",
+  "config_digest": "sha256:f4a31709c79ea38eafccf1234211e87d36625b5f9752d3df28319b43b48c0f23",
+  "python_version": "3.12.16",
+  "image_created": "2026-11-24T05:03:04.108685316Z",
+  "compressed_layer_bytes": 45269859,
+  "manifest_index_digest": "sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64",
+  "metadata_integrity": "manifest SHA-256 matches platform descriptor; config SHA-256 matches manifest descriptor",
+  "source": {
+    "url": "https://raw.githubusercontent.com/docker-library/python/3d7e95597e56a415d9e4abc0f15877e005d2cb2e/3.12/slim-bookworm/Dockerfile",
+    "revision": "3d7e95597e56a415d9e4abc0f15877e005d2cb2e",
+    "sha256": "c5b5d689d289cbeaa6f808d6a72cfee89ad41a067863e54dc8e7aa719990dae2"
+  },
+  "image_config_summary": {
+    "environment_keys": ["PATH", "LANG", "GPG_KEY", "PYTHON_VERSION", "PYTHON_SHA256"],
+    "Cmd": ["python3"],
+    "Entrypoint": null,
+    "note": "Raw public signing-key fingerprint omitted: the unchanged generic secret scanner treats its assignment as a key. Source/config hashes above identify the original reviewed data."
+  },
+  "license": {
+    "dockerfile": "MIT",
+    "license_url": "https://raw.githubusercontent.com/docker-library/python/3d7e95597e56a415d9e4abc0f15877e005d2cb2e/LICENSE",
+    "license_sha256": "0a3ffdfc4f368b76ae1140b5fbe2f2f69ee76ee00a3024e8a09ca9b2e265186f",
+    "runtime": "Python PSF license; Debian/runtime component licenses remain in the upstream image; no image layers copied into this repository"
+  },
+  "source_review": "Official docker-library/python maintenance commit updates Python 3.12 to 3.12.16. Dockerfile uses Debian bookworm-slim, ca-certificates/netbase/tzdata and Python shared-library dependencies; CPython tarball checked by SHA-256 and GPG during upstream build; pip bundled by ensurepip. No entrypoint; CMD python3. The probe overrides CMD and never invokes pip, apt or upstream installers.",
+  "side_effects": "Future hosted runner only: trusted Docker client downloads about 45 MB compressed layers from Docker Hub and creates one capped ephemeral container. Runtime has no network, host credentials, package installs, extra host mounts or provider calls. No image layers pulled or upstream image/Pi code executed on the VPS.",
+  "limitations": [
+    "No signed source-to-image build attestation verified; matching source and metadata are not that proof.",
+    "No complete image SBOM/CVE audit; not a production or reference-host qualification.",
+    "Pin is experiment-only and its adoption is subject to owner review/merge.",
+    "No Pi archive, dependency installation or execution in this preparation."
+  ]
+}
