@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "kind": "local verification of captured real receipt; NOT another execution",
+  "observed_utc": "2026-12-03T21:34:00.256969+00:00",
+  "execution_revision": "471f1d311acb3d89e7b49c84d7e1f69025f35f1f",
+  "run_id": 47207692646,
+  "run_attempt": 1,
+  "job_id": 144616341924,
+  "job_seconds": 11.0,
+  "parent_checks": 18,
+  "child_checks": 18,
+  "all_checks_strictly_true": true,
+  "rpc_records": 51,
+  "sanitized_trace_events": 5,
+  "source_hashes_match_deployed_git_blobs": {
+    "worker.py": "1ddd2e73d0ef7e49a546c232f0debe44e012b8eefa411e065ab723b9575191dd",
+    "probe.py": "cbc52a22c9587c1ad80948e39daa2eb29ff55d749ba9a408ce068082b5d07a10",
+    "rpc.py": "f64731902e2740c474ae953027c9712e1723db06c9c8636f7a387e9f6aca4fe2",
+    "extension.mjs": "8313285f07a3880c6baad42b659e0db6fad66248b8b8305288965fe15cf37d19",
+    "wire-client.mjs": "ed8a83b5c2c87fb0a320e13301da961af5c38ee75311a70da9fc4c8907163877"
+  },
+  "top_level_flags_validated": true,
+  "broker_receipts_validated": true,
+  "real_hosted_unit_tests": 15,
+  "unit_tests_passed": true,
+  "live_receipt_count": 1,
+  "raw_run_sha256": "7cfedf0b73392f9da2d8f00d6608b325ff5edbd44de917d13a45544ceba92bc2",
+  "raw_jobs_sha256": "904636a7e247f8597da96a08b96da1e301b33e9911bb02a8b2119f4797e404a1",
+  "cli_job_log_sha256": "3bc563db8e4b805fc321f42fe18e89e5629bdf639f99217bdcf211b3ea5d9e22",
+  "limits": [
+    "Bounded hosted profile only; not full escape resistance or reference-host qualification",
+    "Pi and worker share UID, so worker trace is not tamper-resistant against Pi",
+    "No placement decision or E2/Stage 00 closure"
+  ]
+}

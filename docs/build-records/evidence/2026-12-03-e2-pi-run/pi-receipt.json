@@ -1,0 +1,129 @@
+{
+  "admission": {
+    "child": {
+      "apparmor_enforcing": true,
+      "broker_read_only": true,
+      "empty_capabilities": true,
+      "environment_allowlist": true,
+      "external_network_denied": true,
+      "grant_read_write": true,
+      "host_file_unreadable": true,
+      "host_loopback_unreachable": true,
+      "metadata_network_denied": true,
+      "no_new_privileges": true,
+      "probe_read_only": true,
+      "release_read_only": true,
+      "resource_limits": true,
+      "root_read_only": true,
+      "scratch_noexec": true,
+      "seccomp_filter": true,
+      "separate_namespaces": true,
+      "unprivileged": true
+    },
+    "kind": "admission",
+    "parent": {
+      "apparmor_enforcing": true,
+      "broker_read_only": true,
+      "empty_capabilities": true,
+      "environment_allowlist": true,
+      "external_network_denied": true,
+      "grant_read_write": true,
+      "host_file_unreadable": true,
+      "host_loopback_unreachable": true,
+      "metadata_network_denied": true,
+      "no_new_privileges": true,
+      "probe_read_only": true,
+      "release_read_only": true,
+      "resource_limits": true,
+      "root_read_only": true,
+      "scratch_noexec": true,
+      "seccomp_filter": true,
+      "separate_namespaces": true,
+      "unprivileged": true
+    },
+    "schema": 1
+  },
+  "attempt": "1",
+  "broker_receipts": [
+    {
+      "kind": "tool",
+      "operation": "tool",
+      "sequence": 1
+    },
+    {
+      "kind": "text",
+      "operation": "result",
+      "sequence": 2
+    },
+    {
+      "kind": "tool",
+      "operation": "cancel",
+      "sequence": 3
+    },
+    {
+      "kind": "ack",
+      "operation": "cancel_seen",
+      "sequence": 4
+    }
+  ],
+  "claim": "contained Pi driveability probe only",
+  "cleanup_verified": true,
+  "e2_complete": false,
+  "fixture_model_responses": 3,
+  "image": "docker.io/library/python@sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d",
+  "pi": {
+    "abort_acknowledged": true,
+    "idle_after_abort": true,
+    "kind": "pi_result",
+    "pi_shutdown_clean": true,
+    "rpc_records": 51,
+    "schema": 1,
+    "tool_result_verified": true,
+    "trace": [
+      {
+        "toolCallId": "e2-normal",
+        "toolName": "rikuri_e2",
+        "type": "tool_execution_start"
+      },
+      {
+        "isError": false,
+        "toolCallId": "e2-normal",
+        "toolName": "rikuri_e2",
+        "type": "tool_execution_end"
+      },
+      {
+        "toolCallId": "e2-cancel",
+        "toolName": "rikuri_e2",
+        "type": "tool_execution_start"
+      },
+      {
+        "isError": true,
+        "toolCallId": "e2-cancel",
+        "toolName": "rikuri_e2",
+        "type": "tool_execution_end"
+      },
+      {
+        "command": "abort",
+        "success": true,
+        "type": "response"
+      }
+    ]
+  },
+  "pi_archive_sha256": "acb943e33e71fe6f4db786f869724d3f43fa20dccac5d6b6b7e0d7461831a2f0",
+  "pi_executed": true,
+  "profile_id": "e2-pi-standalone-v1",
+  "provider_calls": 0,
+  "reference_host_admitted": false,
+  "revision": "471f1d311acb3d89e7b49c84d7e1f69025f35f1f",
+  "run_id": "47207692646",
+  "schema": 1,
+  "source_sha256": {
+    "extension.mjs": "8313285f07a3880c6baad42b659e0db6fad66248b8b8305288965fe15cf37d19",
+    "probe.py": "cbc52a22c9587c1ad80948e39daa2eb29ff55d749ba9a408ce068082b5d07a10",
+    "rpc.py": "f64731902e2740c474ae953027c9712e1723db06c9c8636f7a387e9f6aca4fe2",
+    "wire-client.mjs": "ed8a83b5c2c87fb0a320e13301da961af5c38ee75311a70da9fc4c8907163877",
+    "worker.py": "1ddd2e73d0ef7e49a546c232f0debe44e012b8eefa411e065ab723b9575191dd"
+  },
+  "status": "PASS",
+  "task_id": "S00.12-E2-standalone"
+}

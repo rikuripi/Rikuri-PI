@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "kind": "selected actual GitHub API fields, not a replacement response",
+  "workflow_run": {
+    "id": 47207692646,
+    "run_attempt": 1,
+    "event": "workflow_dispatch",
+    "path": ".github/workflows/e2-pi.yml",
+    "head_branch": "main",
+    "head_sha": "471f1d311acb3d89e7b49c84d7e1f69025f35f1f",
+    "status": "completed",
+    "conclusion": "success",
+    "created_at": "2026-12-03T21:32:23Z",
+    "run_started_at": "2026-12-03T21:32:23Z",
+    "updated_at": "2026-12-03T21:32:38Z",
+    "html_url": "https://github.com/rikuripi/Rikuri-PI/actions/runs/47207692646"
+  },
+  "actor": "rikuripi",
+  "triggering_actor": "rikuripi",
+  "job": {
+    "id": 144616341924,
+    "name": "Exact-profile admission then contained Pi RPC probe",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-03T21:32:27Z",
+    "completed_at": "2026-12-03T21:32:38Z",
+    "html_url": "https://github.com/rikuripi/Rikuri-PI/actions/runs/47207692646/job/144616341924",
+    "runner_name": "GitHub Actions 1000002108",
+    "runner_group_name": "GitHub Actions",
+    "steps": [
+      {
+        "name": "Set up job",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 1,
+        "started_at": "2026-12-03T21:32:27Z",
+        "completed_at": "2026-12-03T21:32:28Z"
+      },
+      {
+        "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 2,
+        "started_at": "2026-12-03T21:32:28Z",
+        "completed_at": "2026-12-03T21:32:29Z"
+      },
+      {
+        "name": "First-party unit fixtures only (not Pi or admission evidence)",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 3,
+        "started_at": "2026-12-03T21:32:29Z",
+        "completed_at": "2026-12-03T21:32:29Z"
+      },
+      {
+        "name": "Admit the exact envelope, then execute pinned Pi; refuse any mismatch",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 4,
+        "started_at": "2026-12-03T21:32:29Z",
+        "completed_at": "2026-12-03T21:32:36Z"
+      },
+      {
+        "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 8,
+        "started_at": "2026-12-03T21:32:36Z",
+        "completed_at": "2026-12-03T21:32:37Z"
+      },
+      {
+        "name": "Complete job",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 9,
+        "started_at": "2026-12-03T21:32:37Z",
+        "completed_at": "2026-12-03T21:32:37Z"
+      }
+    ]
+  }
+}
