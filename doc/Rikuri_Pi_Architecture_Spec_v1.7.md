@@ -986,6 +986,18 @@ permitted destination with full qualification (§27.2). If Pi runs
 outside the envelope, E2 records its account, readable paths and network
 reach, and T04.05 re-verifies that it has no host authority.
 
+**E2 placement direction — December 3, 2026:** the owner selected the
+**inside-envelope** branch in [ADR 0016](../docs/architecture/adr/0016-e2-pi-inside-envelope.md).
+Keep Pi, its adapter extension and all children contained; no provider credential
+or worker external destination is introduced. The bounded hosted observation
+supports feasibility, not production/backend qualification. Its synthetic
+controller socket is not an implemented `rikurid` model endpoint; the existing
+privacy/context/budget and Pi type-boundary obligations remain binding and
+unproven where ADR 0016 records them. The outside-envelope alternative above
+requires a superseding owner decision and its original proofs, not an implicit
+fallback. This selects direction only: no additional run, deployment, E2/S00.12
+completion or Stage 00 closure is authorized.
+
 ## 13.2 Harness Profiles
 
 A **Rikuri Harness Profile** describes how a model family or checkpoint
