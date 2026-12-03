@@ -6,7 +6,7 @@
 | Branch | `fix/pin-project-lite-yanked` |
 | Base | `7baf7b6afd89da4bbb9e6d81781a3dc4b8395993` |
 | Related failure | PR #49 Ubuntu run `47023793838`, dependency gate |
-| Status | IN PROGRESS |
+| Status | LOCALLY VERIFIED — task-PR head CI/merge and PR #49 recheck pending |
 
 ## 1. Plan — Task Contract
 
@@ -39,14 +39,29 @@
 - The first staged whitespace check rejected cargo diagnostic line-art trailing spaces. Repair cycle 1 wraps the captured output in JSON rather than stripping evidence or weakening whitespace policy; no test code/baseline changed.
 - No lock edit has occurred at this red checkpoint; commit the real red evidence before the separate fix commit. Existing gate is the regression oracle; no new test/policy or expected baseline needs modification.
 
+### Minimal fix / green phase
+
+- Red evidence committed separately at `ec478b2d25a0f7ca0711b25f884fcd1bdf882820` before the lockfile repair.
+- `CARGO_HOME=<same fresh task cache> cargo update -p pin-project-lite --precise 0.2.19` changed only `pin-project-lite` version/checksum. [Semantic lock comparison](evidence/2026-12-03-pin-project-lite/lock-comparison.json) proves every other package/field identical; no new package/direct dependency or feature/toolchain change.
+- The **same unchanged checker and same fresh cache** now return exit 0: advisories, bans, licenses and sources ok. [Green capture](evidence/2026-12-03-pin-project-lite/green-fresh-cache.json). Existing unmatched license allowances and duplicate hashbrown warnings remain warnings; they were not suppressed.
+- No test/control/baseline changes. Independent local verification subsequently passed (below); current-head PR CI and merge remain pending. Targeted green alone was not treated as completion.
+
 ## 3. Debug
 
 Confirmed root cause: registry withdrawal of the exact locked 0.2.17 selection under the existing deny-yanked policy. Fresh-index checker and CI agree. A separate stale-cache observation explains the first local false-green; a nominal index fetch did not refresh its cached entry. No cache-freshness control is changed here. The old-version refusal remains intact; no ignore entry or exclusion is introduced. The larger warmed-cache freshness issue is separately owned follow-up, not authorization to redesign the gate in this task.
 
 ## 4. Verify
 
-Pending red/green existing-checker evidence, lock graph/source review and independent final gate. No tests/baselines are to be changed for this dependency-only repair; the existing real gate is the red-capable regression test.
+- **Pass:** live primary registry/archive integrity/license/source/target review, fresh-cache red before fix and fresh-cache green after fix, and parsed lock-graph identity except the intended version/checksum.
+- **Fail (expected red):** old 0.2.17 under the unchanged deny-yanked gate, both PR #49 CI and the fresh local cache. Warm-cache green is explicitly not accepted as evidence of current-registry health.
+- Independent verifier: one pass per `.claude/agents/verifier.md`/REVIEW.md; run full gate once with `CARGO_HOME=/home/hermes/.hermes/cache/scratch/pin-project-lite-fresh-cargo-20261203`, direct on this no-node host. Mutation testing N/A: no authored Rust or protected-branch condition changes. No test/baseline changes need justification because none occurred.
+- **Independent PASS:** one read-only verifier pass, no Important findings. [Durable full report and complete gate capture](evidence/2026-12-03-pin-project-lite/independent-verification.json). The actual existing local full gate ran exactly once under the named fresh cache and returned exit **0**, `RESULT: PASS (15 steps)`, including guard tests, both clippy configurations, workspace tests, smoke, crash matrix, current dependency policy, secrets and scrap. Parent read the report and complete log markers; all 15 gate PASS markers verified. Mutation testing remains N/A because no Rust source/conditions changed. The warmed-cache Nit is separately recorded, not repaired here.
+- Final post-review edits are receipt/Build Record text only; Cargo.lock and all executable inputs remain the reviewed snapshot. Therefore no duplicate local full-gate run. The actual PR head's Ubuntu gate must also pass before eligible merge. Any remaining failure is reported, never skipped. Closure receipts are recorded on the PR without an evidence-commit loop.
 
 ## 5. Close Out
 
-Pending. E2 remains blocked on its separate host-isolation prerequisite. A dependency fix does not qualify a worker, alter Pi placement, close Stage 00 or authorize host changes.
+Local fix and independent verification complete; remote head CI/merge and PR #49 recheck still pending. E2 remains blocked on its separate host-isolation prerequisite. A dependency fix does not qualify a worker, alter Pi placement, close Stage 00 or authorize host changes. Task-owned initial plaintext logs were replaced by JSON captures solely to preserve diagnostic whitespace under the existing whitespace gate; no user data or unrelated cache was deleted. No experimental model spend; parent/reviewer token use and monetary cost unknown. Preflight was `2026-12-03T03:06:33Z`; final observed duration is reported in the PR receipt.
+
+### Separately owned follow-up, not started
+
+The existing warmed sparse-index cache still described yanked old versions as non-yanked even after a nominal fetch. Owner: product owner / build-maintenance owner; proposed admission: a separate current Stage 00 gate-cache freshness task if selected, with its own control-change authority and tests. No such gate/control work is authorized or started here. This patch is verified against fresh primary data and actual PR CI, not that misleading warmed cache.
