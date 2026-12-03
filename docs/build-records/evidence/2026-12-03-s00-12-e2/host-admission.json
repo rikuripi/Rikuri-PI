@@ -1,0 +1,27 @@
+{
+  "kind": "S00.12/E2 host admission only; not Pi execution",
+  "utc": "2026-12-03T02:52:58+00:00",
+  "project_base": "7baf7b6afd89da4bbb9e6d81781a3dc4b8395993",
+  "command": [
+    "/usr/bin/unshare",
+    "--user",
+    "--map-root-user",
+    "--mount",
+    "--net",
+    "--fork",
+    "/usr/bin/true"
+  ],
+  "child_environment_keys": [
+    "PATH",
+    "LANG"
+  ],
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "unshare: write failed /proc/self/uid_map: Operation not permitted\n",
+  "pi_downloaded": false,
+  "pi_executed": false,
+  "provider_calls": 0,
+  "host_security_changes": false,
+  "container_operations": false,
+  "outcome": "BLOCKED_PERMISSION_REFUSAL_STOP_NO_FALLBACK"
+}
