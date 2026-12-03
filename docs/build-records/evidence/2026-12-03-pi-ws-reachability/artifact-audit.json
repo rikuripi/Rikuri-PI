@@ -1,0 +1,86 @@
+{
+  "advisory": "GHSA-37g9-w4hg-h9qr",
+  "e2_complete": false,
+  "method": "pinned-archive static inspection; no untrusted code execution",
+  "node_package": {
+    "archive_sha256": "32b0ba6dc151a4ca3ef46384e7a62835df5a785f74f81ba0cf11d7be2a5db6bc",
+    "stock_pi_exploit_reachability": "Not yet proven",
+    "unbounded_ws_bundles": [
+      {
+        "name": "package/dist/bundle/chunks/chunk-MEO7B6W3.js",
+        "pending_pong_guard_symbol_present": false,
+        "sha256": "7792c6962af025a3696c01649c419219b3f5e6fb3e94dc51929d0652ed54733b",
+        "size": 1080540,
+        "unbounded_receiver_signature": true
+      }
+    ]
+  },
+  "owner_hold_lifted": false,
+  "pi_executed": false,
+  "pi_version": "1.8.0",
+  "provider_calls": 0,
+  "standalone": {
+    "application_npm_ws_markers": [],
+    "archive_sha256": "acb943e33e71fe6f4db786f869724d3f43fa20dccac5d6b6b7e0d7461831a2f0",
+    "builtin_bytecode_flag_present": true,
+    "bun_builtins_offset": 22684624,
+    "bun_compatibility_pong_cap": true,
+    "elf_sha256": "72aa83c6fbfb1ff3bf40a61251180f346cecd2ddff0f89e1da838aed679699bd",
+    "entry_id": 0,
+    "graph_flags": 375,
+    "module_count": 4,
+    "modules": [
+      {
+        "bytecode_bytes": 0,
+        "contents_offset_in_elf": 109068296,
+        "encoding": 1,
+        "loader": 1,
+        "module_format": 1,
+        "module_info_bytes": 0,
+        "name": "/$bunfs/root/pi",
+        "sha256": "d15791ff29a1cbab7f3f664d87dce077a904e2f087ba1586ebd2affa8f76ce2a",
+        "side": 0,
+        "size": 13566253
+      },
+      {
+        "bytecode_bytes": 0,
+        "contents_offset_in_elf": 122634550,
+        "encoding": 1,
+        "loader": 1,
+        "module_format": 1,
+        "module_info_bytes": 0,
+        "name": "/$bunfs/root/src/utils/image-resize-worker.js",
+        "sha256": "3aa546283af9a8094fc8547aeb40b2797033b54be6041a74aed5c57591379e22",
+        "side": 0,
+        "size": 60156
+      },
+      {
+        "bytecode_bytes": 0,
+        "contents_offset_in_elf": 122694707,
+        "encoding": 1,
+        "loader": 1,
+        "module_format": 1,
+        "module_info_bytes": 0,
+        "name": "/$bunfs/root/src/extensions/codemode/worker.js",
+        "sha256": "edfd82ad5576f6b5a3b093ef1cb2f1ddf293ece212d63417678a091a58e4451e",
+        "side": 0,
+        "size": 107484
+      },
+      {
+        "bytecode_bytes": 0,
+        "contents_offset_in_elf": 122802192,
+        "encoding": 0,
+        "loader": 9,
+        "module_format": 0,
+        "module_info_bytes": 0,
+        "name": "/$bunfs/root/quickjs-r1pq2107.wasm",
+        "sha256": "d4c9375f2b1ca4dc95f72c8aa2982a7a9951ac8011490d79c6582df732b4bbd9",
+        "side": 1,
+        "size": 637405
+      }
+    ],
+    "native_codex_constructor": true,
+    "scope": "embedded program only; not arbitrary extensions, other assets, or a general Bun security audit",
+    "sdk_ws_builtin_import": true
+  }
+}

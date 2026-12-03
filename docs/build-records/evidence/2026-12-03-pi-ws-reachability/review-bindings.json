@@ -1,0 +1,24 @@
+{
+  "reviewed_rikuri_head": "1942c8003da960fbcd24c2eab8c102fb708e264c",
+  "auditor_source_sha256": "3dc6e1881f58db1d66457ed806418d71281756cc367c9d62fe46a517e8aba3da",
+  "builder_gate_head": "67d1b1c2fcffd08169d80e875543869bdfc6c805",
+  "builder_gate_log_sha256": "8b0df4d8e9eefc16b00e8c8f6a1d8d2b1daceeff65af795576d6d5736e73438f",
+  "bun_identity": {
+    "version": "1.4.4",
+    "commit": "38afee6c84fcf48c0edb2466aa4b27d287a59c30",
+    "positive_elf_string_offsets": {
+      "bun_version": 13497224,
+      "bun_commit": 911201
+    },
+    "elf_sha256": "72aa83c6fbfb1ff3bf40a61251180f346cecd2ddff0f89e1da838aed679699bd"
+  },
+  "durable_inputs": {
+    "binary_archive": "/home/hermes/reviews/pi-ws-audit-20261203/assets/pi-linux-x64-1.8.0.tar.gz",
+    "npm_archive": "/home/hermes/reviews/pi-ws-audit-20261203/receipts/pi-coding-agent-1.8.0.tgz",
+    "upstream_proposal_checkout": "/home/hermes/reviews/pi-ws-audit-20261203/upstream-proposal",
+    "raw_patch": "/home/hermes/reviews/pi-ws-audit-20261203/receipts/upstream-ws-8.23.1-proposal.patch",
+    "builder_gate_log": "/home/hermes/reviews/pi-ws-audit-20261203/receipts/full-gate.log"
+  },
+  "private_outreach_receipt_path": "/home/hermes/reviews/pi-ws-audit-20261203/receipts/sent-email-receipt.json",
+  "reproducibility": "Original run paths retained in historical receipts; use these preserved paths for future reruns. No third-party executable is run."
+}

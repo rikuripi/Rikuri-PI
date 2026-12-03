@@ -1,0 +1,22 @@
+{
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "spikes/pi-ws-audit",
+    "-p",
+    "test_audit.py",
+    "-v"
+  ],
+  "inputs": {
+    "PI_WS_BINARY_ARCHIVE": "/home/hermes/.hermes/cache/scratch/e2-pi-1.8.0-onv9j6xo.tar.gz",
+    "PI_WS_NPM_ARCHIVE": "/home/hermes/.hermes/cache/scratch/pi-ws-audit-20261203/pi-coding-agent-1.8.0.tgz",
+    "PI_WS_FIX_ROOT": "/home/hermes/.hermes/cache/scratch/pi-ws-upstream-20261203"
+  },
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": "test_distinguishes_standalone_and_node_package (test_audit.AuditTests.test_distinguishes_standalone_and_node_package) ... ok\ntest_source_and_installer_resolve_fixed_ws (test_audit.AuditTests.test_source_and_installer_resolve_fixed_ws) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 1.574s\n\nOK\n",
+  "scope": "first-party static artifact and source-lock regression checks; not upstream runtime tests"
+}

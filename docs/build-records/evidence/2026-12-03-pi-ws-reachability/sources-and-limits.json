@@ -1,0 +1,111 @@
+{
+  "pi_release_commit": "867444aa64f64a5dd69efe74a620530fa5fd37ea",
+  "upstream_patch_base": "e4fb954553cc2200feea08786542277ca8151cf2",
+  "bun_commit": "38afee6c84fcf48c0edb2466aa4b27d287a59c30",
+  "advisory": {
+    "ghsa_id": "GHSA-37g9-w4hg-h9qr",
+    "cve_id": "CVE-2026-140009",
+    "summary": "ws: Memory exhaustion DoS via unbounded automatic pong responses",
+    "severity": "high",
+    "updated_at": "2026-12-01T18:12:49Z",
+    "withdrawn_at": null,
+    "references": [
+      "https://github.com/websockets/ws/security/advisories/GHSA-37g9-w4hg-h9qr",
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-140009",
+      "https://github.com/websockets/ws/commit/560e071478550f1227271b09993caff97753f1a1",
+      "https://github.com/websockets/ws/commit/718c33c8e1ca09a01403eaddea9119b02a63ccfe",
+      "https://github.com/websockets/ws/commit/8a10a6ad25b04b6a02c56d7237792b7e4ade12b7",
+      "https://github.com/websockets/ws/commit/ace7248f685b10a87eff882e66c5b37fbee03d63",
+      "https://github.com/websockets/ws/releases/tag/5.2.8",
+      "https://github.com/websockets/ws/releases/tag/6.2.7",
+      "https://github.com/websockets/ws/releases/tag/7.5.14",
+      "https://github.com/websockets/ws/releases/tag/8.23.0",
+      "https://github.com/advisories/GHSA-37g9-w4hg-h9qr"
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://raw.githubusercontent.com/earendil-works/pi/867444aa64f64a5dd69efe74a620530fa5fd37ea/AGENTS.md",
+      "sha256": "709357519cd1957c12de4618d2fb4bf45a33e26cfe2914a5ad2dda032f231f71"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/earendil-works/pi/867444aa64f64a5dd69efe74a620530fa5fd37ea/packages/ai/src/api/openai-codex-responses.ts",
+      "sha256": "a5574246a1c9cfd7eee9615286cb33edf84641e1162e34fcd6c6772464007509"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/earendil-works/pi/867444aa64f64a5dd69efe74a620530fa5fd37ea/.github/workflows/build-binaries.yml",
+      "sha256": "008840637d2c767c872fe926b136725441dcfabd17c6ba09632d4913010b523a"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/earendil-works/pi/867444aa64f64a5dd69efe74a620530fa5fd37ea/scripts/build-binaries.sh",
+      "sha256": "7b60d9f4205bf945cf4017684b4e2cde59dec36ad8d7b8e2c5a040153785ebee"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/earendil-works/pi/867444aa64f64a5dd69efe74a620530fa5fd37ea/package-lock.json",
+      "sha256": "ad886994ae87ed5c149e19d420caeb35de46df972627d2b56f7dbf64e18e755f"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/earendil-works/pi/867444aa64f64a5dd69efe74a620530fa5fd37ea/packages/coding-agent/install-lock/package-lock.json",
+      "sha256": "9a24ebfd1cb479c8d3a2fc255e2dfad90f7f892d5e5e928200386818e7059a8f"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/oven-sh/bun/38afee6c84fcf48c0edb2466aa4b27d287a59c30/src/standalone_graph/StandaloneModuleGraph.rs",
+      "sha256": "731b3cd2aba6d5de0485382a144cbbb348c9b9879fd7d8f4613d89bd3c927d32"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/oven-sh/bun/38afee6c84fcf48c0edb2466aa4b27d287a59c30/src/js/thirdparty/ws.ts",
+      "sha256": "c4afbca02d8685a518a8484f1b78f0905c41df006d4a2aefe3d8d2cf7410c113"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/earendil-works/pi/e4fb954553cc2200feea08786542277ca8151cf2/CONTRIBUTING.md",
+      "sha256": "08236b28cb5d5067d509cb7d7868ead91b8e2c791ee69fadde37d3d0d61817c3"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/earendil-works/pi/e4fb954553cc2200feea08786542277ca8151cf2/SECURITY.md",
+      "sha256": "2d8b299904ce69d14b9378b643964d86f79fb619578cdc2ee390f843dab1b6cb"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/oven-sh/bun/38afee6c84fcf48c0edb2466aa4b27d287a59c30/src/resolve_builtins/HardcodedModule.rs",
+      "sha256": "cbb3e69add881469d5c98c8138d69fa44b2b780c0135f9c369933414d52e2cb9"
+    },
+    {
+      "url": "https://bun.com/docs/runtime/module-resolution",
+      "role": "current official documentation corroborates builtin replacement even when npm ws is installed; immutable Bun source is the version-specific evidence"
+    }
+  ],
+  "npm_release": {
+    "version": "1.8.0",
+    "url": "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.8.0.tgz",
+    "integrity": "sha512-0ZsEDc+/Gl/ag6TNpPGecIWfC0DGsaVJonAT/8erGfBbSBwd8y/MQHZ+27uKT6SdWRsNjORQgcOz+dBILLep5g==",
+    "sha256": "32b0ba6dc151a4ca3ef46384e7a62835df5a785f74f81ba0cf11d7be2a5db6bc"
+  },
+  "fixed_ws": {
+    "version": "8.23.1",
+    "url": "https://registry.npmjs.org/ws/-/ws-8.23.1.tgz",
+    "integrity": "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==",
+    "sha256": "86236e8c3cc4fd2d136d413670efb5b105ebddfbda975f1143b8b0429d584ade",
+    "known_matching_github_advisories": [],
+    "advisory_checked_at_utc": "2026-12-03T18:58:53Z",
+    "reviewed_compare": "https://github.com/websockets/ws/compare/8.21.0...8.23.1",
+    "compatibility_notes": [
+      "Default maximum 60 pending auto-pongs; excessive buffering terminates connection.",
+      "Lower default buffered-chunk and fragment limits; stricter handshake/compression validation.",
+      "Native masking support on newer Node releases; Node >=10 and optional peers unchanged.",
+      "MIT license retained; no dependency or install-lifecycle script added; no full compatibility claim without upstream tests."
+    ]
+  },
+  "upstream_delivery": {
+    "contributor_approval_observed": false,
+    "private_vulnerability_reporting_enabled": true,
+    "public_pr_opened": false,
+    "upstream_installer_or_scripts_executed": false,
+    "lock_regenerated_by_upstream_tools": false,
+    "npm_run_check": "Not yet proven",
+    "test_sh": "Not yet proven",
+    "rebuilt_node_bundle": "Not yet proven",
+    "upstream_checkout": "/home/hermes/.hermes/cache/scratch/pi-ws-upstream-20261203",
+    "patch_status": "uncommitted source proposal; metadata checks only",
+    "requires_node_package_rebuild_and_new_release": true,
+    "overrides_do_not_repair_already_bundled_ws_bytes_in_1_8_0": true
+  }
+}
