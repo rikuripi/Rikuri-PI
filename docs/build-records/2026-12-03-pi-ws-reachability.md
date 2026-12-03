@@ -69,4 +69,12 @@ Upstream CONTRIBUTING requires prior maintainer `lgtm` approval before a PR and 
 
 **Status: BLOCKED for completed upstream fix delivery; investigation and uncommitted source proposal prepared.** A proposed dependency patch and a passing metadata tree are not an upstream release fix. The owner hold, exact Pi execution-profile admission, E2 and Stage 00 remain unchanged. No provider credentials, experimental model calls, live-node access, security relaxation, release, settings change, merge or Pi execution occurred.
 
-Local full-gate result, independent review, CI reference and measured close-out interval: pending below; none is claimed passed yet.
+## Local gate and review handoff
+
+- `PATH=/home/hermes/.local/bin:/home/hermes/.cargo/bin:$PATH scripts/quality/full-gate.sh` passed at `67d1b1c2fcffd08169d80e875543869bdfc6c805`: `RESULT: PASS (15 steps)`, including 107 guard tests, smoke and the seven-case crash matrix. Full log: `/home/hermes/.hermes/cache/scratch/pi-ws-audit-20261203/full-gate.log`; SHA-256 `8b0df4d8e9eefc16b00e8c8f6a1d8d2b1daceeff65af795576d6d5736e73438f`. Existing warning-level dependency/guard-fixture diagnostics remain visible in that log; none was hidden or disabled.
+- Eight local Markdown links resolved; all evidence JSON parsed through `python3 -m json.tool`; whitespace checks passed. A line-rendered `read_file` view truncated a long JSON string and was unsuitable for JSON validation; the actual on-disk files were valid.
+- One preflight packaging correction: raw unified-diff context lines legitimately contain a leading space followed by source tabs, which the enclosing repository diff flagged. The exact patch was preserved in a SHA-256-bound JSON envelope rather than changing whitespace controls or dropping patch context. The source proposal itself is unchanged, and its reverse-apply check passes.
+- The standing independent verifier may read the complete gate log and verify the executable-file diff against `67d1b1c`; the gate has already been run once on those files. Receipt-only documentation updates do not require repeating the unchanged runtime gate (AGENTS §5). Upstream installation/build/tests remain prohibited here and Not yet proven.
+- Independent review and PR CI: pending. High-risk merge remains the owner's decision. No upstream communication is authorized by this handoff.
+
+Resource accounting: two final targeted static tests took 1.574 seconds. Overall wall time before close-out was not reliably metered; model cost is unknown. No Pi/provider usage or new paid infrastructure was used. Final review/CI receipts will be recorded separately.
