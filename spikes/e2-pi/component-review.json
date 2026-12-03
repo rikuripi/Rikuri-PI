@@ -1,0 +1,1268 @@
+{
+  "kind": "static upstream component review; candidate held by owner; NOT live Pi evidence",
+  "reviewed_utc": "2026-12-03T18:00:24.207783+00:00",
+  "owner_decision": "Hold this candidate until upstream supplies a fix or evidence that the binary is unaffected",
+  "repository": {
+    "original": "badlogic/pi-mono",
+    "canonical": "earendil-works/pi",
+    "github_repository_id": 1035029907
+  },
+  "release": {
+    "tag": "v1.8.0",
+    "published_at": "2026-12-03T12:41:14Z",
+    "source_commit": "867444aa64f64a5dd69efe74a620530fa5fd37ea",
+    "url": "https://github.com/earendil-works/pi/releases/tag/v1.8.0"
+  },
+  "archive": {
+    "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-linux-x64.tar.gz",
+    "sha256": "acb943e33e71fe6f4db786f869724d3f43fa20dccac5d6b6b7e0d7461831a2f0",
+    "compressed_bytes": 59026468,
+    "expanded_bytes": 131117035,
+    "members": 235,
+    "special_or_link_entries": 0,
+    "binary_bytes": 123492528,
+    "static_glibc_version_prefixes": [
+      "GLIBC_2.2",
+      "GLIBC_2.3",
+      "GLIBC_2.4",
+      "GLIBC_2.5",
+      "GLIBC_2.6",
+      "GLIBC_2.7",
+      "GLIBC_2.9",
+      "GLIBC_2.10",
+      "GLIBC_2.12",
+      "GLIBC_2.14",
+      "GLIBC_2.15",
+      "GLIBC_2.17"
+    ],
+    "packaged_manifest_matches_source": true,
+    "archive_executed": false,
+    "archive_extracted_on_vps": false,
+    "license_file_present": false
+  },
+  "published_install_lock": {
+    "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-coding-agent-install-package-lock.json",
+    "sha256": "9a24ebfd1cb479c8d3a2fc255e2dfad90f7f892d5e5e928200386818e7059a8f",
+    "package_entries": 123,
+    "unique_package_versions": 121,
+    "all_resolved_hosts": [
+      "registry.npmjs.org"
+    ],
+    "lifecycle_packages": [
+      "node_modules/protobufjs"
+    ],
+    "all_non_root_licenses_recorded": true,
+    "used_for_install": false
+  },
+  "advisory_query": {
+    "source": "GitHub Global Security Advisories REST API",
+    "ecosystem": "npm",
+    "filter": "exact package@version; all pages",
+    "query_successes": 121,
+    "query_errors": 0,
+    "note": "These are advisory lookups for the published NPM installation graph, NOT a complete native/compiled-binary SBOM audit."
+  },
+  "blocking_finding": {
+    "ghsa_id": "GHSA-37g9-w4hg-h9qr",
+    "summary": "ws: Memory exhaustion DoS via unbounded automatic pong responses",
+    "severity": "high",
+    "published_at": "2026-12-01T18:12:48Z",
+    "updated_at": "2026-12-01T18:12:49Z",
+    "withdrawn_at": null,
+    "html_url": "https://github.com/advisories/GHSA-37g9-w4hg-h9qr",
+    "vulnerabilities": [
+      {
+        "package": {
+          "ecosystem": "npm",
+          "name": "ws"
+        },
+        "vulnerable_version_range": "< 5.2.8",
+        "first_patched_version": "5.2.8",
+        "vulnerable_functions": []
+      },
+      {
+        "package": {
+          "ecosystem": "npm",
+          "name": "ws"
+        },
+        "vulnerable_version_range": ">= 6.0.0, < 6.2.7",
+        "first_patched_version": "6.2.7",
+        "vulnerable_functions": []
+      },
+      {
+        "package": {
+          "ecosystem": "npm",
+          "name": "ws"
+        },
+        "vulnerable_version_range": ">= 7.0.0, < 7.5.14",
+        "first_patched_version": "7.5.14",
+        "vulnerable_functions": []
+      },
+      {
+        "package": {
+          "ecosystem": "npm",
+          "name": "ws"
+        },
+        "vulnerable_version_range": ">= 8.0.0, < 8.23.0",
+        "first_patched_version": "8.23.0",
+        "vulnerable_functions": []
+      }
+    ]
+  },
+  "affected_locked_package": {
+    "name": "ws",
+    "version": "8.21.0",
+    "patched_version": "8.23.0",
+    "impact": "A malicious WebSocket peer can cause unbounded automatic Pong buffering and memory-exhaustion denial of service."
+  },
+  "binary_reachability": "Not yet proven. The installation lock is evidence of an affected dependency, not proof that the standalone binary contains or reaches the vulnerable implementation.",
+  "latest_recheck": {
+    "release_observed_utc": "2026-12-03T17:52:25Z",
+    "latest_tag": "v1.8.0",
+    "current_upstream_main_ws_version": "8.21.0",
+    "patched_release_identified": false,
+    "upstream_issue_or_pr_posted": false
+  },
+  "source_files_sha256": {
+    "packages/coding-agent/docs/rpc.md": "54e29df00e080c962df4fbb516dc441a9ce6805287bea61d45f3c99f92078446",
+    "packages/coding-agent/docs/extensions.md": "90811334a5fe465fdfaa489c494252673cccda9834e00ce3ce9a7f76050ec71f",
+    "packages/coding-agent/package.json": "c6cea1d1b7290cd596285ca4037deccb9c9a1e68ed801daa80ba6faea12874e8",
+    "LICENSE": "4780a6e9d4b2213784027092b8f305d49059728495fab1ddb93f3c6fb8b283c7",
+    "packages/coding-agent/docs/custom-provider.md": "78e01e866af7969e2d8e70937988bc0fb7b4a2a43bc25aab665c3549e169971f",
+    "packages/coding-agent/docs/cli.md": "e5fdf380a7de0e2ff8e46c2b5704c02d1357f69665df3bfb871594244cf41f14",
+    "packages/coding-agent/docs/rpc-commands.md": "a9b930a96292138e3f06dc9d1346294814eb481b83d77ac705e5047ff7abc2b9",
+    "packages/coding-agent/docs/json.md": "f103191816fdcf3627dfc98b89acad8a28eee737697130ddaeb2581131213543",
+    "packages/coding-agent/src/core/extensions/loader.ts": "ca1b3f57ae41ee8c573692c72fc2f89f405d8bca01e9154d3d647fcd5e6fb0b3",
+    "packages/coding-agent/src/core/extensions/types.ts": "088433dfc47dee291a54bd3f993fcdcd1abbf4f81d76495ab534c52f4470fc9f",
+    "scripts/build-coding-agent-bundle.mjs": "bb8134c84faa8b0e7d9f7af9e127b33dc09c79243ecee666e526ff43961f2335",
+    "packages/coding-agent/src/core/extensions/virtual-modules.ts": "adac2605d8f3e010a96a5a37bfd066e48eed8ddef024b354c21697da8d6dbf0d",
+    "packages/ai/src/utils/event-stream.ts": "9fd5e33a8e295d88b5911af71d7afbfd437c9620288808d18331f16811e24dac",
+    "packages/ai/src/types.ts": "c9622b3c594eb1363b6ac73cf45efb13e6b1ac44ac13cd9cc8a53f57261e2fe8",
+    "packages/coding-agent/src/core/model-registry.ts": "f4ced2d92df9097647aba7da3ae0bb273fa8089e966be15dba880db51d5dee0b",
+    "packages/coding-agent/docs/models-configuration.md": "cfc99eab9eb60002b1384443ec86cf48f48d1bda09f9811cfd35ca4f305c4cf0",
+    "packages/coding-agent/src/core/model-runtime.ts": "696c1d1a1624b0e2e4f49007c0535f39512970097f48a5c6937b9a2aa7ad7a4b",
+    "packages/ai/src/auth/types.ts": "9649ee48d0617ceff91b9adc6c40496e706a5730ad22272805dd88f4ffe1b1e6",
+    "packages/ai/src/providers/faux.ts": "80ed6d9e760d1cc1bce6a894ffe1a35bd814a60762e3a8c6f3d4b09730afaf88",
+    "packages/ai/src/compat.ts": "fe077a90f918a69fa6595cf9a7b4571e28e78b57fd52ccde498c5151838569be",
+    "packages/ai/src/index.ts": "1544db2b798c4745e180e6fadcff771c253211a21aba989b95d25d95f3b25ae1",
+    "packages/ai/src/models.ts": "cc2a3940030d09e201cdc1598b290586779c5e860c162bfc46a68dbf52841a55"
+  },
+  "prototype": {
+    "first_party_fixture_tests_passed": 4,
+    "location": "/home/hermes/.hermes/cache/scratch/e2-pi-held-z4ryrfc9",
+    "disposition": "Quarantined outside Git and not adopted; no runnable E2 controller/workflow committed. Archive fixtures are not Pi execution evidence."
+  },
+  "flags": {
+    "pi_executed": false,
+    "installer_executed": false,
+    "provider_calls": 0,
+    "ci_or_host_controls_changed": false,
+    "e2_complete": false,
+    "production_dependency_adopted": false
+  },
+  "limitations": [
+    "No signed source-to-image or source-to-binary build attestation verified.",
+    "No complete compiled-binary/native-runtime SBOM or reachability audit.",
+    "Static ELF/GLIBC strings are hints, not ABI/runtime compatibility proof.",
+    "The release tarball lacks a license file; exact upstream MIT license is retained separately for attribution; bundled-component obligations are not certified.",
+    "Pi driveability, tool/result/cancel behavior, actual Pi profile admission and S00.13 remain Not yet proven."
+  ],
+  "package_inventory": [
+    {
+      "name": "@anthropic-ai/sdk",
+      "version": "0.129.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@anthropic-ai/sdk"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/client-bedrock-runtime",
+      "version": "3.1127.0",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/client-bedrock-runtime"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/core",
+      "version": "3.977.9",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/core"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/credential-provider-env",
+      "version": "3.972.70",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/credential-provider-env"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/credential-provider-http",
+      "version": "3.972.72",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/credential-provider-http"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/credential-provider-ini",
+      "version": "3.973.15",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/credential-provider-ini"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/credential-provider-login",
+      "version": "3.972.77",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/credential-provider-login"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/credential-provider-node",
+      "version": "3.972.82",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/credential-provider-node"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/credential-provider-process",
+      "version": "3.972.70",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/credential-provider-process"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/credential-provider-sso",
+      "version": "3.973.14",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/credential-provider-sso"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/credential-provider-web-identity",
+      "version": "3.972.76",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/credential-provider-web-identity"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/eventstream-handler-node",
+      "version": "3.972.34",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/eventstream-handler-node"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/middleware-eventstream",
+      "version": "3.972.29",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/middleware-eventstream"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/middleware-websocket",
+      "version": "3.972.52",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/middleware-websocket"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/nested-clients",
+      "version": "3.997.44",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/nested-clients"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/signature-v4-multi-region",
+      "version": "3.996.46",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/signature-v4-multi-region"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/token-providers",
+      "version": "3.1116.0",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/credential-provider-sso/node_modules/@aws-sdk/token-providers"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/token-providers",
+      "version": "3.1127.0",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/token-providers"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/types",
+      "version": "3.974.5",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/types"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws-sdk/xml-builder",
+      "version": "3.972.40",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws-sdk/xml-builder"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@aws/lambda-invoke-store",
+      "version": "0.3.0",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@aws/lambda-invoke-store"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@babel/runtime",
+      "version": "7.29.10",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@babel/runtime"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@earendil-works/pi-agent-core",
+      "version": "1.8.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@earendil-works/pi-agent-core"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@earendil-works/pi-ai",
+      "version": "1.8.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@earendil-works/pi-ai"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@earendil-works/pi-codemode",
+      "version": "1.8.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@earendil-works/pi-codemode"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@earendil-works/pi-coding-agent",
+      "version": "1.8.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@earendil-works/pi-coding-agent"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@earendil-works/pi-mcp",
+      "version": "1.8.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@earendil-works/pi-mcp"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@earendil-works/pi-schema",
+      "version": "1.8.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@earendil-works/pi-schema"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@earendil-works/pi-telemetry",
+      "version": "1.8.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@earendil-works/pi-telemetry"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@earendil-works/pi-tui",
+      "version": "1.8.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@earendil-works/pi-tui"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@google/genai",
+      "version": "3.6.1",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@google/genai"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@isaacs/nonrecursive-glob-match",
+      "version": "1.1.0",
+      "license": "BlueOak-1.0.0",
+      "install_paths": [
+        "node_modules/@isaacs/nonrecursive-glob-match"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@protobufjs/aspromise",
+      "version": "1.1.2",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/@protobufjs/aspromise"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@protobufjs/base64",
+      "version": "1.1.2",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/@protobufjs/base64"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@protobufjs/codegen",
+      "version": "2.0.5",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/@protobufjs/codegen"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@protobufjs/eventemitter",
+      "version": "1.1.1",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/@protobufjs/eventemitter"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@protobufjs/fetch",
+      "version": "1.1.1",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/@protobufjs/fetch"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@protobufjs/float",
+      "version": "1.0.2",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/@protobufjs/float"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@protobufjs/path",
+      "version": "1.1.2",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/@protobufjs/path"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@protobufjs/pool",
+      "version": "1.1.0",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/@protobufjs/pool"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@protobufjs/utf8",
+      "version": "1.1.1",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/@protobufjs/utf8"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@silvia-odwyer/photon-node",
+      "version": "0.3.4",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@silvia-odwyer/photon-node"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@smithy/core",
+      "version": "3.33.3",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@smithy/core"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@smithy/credential-provider-imds",
+      "version": "4.5.2",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@smithy/credential-provider-imds"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@smithy/fetch-http-handler",
+      "version": "5.8.0",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@smithy/fetch-http-handler"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@smithy/node-http-handler",
+      "version": "4.12.1",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@smithy/node-http-handler"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@smithy/signature-v4",
+      "version": "5.7.3",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@smithy/signature-v4"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@smithy/types",
+      "version": "4.18.0",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/@smithy/types"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@stablelib/base64",
+      "version": "1.0.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@stablelib/base64"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@types/node",
+      "version": "22.19.19",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@types/node"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "@types/retry",
+      "version": "0.12.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/p-retry/node_modules/@types/retry"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "agent-base",
+      "version": "7.1.4",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/agent-base"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "agent-base",
+      "version": "9.0.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@earendil-works/pi-ai/node_modules/agent-base",
+        "node_modules/http-proxy-agent/node_modules/agent-base"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "balanced-match",
+      "version": "4.0.4",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/balanced-match"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "base64-js",
+      "version": "1.5.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/base64-js"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "bignumber.js",
+      "version": "9.3.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/bignumber.js"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "bowser",
+      "version": "2.14.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/bowser"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "brace-expansion",
+      "version": "5.0.12",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/brace-expansion"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "buffer-equal-constant-time",
+      "version": "1.0.1",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/buffer-equal-constant-time"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "chalk",
+      "version": "6.0.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/chalk"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "cross-spawn",
+      "version": "7.1.2",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/cross-spawn"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "data-uri-to-buffer",
+      "version": "4.0.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/data-uri-to-buffer"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "debug",
+      "version": "4.4.3",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/debug"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "diff",
+      "version": "8.0.4",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/diff"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "ecdsa-sig-formatter",
+      "version": "1.0.11",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/ecdsa-sig-formatter"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "extend",
+      "version": "3.0.2",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/extend"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "fast-sha256",
+      "version": "1.3.0",
+      "license": "Unlicense",
+      "install_paths": [
+        "node_modules/fast-sha256"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "fetch-blob",
+      "version": "3.2.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/fetch-blob"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "formdata-polyfill",
+      "version": "4.0.10",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/formdata-polyfill"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "gaxios",
+      "version": "7.1.4",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/gaxios"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "gcp-metadata",
+      "version": "8.1.2",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/gcp-metadata"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "get-east-asian-width",
+      "version": "1.6.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/get-east-asian-width"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "google-auth-library",
+      "version": "10.6.2",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/google-auth-library"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "google-logging-utils",
+      "version": "1.1.3",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/google-logging-utils"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "graceful-fs",
+      "version": "4.2.11",
+      "license": "ISC",
+      "install_paths": [
+        "node_modules/graceful-fs"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "highlight.js",
+      "version": "10.7.3",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/highlight.js"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "hosted-git-info",
+      "version": "9.0.3",
+      "license": "ISC",
+      "install_paths": [
+        "node_modules/hosted-git-info"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "http-proxy-agent",
+      "version": "9.1.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/http-proxy-agent"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "https-proxy-agent",
+      "version": "7.0.6",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/https-proxy-agent"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "https-proxy-agent",
+      "version": "9.1.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/@earendil-works/pi-ai/node_modules/https-proxy-agent"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "ignore",
+      "version": "7.0.8",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/ignore"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "isexe",
+      "version": "2.0.0",
+      "license": "ISC",
+      "install_paths": [
+        "node_modules/isexe"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "jiti",
+      "version": "2.7.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/jiti"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "json-bigint",
+      "version": "1.0.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/json-bigint"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "json-schema-to-ts",
+      "version": "3.1.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/json-schema-to-ts"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "jwa",
+      "version": "2.0.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/jwa"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "jws",
+      "version": "4.0.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/jws"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "long",
+      "version": "5.3.2",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/long"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "lovely-mermaid",
+      "version": "0.3.3",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/lovely-mermaid"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "lru-cache",
+      "version": "11.4.0",
+      "license": "BlueOak-1.0.0",
+      "install_paths": [
+        "node_modules/lru-cache"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "marked",
+      "version": "18.0.11",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/marked"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "marked-cjk-friendly",
+      "version": "0.1.2",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/marked-cjk-friendly"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "minimatch",
+      "version": "11.0.9",
+      "license": "BlueOak-1.0.0",
+      "install_paths": [
+        "node_modules/minimatch"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "ms",
+      "version": "2.1.3",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/ms"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "node-domexception",
+      "version": "1.0.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/node-domexception"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "node-fetch",
+      "version": "3.3.2",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/node-fetch"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "openai",
+      "version": "7.59.0",
+      "license": "Apache-2.0",
+      "install_paths": [
+        "node_modules/openai"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "p-retry",
+      "version": "4.6.2",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/p-retry"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "partial-json",
+      "version": "0.1.7",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/partial-json"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "path-key",
+      "version": "3.1.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/path-key"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "proper-lockfile",
+      "version": "4.1.2",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/proper-lockfile"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "protobufjs",
+      "version": "7.6.6",
+      "license": "BSD-3-Clause",
+      "install_paths": [
+        "node_modules/protobufjs"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "proxy-agent-negotiate",
+      "version": "1.1.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/proxy-agent-negotiate"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "quickjs-wasi",
+      "version": "3.6.2",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/quickjs-wasi"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "retry",
+      "version": "0.12.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/proper-lockfile/node_modules/retry"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "retry",
+      "version": "0.13.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/retry"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "safe-buffer",
+      "version": "5.2.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/safe-buffer"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "semver",
+      "version": "7.8.5",
+      "license": "ISC",
+      "install_paths": [
+        "node_modules/semver"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "shebang-command",
+      "version": "2.0.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/shebang-command"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "shebang-regex",
+      "version": "3.0.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/shebang-regex"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "signal-exit",
+      "version": "3.0.7",
+      "license": "ISC",
+      "install_paths": [
+        "node_modules/signal-exit"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "standardwebhooks",
+      "version": "1.1.1",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/standardwebhooks"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "ts-algebra",
+      "version": "2.0.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/ts-algebra"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "tslib",
+      "version": "2.8.1",
+      "license": "0BSD",
+      "install_paths": [
+        "node_modules/tslib"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "typebox",
+      "version": "1.3.27",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/typebox"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "undici",
+      "version": "8.12.4",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/undici"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "undici-types",
+      "version": "6.21.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/undici-types"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "web-streams-polyfill",
+      "version": "3.3.3",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/web-streams-polyfill"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "which",
+      "version": "2.0.2",
+      "license": "ISC",
+      "install_paths": [
+        "node_modules/which"
+      ],
+      "advisories": []
+    },
+    {
+      "name": "ws",
+      "version": "8.21.0",
+      "license": "MIT",
+      "install_paths": [
+        "node_modules/ws"
+      ],
+      "advisories": [
+        {
+          "ghsa_id": "GHSA-37g9-w4hg-h9qr",
+          "severity": "high",
+          "summary": "ws: Memory exhaustion DoS via unbounded automatic pong responses"
+        }
+      ]
+    },
+    {
+      "name": "yaml",
+      "version": "2.9.0",
+      "license": "ISC",
+      "install_paths": [
+        "node_modules/yaml"
+      ],
+      "advisories": []
+    }
+  ]
+}
