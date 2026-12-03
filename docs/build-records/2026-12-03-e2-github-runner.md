@@ -6,7 +6,7 @@
 | Branch | `ci/e2-runner-admission` |
 | Base | `cf87db070252f19cf0e51e86b77b94eae8b95490` |
 | Stage / item | Foundation-0 Stage 00, S00.12 / E2 runner prerequisite only |
-| Status | IN PROGRESS — preparation, not runner admission or E2 completion |
+| Status | DONE — PR preparation only; owner merge/live admission/E2 remain pending |
 
 ## 1. Plan — Task Contract
 
@@ -45,12 +45,18 @@ N/A: new bounded runner-preparation task, not a defect repair. Test-first eviden
 
 - **Pass, targeted preparation tests:** 11 tests exercise the real CLI's fail-closed host refusal, approved/invalid contexts, fixed command/inspection policy mutations, parent/child report completeness/strict booleans, malformed/duplicate JSON, harmless file/listener positive and negative controls, privilege/resource parsers and workflow permissions/triggers. No test starts Docker or constructs a Pi/provider transcript.
 - **Pass, unchanged full local gate:** `PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH" CARGO_BUILD_JOBS=2 scripts/quality/full-gate.sh`, exit 0, `RESULT: PASS (15 steps)` including 107 guard tests, smoke and seven crash-matrix tests. Raw local log: `/home/hermes/.hermes/cache/scratch/e2-gate.y7vORA.log`. Routine cargo-deny duplicate/license-not-encountered warnings remain warnings; advisory/bans/license/source policies passed. This does not execute the new manual workflow or prove Docker/Pi containment.
-- **Pass, metadata hygiene:** `gitleaks dir --redact --no-banner spikes/e2-runner`, no leaks after the public-fingerprint summary correction; staged whitespace clean and exactly seven intended paths. Pending independent verifier and final-head PR CI; their actual results are recorded at close-out/on the PR, never inferred from unit tests.
-- **Not yet proven:** live Docker admission on the hosted runner, Pi/tool/result/cancel traces, provider routing, E2 verdict and S00.13. No fresh VM was provisioned from this session and no manual workflow was dispatched.
+- **Pass, metadata hygiene:** `gitleaks dir --redact --no-banner spikes/e2-runner`, no leaks after the public-fingerprint summary correction; staged whitespace clean and exactly seven intended paths.
+- **Independent technical review, no Important findings or nits:** [verifier receipt](https://github.com/rikuripi/Rikuri-PI/pull/51#issuecomment-7367829662), reviewed implementation `d24a9b97272240a514e7fdb58345183ffd9ea185`. Reviewer reran 11 targeted and 107 guard tests, real host refusal, whitespace/secret/JSON checks, resolved 50 local links/anchors, independently matched public source/registry metadata, and read the complete full-gate log without duplicating its run. All three review passes found no issue. No follow-up review or code repair was required. Its final Not yet proven label was solely its then-pending CI snapshot, not a live-admission claim.
+- **Pass, actual PR CI at the reviewed implementation:** parent observed `gh pr checks 51 --repo rikuripi/Rikuri-PI` at `2026-12-03T04:34:28Z`: `Full gate (Ubuntu)` Pass, [run 47035765955](https://github.com/rikuripi/Rikuri-PI/actions/runs/47035765955), exact head `d24a9b97272240a514e7fdb58345183ffd9ea185`; existing macOS job intentionally skipped on PRs. This resolves the reviewer's pending-CI condition for that implementation. This receipt-only documentation update changes no workflow/code/profile; its own final-head CI is observed and recorded on [PR #51](https://github.com/rikuripi/Rikuri-PI/pull/51) before final reporting.
+- **Not yet proven:** live Docker admission on the hosted runner, Pi/tool/result/cancel traces, provider routing, E2 verdict and S00.13. No E2 admission workload or additional VM service was started; only the existing required PR CI ran on its usual hosted runner. No manual workflow was dispatched.
 
 ## 5. Close Out
 
-Pending. Rollback: owner-reviewed revert of this PR removes the manual experiment without altering existing required CI. Do not merge/dispatch it from this task.
+**DONE for preparation only**, waiting on the owner's high-risk review/merge of [PR #51](https://github.com/rikuripi/Rikuri-PI/pull/51). Implementation and independent technical review are complete, required CI passed at the reviewed code revision, and final receipt-head CI is checked on the PR before the completion report. Exactly seven intended paths; no production Rust/dependency/control replacement, no stage close and no execution/placement acceptance inferred. One metadata-only repair cycle and one review round used; no follow-up review needed because this close-out changes only this record.
+
+The task began at `2026-12-03T04:01:08Z`; reviewed-code CI was observed green at `04:34:28Z`, within the ninety-minute preparation limit. Local full gate used two Cargo build jobs and the existing toolchain; no experimental VM service, image layers, Docker execution, Pi installation or worker/provider/model calls occurred. Assistant/verifier token and monetary cost is unknown and is not represented as zero experimental-worker cost. Task-owned worktree remains for owner review; no user work/branch/data was removed. The sole future image-download/runtime operation remains unrun.
+
+Rollback: owner-reviewed revert of this PR removes the standalone manual experiment without altering existing required CI. **No merge or dispatch by this task.** Recommended next action is owner review/merge; manual hosted admission requires separate explicit authorization and remains Not yet proven. A subsequent Pi runtime/profile must repeat admission before Pi execution; no downstream task or production integration has started.
 
 ## Skipped / Deferred / Resequenced
 
