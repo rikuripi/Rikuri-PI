@@ -24,8 +24,8 @@
 - [x] Placement for this experiment: full Pi and every child inside the envelope. No claim that flags alone remove its capabilities or qualify production placement.
 - [x] Canonical state, auth/money, production interfaces, deletion/recovery and later-stage scope unchanged. Controlled model data and RPC records are synthetic fixture data only; grants cannot be escalated by prompt/model output.
 - [x] Existing mechanism reused: pinned Python base, Docker restrictions and trusted first-party admission pattern; no new sandbox platform or host workaround.
-- [ ] Smallest coherent first-party implementation complete; typed trust-boundary validation and deadlines tested.
-- [ ] Allowed/refused real entry points and failure/cleanup paths exercised without third-party execution.
+- [x] First-party implementation complete; typed profile/data/trace validation, real fixture deadlines and budgets tested.
+- [x] Real ordinary-host refusal and first-party allowed protocol/failure/cleanup fixtures exercised; hosted positive path remains execution-deferred.
 - [ ] Independent check and required PR-head CI pass; owner merge/dispatch boundary visible.
 
 **I will know preparation works when** the real CLI refuses an ordinary host before temporary files, downloads, sockets or Docker; first-party fixture tests catch invalid profiles, wire data, grant/sequence/budget violations and RPC cancellation mistakes; and the complete future hosted path gates actual Pi execution on admission rather than containing a preparation stub or manufactured pass.
@@ -50,12 +50,12 @@ Test changes after the initial slices added stricter negative cases, actual boun
 - `node --check` on all three first-party `.mjs` files: **Pass**; syntax only, not a Pi dependency import or runtime compatibility test.
 - Verified PR #54 owner merge by readback: `MERGED`, `2026-12-03T20:16:01Z`, merge `fcb59cb71c8e5febdc97f09f7c60b7f261fa01f7`.
 - Real pinned archive inspected by the first-party reader: **Pass**, 235 members, exact archive and ELF hashes. Fourteen public Pi source contents re-fetched from immutable commit and compared byte-for-byte: **Pass**; hashes in `spikes/e2-pi/preparation-review.json`.
-- Full repository gate, independent verification and PR-head required CI: pending. This gate does not test upstream/Pi runtime behavior.
+- Frozen executable revision `12ac0427bafba0167a52c56de5e5ccac6aa55e0a`: `scripts/quality/full-gate.sh` **Pass**, 15 steps, exit 0; raw log `/home/hermes/.hermes/cache/scratch/e2-standalone-gate.eXOAdZ.log` (787 lines). `git diff --check`, JSON/syntax checks and 52 local documentation link/anchor checks **Pass**. Final targeted suite: 15/15 in 0.735 s, no warnings. Independent verification and required PR-head CI pending. The repository gate does not establish upstream/Pi behavior.
 - Exact live Pi-profile admission, Pi tool/result/cancellation, production placement, S00.13 and Stage 00 closure: **Not yet proven**. No Pi/provider execution or manual dispatch occurred.
 
 ## 5. Close Out
 
-Pending. High-risk PR stays for owner merge. Reverting the preparation PR removes only its new experiment files/notes, not prior evidence or any deployed runtime.
+Preparation implementation and local checks are complete; independent review and required PR-head CI are pending. High-risk PR stays for owner merge; no dispatch or actual Pi execution is authorized. Reverting the preparation PR removes its new experiment files and restores its README/progress notes, without changing prior evidence or any deployed runtime.
 
 ## Skipped / Deferred / Resequenced
 
