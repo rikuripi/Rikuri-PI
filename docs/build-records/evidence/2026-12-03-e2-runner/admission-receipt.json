@@ -1,0 +1,53 @@
+{
+  "attempt": "1",
+  "checks": {
+    "child": {
+      "apparmor_enforcing": true,
+      "empty_capabilities": true,
+      "environment_allowlist": true,
+      "external_network_denied": true,
+      "grant_read_write": true,
+      "host_file_unreadable": true,
+      "host_loopback_unreachable": true,
+      "metadata_network_denied": true,
+      "no_new_privileges": true,
+      "probe_read_only": true,
+      "resource_limits": true,
+      "root_read_only": true,
+      "seccomp_filter": true,
+      "separate_namespaces": true,
+      "unprivileged": true
+    },
+    "parent": {
+      "apparmor_enforcing": true,
+      "empty_capabilities": true,
+      "environment_allowlist": true,
+      "external_network_denied": true,
+      "grant_read_write": true,
+      "host_file_unreadable": true,
+      "host_loopback_unreachable": true,
+      "metadata_network_denied": true,
+      "no_new_privileges": true,
+      "probe_read_only": true,
+      "resource_limits": true,
+      "root_read_only": true,
+      "seccomp_filter": true,
+      "separate_namespaces": true,
+      "unprivileged": true
+    },
+    "schema": 1
+  },
+  "claim": "synthetic runner smoke check only",
+  "e2_complete": false,
+  "image": "docker.io/library/python@sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d",
+  "pi_executed": false,
+  "probe_sha256": "04ffe69af1292260f7c240d10cbfcc266b1f1017cc555cc7f2a348a0bedd2771",
+  "profile_id": "e2-github-admission-v1",
+  "provider_calls": 0,
+  "reference_host_admitted": false,
+  "revision": "92b624f59be2a272dbbd9619e879b0bbca923921",
+  "run_id": "47157845460",
+  "schema": 1,
+  "status": "PASS",
+  "task_id": "S00.12-E2-runner-admission"
+}

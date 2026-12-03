@@ -1,0 +1,74 @@
+{
+  "attempt": 1,
+  "conclusion": "success",
+  "createdAt": "2026-12-03T17:02:55Z",
+  "databaseId": 47157845460,
+  "event": "workflow_dispatch",
+  "headBranch": "main",
+  "headSha": "92b624f59be2a272dbbd9619e879b0bbca923921",
+  "jobs": [
+    {
+      "completedAt": "2026-12-03T17:03:18Z",
+      "conclusion": "success",
+      "databaseId": 144436710736,
+      "name": "E2 disposable runner smoke check",
+      "startedAt": "2026-12-03T17:03:01Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-12-03T17:03:04Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-12-03T17:03:02Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-03T17:03:09Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "number": 2,
+          "startedAt": "2026-12-03T17:03:04Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-03T17:03:10Z",
+          "conclusion": "success",
+          "name": "Test preparation and fail-closed guards (not live admission)",
+          "number": 3,
+          "startedAt": "2026-12-03T17:03:09Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-03T17:03:15Z",
+          "conclusion": "success",
+          "name": "Probe disposable container; stop on any refusal",
+          "number": 4,
+          "startedAt": "2026-12-03T17:03:10Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-03T17:03:15Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "number": 8,
+          "startedAt": "2026-12-03T17:03:15Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-03T17:03:15Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 9,
+          "startedAt": "2026-12-03T17:03:15Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/rikuripi/Rikuri-PI/actions/runs/47157845460/job/144436710736"
+    }
+  ],
+  "status": "completed",
+  "updatedAt": "2026-12-03T17:03:19Z",
+  "url": "https://github.com/rikuripi/Rikuri-PI/actions/runs/47157845460",
+  "workflowName": "E2 runner admission (manual; no Pi)"
+}
