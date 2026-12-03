@@ -1,0 +1,12 @@
+{
+  "command": [
+    "python3",
+    "spikes/pi-ws-audit/audit.py",
+    "/home/hermes/.hermes/cache/scratch/pi-ws-audit-20261203/wrong-archive.fixture",
+    "/home/hermes/.hermes/cache/scratch/pi-ws-audit-20261203/pi-coding-agent-1.8.0.tgz"
+  ],
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "Traceback (most recent call last):\n  File \"/home/hermes/Rikuri-PI/spikes/pi-ws-audit/audit.py\", line 133, in <module>\n    print(json.dumps(audit(args.binary_archive, args.npm_archive), indent=2, sort_keys=True))\n                     ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/hermes/Rikuri-PI/spikes/pi-ws-audit/audit.py\", line 25, in audit\n    raise ValueError(\"archive digest does not match the pinned release\")\nValueError: archive digest does not match the pinned release\n",
+  "fixture": "deliberately wrong non-archive input, not a Pi artifact"
+}
