@@ -143,6 +143,25 @@ def copy_reports(container, destination):
     return destination.read_bytes()
 
 
+def validate_scenario_logs(out, result):
+    outcomes = result.get('outcomes')
+    if not isinstance(outcomes, list) or not outcomes:
+        raise ValueError('missing scenario log declarations')
+    for outcome in outcomes:
+        name = outcome.get('log_path')
+        if not isinstance(name, str):
+            raise ValueError('missing scenario log path')
+        relative = PurePosixPath(name)
+        if relative.is_absolute() or '..' in relative.parts or relative.parts[:1] != ('log',):
+            raise ValueError('unsafe or wrong-version scenario log path')
+        log = out / name
+        if not log.is_file():
+            raise ValueError('missing declared scenario log')
+        text = log.read_text(errors='replace').lower()
+        if any(phrase in text for phrase in ('no space left on device', 'disk quota exceeded', 'os error 28', 'resource temporarily unavailable')):
+            raise ValueError('resource failure in mutation logs')
+
+
 def grant_execution(attached, run_id, receipt):
     # Delivery can become ambiguous on any write failure; record before I/O.
     receipt['tool_started'] = None
@@ -283,13 +302,10 @@ def execute(repo, run_id, receipt):
                 receipt['worker'] = worker; receipt['tool_started'] = True
                 p.validate_resources(worker)
                 out = root / 'reports/mutants.out'
-                for log in out.glob('logs/*.log'):
-                    text = log.read_text(errors='replace').lower()
-                    if any(phrase in text for phrase in ('no space left on device', 'disk quota exceeded', 'os error 28', 'resource temporarily unavailable')):
-                        raise ValueError('resource failure in mutation logs')
                 result = p.loads((out / 'outcomes.json').read_text())
                 mutants = p.loads((out / 'mutants.json').read_text())
                 receipt['mutation'] = p.validate_outcomes(result, mutants, worker['tool_exit_code'], changed)
+                validate_scenario_logs(out, result)
                 for outcome in result['outcomes']:
                     for field in ('log_path', 'diff_path'):
                         name = outcome.get(field)

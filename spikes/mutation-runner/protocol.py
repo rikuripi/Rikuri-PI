@@ -92,7 +92,11 @@ def validate_outcomes(report, mutants, exit_code, changed_files):
         raise ValueError("no generated mutants")
     if not all(isinstance(m, dict) for m in mutants):
         raise ValueError("invalid mutant collection")
-    keys = [json.dumps(m, sort_keys=True, allow_nan=False) for m in mutants]
+    fields = {'name', 'package', 'file', 'function', 'span', 'replacement', 'genre'}
+    if any(set(m) != fields | {'diff'} or not isinstance(m['diff'], str) or not m['diff'] for m in mutants):
+        raise ValueError('pinned mutants.json schema mismatch')
+    # Only to_json's documented diff is metadata; preserve all seven identity fields.
+    keys = [json.dumps({k: v for k, v in m.items() if k != 'diff'}, sort_keys=True, allow_nan=False) for m in mutants]
     if len(set(keys)) != len(keys) or any(m.get("file") not in changed_files for m in mutants):
         raise ValueError("duplicate or out-of-scope mutant")
     outcomes = report.get("outcomes", [])
@@ -115,6 +119,8 @@ def validate_outcomes(report, mutants, exit_code, changed_files):
         scenario = outcome.get("scenario")
         if not isinstance(scenario, dict) or set(scenario) != {"Mutant"}:
             raise ValueError("unknown scenario")
+        if not isinstance(scenario["Mutant"], dict) or set(scenario["Mutant"]) != fields:
+            raise ValueError("pinned outcome mutant schema mismatch")
         observed.append(json.dumps(scenario["Mutant"], sort_keys=True, allow_nan=False))
         label = outcome.get("summary")
         if label not in labels:
