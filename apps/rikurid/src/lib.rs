@@ -4,8 +4,13 @@
 //! socket ([`server`]) or in-process ([`kernel::Kernel::handle`]); both run
 //! the same kernel code. See `README.md` for the Module Contract.
 
+#[cfg(all(feature = "e2-fixture", not(target_os = "linux")))]
+compile_error!("the E2 fixture feature is a Linux-only experiment");
+
 mod candidate;
 pub mod crash;
+#[cfg(all(feature = "e2-fixture", target_os = "linux"))]
+pub mod e2_fixture;
 pub mod entities;
 pub mod health;
 pub mod kernel;

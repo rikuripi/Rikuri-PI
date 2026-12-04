@@ -1,5 +1,6 @@
 [package]
 name = "rikurid"
+default-run = "rikurid"
 version = "0.1.0"
 description = "Rikuri Pi trusted daemon: the only writer of canonical state, serving the versioned envelope on a local socket"
 edition.workspace = true
@@ -7,6 +8,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
+# Opt-in, first-party E2 preparation only; no production model service.
+e2-fixture = []
 # Test builds only: lets a harness stop the daemon at a named crash point
 # (RIKURI_CRASH_AT) so it can be killed with SIGKILL there, and lets the
 # T00.08 regression switch idempotency off. A build with this feature
@@ -34,6 +37,11 @@ tempfile.workspace = true
 [[test]]
 name = "crash_matrix"
 required-features = ["crash-injection"]
+
+[[bin]]
+name = "rikurid-e2-fixture"
+path = "src/e2_main.rs"
+required-features = ["e2-fixture"]
 
 [lints]
 workspace = true
