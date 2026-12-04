@@ -79,25 +79,66 @@ def validate_snapshot(status, pids, exporter_pid):
         raise ValueError('snapshot requires stopped init and no other descendants')
 
 
+DIAGNOSTIC_STAGES = frozenset({
+    'entry', 'parent_admission', 'child_admission', 'identity', 'grant_wait',
+    'prepare_work', 'copy_source', 'copy_seed', 'prepare_output', 'spawn_tool',
+    'wait_tool', 'collect_result', 'write_result', 'completion_wait',
+    'export_admission', 'export_snapshot', 'export_tar', 'unknown',
+})
+
+
+def failure_record(error, stage, started, run_id):
+    number = getattr(error, 'errno', None)
+    return {'schema': 1, 'phase': 'refused', 'task': p.TASK,
+            'run_id': run_id if isinstance(run_id, str) and len(run_id) <= 80 else None,
+            'status': 'REFUSED', 'stage': stage if stage in DIAGNOSTIC_STAGES else 'unknown',
+            'tool_executed': started is True, 'error_type': type(error).__name__[:80],
+            'errno': number if type(number) is int else None, 'reason': str(error)[:300]}
+
+
+def prepare_workspace(source, seed, work, state):
+    # Only called by main after unchanged admission and explicit execution grant.
+    # Tests pass fresh, task-owned data paths; this helper never spawns a tool.
+    state['stage'] = 'prepare_work'
+    (work / 't').mkdir()
+    (work / 'home').mkdir()
+    state['stage'] = 'copy_source'
+    shutil.copytree(source, work / 'repo')
+    state['stage'] = 'copy_seed'
+    shutil.copytree(seed, work / 'cargo')
+    state['stage'] = 'prepare_output'
+    output = work / 'output'
+    output.mkdir()
+    return output
+
+
 def main():
     started = False
+    state = {'stage': 'entry'}
     try:
         if sys.argv[1:] == ['--export']:
+            state['stage'] = 'export_admission'
             run_checks('exporter')
+            state['stage'] = 'export_snapshot'
             validate_snapshot(Path('/proc/1/status').read_text(), Path('/sys/fs/cgroup/cgroup.procs').read_text(), os.getpid())
+            state['stage'] = 'export_tar'
             os.execv('/bin/tar', ['tar', '--format=pax', '-C', '/work', '-cf', '-', 'output'])
         if sys.argv[1:] == ['--child']:
+            state['stage'] = 'child_admission'
             emit(run_checks('child'))
             return 0
         if sys.argv[1:]:
             raise RuntimeError('invalid arguments')
+        state['stage'] = 'parent_admission'
         parent = run_checks('parent')
+        state['stage'] = 'child_admission'
         child = subprocess.run([sys.executable, '-I', '-B', __file__, '--child'], capture_output=True, text=True, timeout=20, check=False)
         if child.returncode or child.stderr or len(child.stdout) > 32768:
             raise RuntimeError('child admission refused')
         child_checks = p.loads(child.stdout)
         if set(child_checks) != CHECKS or any(v is not True for v in child_checks.values()):
             raise RuntimeError('child admission refused')
+        state['stage'] = 'identity'
         identity = p.loads(Path('/input/identity.json').read_text())
         if (identity['target'] != p.TARGET or identity['base'] != p.BASE
                 or hashlib.sha256(Path('/source/Cargo.lock').read_bytes()).hexdigest() != identity['lock_sha256']
@@ -105,43 +146,45 @@ def main():
                 or hashlib.sha256(Path('/tool/cargo-mutants').read_bytes()).hexdigest() != p.ELF_SHA):
             raise RuntimeError('input identity refused')
         emit({'phase': 'admission', 'task': p.TASK, 'run_id': os.environ['MUTATION_RUN_ID'], 'parent': parent, 'child': child_checks, 'identity': identity, 'tool_started': False})
+        state['stage'] = 'grant_wait'
         if not select.select([sys.stdin], [], [], 45)[0]:
             raise RuntimeError('execution grant timed out')
         grant = p.loads(sys.stdin.buffer.readline(1025))
         if grant != {'command': 'execute', 'task': p.TASK, 'run_id': os.environ['MUTATION_RUN_ID']}:
             raise RuntimeError('execution grant refused')
-        Path('/work/t').mkdir()
-        Path('/work/home').mkdir()
-        shutil.copytree('/source', '/work/repo')
-        shutil.copytree('/seed', '/work/cargo')
-        output = Path('/work/output'); output.mkdir()
+        output = prepare_workspace(Path('/source'), Path('/seed'), Path('/work'), state)
         env = {**os.environ, 'CARGO_NET_OFFLINE': 'true', 'CARGO_BUILD_JOBS': '1', 'CARGO_INCREMENTAL': '0',
                'RUSTC': profile.RUST_BIN + '/rustc', 'TMPDIR': '/work/t', 'TERM': 'dumb',
                'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_SYSTEM': '/dev/null'}
         before = os.statvfs('/work').f_bavail * os.statvfs('/work').f_frsize
         args = command()
+        state['stage'] = 'spawn_tool'
         with (output / 'tool.log').open('wb') as log:
             process = subprocess.Popen(args, cwd='/work/repo', env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
             started = True
+            state['stage'] = 'wait_tool'
             try:
                 code = process.wait(timeout=6300)
             except subprocess.TimeoutExpired:
                 code = -1
                 process.kill(); process.wait(timeout=10)
+        state['stage'] = 'collect_result'
         cg = Path('/sys/fs/cgroup')
         receipt = {'task': p.TASK, 'run_id': os.environ['MUTATION_RUN_ID'], 'identity': identity,
                    'argv': args, 'tool_exit_code': code, 'tool_started': started,
                    'work_free_before': before, 'work_free_after': os.statvfs('/work').f_bavail * os.statvfs('/work').f_frsize,
                    'memory_events': (cg / 'memory.events').read_text(), 'memory_peak': (cg / 'memory.peak').read_text(),
                    'pids_events': (cg / 'pids.events').read_text()}
+        state['stage'] = 'write_result'
         (output / 'worker.json').write_text(json.dumps(receipt, sort_keys=True) + '\n')
         emit({'phase': 'finished', 'task': p.TASK, 'run_id': os.environ['MUTATION_RUN_ID'], 'tool_exit_code': code})
         # Keep bounded tmpfs evidence alive until the host freezes/copies/removes us.
+        state['stage'] = 'completion_wait'
         if select.select([sys.stdin], [], [], 120)[0]:
             sys.stdin.buffer.readline(1025)
         return 0 if code == 0 else 1
     except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        emit({'status': 'REFUSED', 'tool_executed': started, 'reason': str(error)[:300]})
+        emit(failure_record(error, state['stage'], started, os.environ.get('MUTATION_RUN_ID')))
         return 1
 
 

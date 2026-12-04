@@ -78,6 +78,39 @@ harness evidence is not tamper-proof attestation against arbitrary hostile code.
 An independent correction review and follow-up evidence PR remain necessary for
 #58. E2/S00.12, Pi integration and Stage 00 remain open.
 
+## Diagnostics-only follow-up
+
+The original one-job authorization was consumed by run `47368553336`, recorded
+in [the failed-run evidence](../../docs/build-records/2026-12-04-e2-mutation-verification-run.md).
+This diagnostic change authorizes **no new hosted run**. Its purpose is to stop
+discarding a decoded post-grant refusal, not to fix or establish the lost
+underlying failure. New hosted execution still needs explicit owner permission
+after reviewed adoption.
+
+Worker refusals now carry context IDs, a fixed operation-stage label, exception
+type (at most 80 characters), optional integer errno, and the same at-most-300
+character reason the old worker already emitted. No environment, file contents,
+full traceback, raw tool stdout/stderr or arbitrary record fields are captured.
+JSON serialization escapes terminal controls. A stage means an operation was
+attempted, not completed. `tool_executed` is the worker's local process-spawn
+flag, not proof of a completed baseline or any mutant result.
+
+The parent records these as bounded nested `worker_response` **data**. A complete
+known refusal with matching task/run is context-labelled `bound_refusal`, not a
+new authentication or approval. Exact legacy three-field refusals are labelled
+`legacy_unbound_refusal`; unknown/mismatched messages retain only a canonical
+record digest and safe phase/binding-match indicators. Extra fields, including
+claimed approval or environment dumps, cannot gain authority or be echoed.
+Every refusal remains a failure. Parent `tool_started` remains unknown after an
+ambiguous grant until the existing successful evidence path establishes it;
+no admission check, grant, tool argument, source pin, profile or budget changes.
+
+The focused tests use real OS pipes and fresh first-party files. The old-handler
+fixture is source-derived, **not** the response lost by the actual run. The safe
+filesystem-collision test demonstrates stage/exception preservation but is not a
+diagnosis of the original job. Main-handler characterization injects an admission
+failure, never an approval, and asserts no tool process is spawned.
+
 ## First-party preparation checks
 
 ```sh
@@ -105,6 +138,7 @@ Do not dispatch from this README: execution authority and closeout live in the
 - [Docker cp corner cases](https://docs.docker.com/reference/cli/docker/container/cp/#corner-cases)
 - [Docker tmpfs lifecycle and memory accounting](https://docs.docker.com/engine/storage/tmpfs/)
 
-Disposition: proposed KEEP as preparation, pending independent review and owner
-adoption. Any admission, capacity or evidence failure is a stopped job, not
+Historical preparation disposition: KEEP, adopted through #60; the actual run
+then ended BLOCKED in #61. This diagnostics-only follow-up is pending independent
+review and owner adoption, not authority for another run. Any admission, capacity or evidence failure is a stopped job, not
 permission to retry or weaken a check.
