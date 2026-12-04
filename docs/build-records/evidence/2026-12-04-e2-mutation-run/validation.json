@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "run_id": 47368553336,
+  "job_id": 145164921051,
+  "attempt": 1,
+  "execution_sha": "7ee21920ecd2eecb094490d945787b658d7f2bf8",
+  "workflow_conclusion": "failure",
+  "job_duration_seconds": 37,
+  "admission_checks": {
+    "parent": 21,
+    "child": 21
+  },
+  "all_admission_checks_strict_true": true,
+  "mounted_source_hashes_verified": 13,
+  "execution_grant_attempted": true,
+  "tool_started": null,
+  "completion_record_obtained": false,
+  "baseline_or_mutant_counts": null,
+  "raw_mutation_report_obtained": false,
+  "archive_decoder_refusal": "incomplete report frame",
+  "cleanup_verified": true,
+  "status": "BLOCKED",
+  "reason": "missing bound completion record",
+  "root_cause": "Not established: the worker post-grant failure payload was not retained by the parent. Do not invent it.",
+  "automatic_retry_permitted": false,
+  "E2_complete": false,
+  "Stage00_complete": false,
+  "log_provenance": "gh run view --log, CLI-rendered; raw gh api text output refused terminal escape sequences. No escape-protection override used.",
+  "rendered_log_sha256": "cbeef319bd9022e0b5bc0aa53bcf3e82188a962823c7d724d434a65e3dbec3ed"
+}

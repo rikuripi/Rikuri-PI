@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "id": 47368553336,
+  "run_attempt": 1,
+  "event": "workflow_dispatch",
+  "head_branch": "main",
+  "head_sha": "7ee21920ecd2eecb094490d945787b658d7f2bf8",
+  "actor": "rikuripi",
+  "workflow_path": ".github/workflows/mutation-verification.yml",
+  "created_at": "2026-12-04T15:46:39Z",
+  "updated_at": "2026-12-04T15:47:20Z",
+  "status": "completed",
+  "conclusion": "failure",
+  "jobs": [
+    {
+      "id": 145164921051,
+      "name": "Admit then mutate frozen E2 fixture",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-04T15:46:43Z",
+      "completed_at": "2026-12-04T15:47:20Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-04T15:46:44Z",
+          "completed_at": "2026-12-04T15:46:46Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-04T15:46:46Z",
+          "completed_at": "2026-12-04T15:46:50Z"
+        },
+        {
+          "name": "First-party preparation fixtures only (not actual mutation evidence)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-04T15:46:50Z",
+          "completed_at": "2026-12-04T15:46:51Z"
+        },
+        {
+          "name": "Validate frozen PR; prefetch public data; admit; run offline; preserve reports; clean up",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 4,
+          "started_at": "2026-12-04T15:46:51Z",
+          "completed_at": "2026-12-04T15:47:18Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-12-04T15:47:18Z",
+          "completed_at": "2026-12-04T15:47:19Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-12-04T15:47:19Z",
+          "completed_at": "2026-12-04T15:47:19Z"
+        }
+      ]
+    }
+  ]
+}
