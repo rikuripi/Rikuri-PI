@@ -1,0 +1,55 @@
+{
+  "name": "Frozen PR 58 mutation verification (manual; owner adoption first)",
+  "on": {
+    "workflow_dispatch": {
+      "inputs": {
+        "authorization": {
+          "description": "One reviewed offline mutation verification job after owner adoption",
+          "required": true,
+          "type": "choice",
+          "default": "DO_NOT_RUN",
+          "options": [
+            "DO_NOT_RUN",
+            "verify-reviewed-pr58"
+          ]
+        }
+      }
+    }
+  },
+  "permissions": {
+    "contents": "read"
+  },
+  "concurrency": {
+    "group": "e2-mutation-pr58",
+    "cancel-in-progress": false
+  },
+  "jobs": {
+    "mutation": {
+      "name": "Admit then mutate frozen E2 fixture",
+      "if": "${{ github.event_name == 'workflow_dispatch' && github.repository == 'rikuripi/Rikuri-PI' && github.ref == 'refs/heads/main' && github.actor == 'rikuripi' && github.run_attempt == 1 && inputs.authorization == 'verify-reviewed-pr58' }}",
+      "runs-on": "ubuntu-24.04",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false,
+            "fetch-depth": 0
+          }
+        },
+        {
+          "name": "First-party preparation fixtures only (not actual mutation evidence)",
+          "run": "python3 -I -B -m unittest discover -s spikes/mutation-runner -p 'test_*.py' -v"
+        },
+        {
+          "name": "Validate frozen PR; prefetch public data; admit; run offline; preserve reports; clean up",
+          "env": {
+            "MUTATION_AUTHORIZATION": "${{ inputs.authorization }}",
+            "GH_TOKEN": "${{ github.token }}"
+          },
+          "run": "python3 -I -B spikes/mutation-runner/controller.py --run"
+        }
+      ]
+    }
+  }
+}
