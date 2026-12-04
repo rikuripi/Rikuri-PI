@@ -35,16 +35,27 @@ class ContextTests(unittest.TestCase):
 
 
 def outcome_fixture():
-    mutant = {"name": "synthetic predicate", "file": "apps/rikurid/src/e2_fixture.rs", "replacement": "false"}
-    baseline = {"scenario": "Baseline", "summary": "Success", "log_path": "logs/baseline.log", "diff_path": None,
+    # Source-derived v27.1 fixture: to_json adds diff; Serialize does not.
+    # This is not captured tool output or an actual mutation-run receipt.
+    mutant = {"name": "synthetic predicate", "package": "rikurid", "file": "apps/rikurid/src/e2_fixture.rs",
+              "function": None, "span": {"start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 4}},
+              "replacement": "false", "genre": "FnValue"}
+    baseline = {"scenario": "Baseline", "summary": "Success", "log_path": "log/baseline.log", "diff_path": None,
                 "phase_results": [{"phase": "Test", "process_status": "Success"}]}
-    caught = {"scenario": {"Mutant": mutant}, "summary": "CaughtMutant", "log_path": "logs/mutant.log", "diff_path": "diff/mutant.diff",
+    caught = {"scenario": {"Mutant": mutant}, "summary": "CaughtMutant", "log_path": "log/mutant.log", "diff_path": "diff/mutant.diff",
               "phase_results": [{"phase": "Test", "process_status": {"Failure": 101}}]}
     return {"outcomes": [baseline, caught], "total_mutants": 1, "caught": 1, "missed": 0, "timeout": 0,
-            "unviable": 0, "success": 0, "start_time": "2026-12-04T00:00:00Z", "end_time": "2026-12-04T00:00:01Z", "cargo_mutants_version": "27.1.0"}, [mutant]
+            "unviable": 0, "success": 0, "start_time": "2026-12-04T00:00:00Z", "end_time": "2026-12-04T00:00:01Z", "cargo_mutants_version": "27.1.0"}, [{**mutant, "diff": "--- a/fixture.rs\n+++ b/fixture.rs\n@@ -1 +1 @@\n-true\n+false\n"}]
 
 
 class OutcomeTests(unittest.TestCase):
+    def test_listing_diff_metadata_cannot_mask_a_different_mutant_identity(self):
+        import protocol
+        report, mutants = outcome_fixture()
+        report['outcomes'][1]['scenario']['Mutant']['replacement'] = 'different-literal'
+        with self.assertRaisesRegex(ValueError, 'missing or duplicate'):
+            protocol.validate_outcomes(report, mutants, 0, {'apps/rikurid/src/e2_fixture.rs'})
+
     def test_duplicate_and_nonfinite_json_cannot_manufacture_evidence(self):
         import protocol
         for raw in ['{"caught":1,"caught":0}', '{"caught":NaN}', '{"caught":Infinity}']:

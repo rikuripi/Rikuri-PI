@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Date / branch / base | 2026-12-04 / `ci/isolated-mutation-verification` / `13fc89e5bd6a3a9acbdc4c5448ee65d442e63699` |
-| Risk / status | High-risk new verification workflow/tool adoption / IN PROGRESS — preparation only |
+| Risk / status | High-risk new verification workflow/tool adoption / BLOCKED — repaired; correction review awaiting budget |
 | Dependency | PR #58 merged at `13fc89e5bd6a3a9acbdc4c5448ee65d442e63699`; mandatory mutation evidence and its correction review remain open |
 
 ## 1. Plan — Task Contract
@@ -43,6 +43,16 @@ Unchanged full gate, local links, PR-head CI and independent review are recorded
 - **Pass:** 5 local Markdown references resolve; workflow and review JSON parse; `git diff --cached --check` passed. No existing required CI, guard, verifier, quality script, Rust runtime or test was modified.
 - **Pending:** actual new PR-head CI and independent preparation review. No merge or dispatch approval is inferred from local checks.
 
+### Independent round 1 and repair cycle 1
+
+Round 1 **FAIL** at `0066dde523c357e294d6165ec37003a3543daf67`: report `/home/hermes/reviews/Rikuri-PI/pr59-0066dde52-r1.md`. It independently repeated the full gate (15 steps), confirmed 24 first-party tests, code manifest and PR-head Ubuntu CI run `47273077894` passed. The legitimate hosted path remains intentionally NOT YET PROVEN.
+
+Two Important source-contract defects were confirmed against the immutable tool source before repair: `Mutant::to_json` adds `diff` in mutants.json, but scenario serialization has exactly seven identity fields; the original made-up equal-object fixture hid that difference. Updating the source-derived fixture first produced `missing or duplicate mutant outcomes`. Repair compares exactly those seven unchanged identity fields and requires the documented extra diff only in the listing; names/files/replacements are not normalized. Second, the tool uses `log/`, not `logs/`. Extracting the previous scan unchanged and supplying a real temporary `log/` directory with ENOSPC produced `ValueError not raised`. Repair scans every declared scenario log and refuses missing or wrong-layout evidence instead of silently accepting an empty glob. Fixture changes explicitly model source serialization/layout, not captured tool execution.
+
+Remaining reviewer nits are retained, not fixed in this correction scope: timeout descendants may prevent snapshot export; generic EAGAIN text may over-refuse; unexpected Failure/Success mutant summaries refuse; complete survivor evidence makes the job red (green is not required for evidence completeness); 10-GiB work tmpfs and four builds share the 12-GiB cgroup and actual capacity is unproven. No successful hosted evidence or universal failure-path report retention is claimed. Repair cycles used: one; review rounds used: one. The single correction review must inspect only these two corrections; a new Important finding or third round needs owner decision.
+
+Repair-cycle verification **Pass**: 26 first-party tests, exit 0, `/home/hermes/reviews/Rikuri-PI/mutation-runner-20261204/repair1-tests.log`; unchanged full gate rerun after these code repairs, 15 steps / exit 0, `/home/hermes/reviews/Rikuri-PI/mutation-runner-20261204/repair1-gate.log` (794 lines). Both Important reproductions are green and identity-mismatch/missing-log refusals remain covered. Original code-manifest receipt above belongs to round-1 head, not this repair.
+
 ## 5. Close Out
 
-Pending owner high-risk adoption. No cargo-mutants result, PR #58 approval or E2/stage completion is claimed.
+**BLOCKED on remaining time budget**, not ready to merge. Repair cycle 1 is implemented and locally verified; round 2 has not started because the continuation window ends at 05:33 UTC and there is insufficient remaining time for its required independent checks. PR #59 remains draft; repaired-head CI and the single correction review remain to be observed. A renewed bounded continuation window is needed, not a third review or a tool-execution waiver. No cargo-mutants result, PR #58 approval or E2/stage completion is claimed.

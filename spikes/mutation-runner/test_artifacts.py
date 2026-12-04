@@ -24,6 +24,22 @@ def archive(name="output/worker.json", link=None):
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_pinned_log_directory_cannot_silently_skip_resource_errors(self):
+        import controller
+        from test_protocol import outcome_fixture
+        result, _ = outcome_fixture()
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td); (out / 'log').mkdir()
+            (out / 'log/baseline.log').write_text('baseline succeeded')
+            (out / 'log/mutant.log').write_text('No space left on device (os error 28)')
+            with self.assertRaisesRegex(ValueError, 'resource failure'):
+                controller.validate_scenario_logs(out, result)
+            (out / 'log/mutant.log').write_text('test caught the mutant')
+            controller.validate_scenario_logs(out, result)
+            (out / 'log/mutant.log').unlink()
+            with self.assertRaisesRegex(ValueError, 'missing declared'):
+                controller.validate_scenario_logs(out, result)
+
     def test_sparse_report_cannot_expand_beyond_the_raw_archive_budget(self):
         import artifacts
         raw = io.BytesIO()
