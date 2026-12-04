@@ -21,6 +21,10 @@ The September 25 update set has been reconciled in-repository for version, scope
 
 Foundation-0 stages use two digits (00–05). Product stages use unpadded numbers (0–10); product Stage 0 contains all six Foundation-0 stages. Product Stage 4 is Model Lab, not Foundation-0 Stage 04 (Pi/local coding). Writer phases are a separate domain roadmap.
 
+## December 3 E2 Pi placement direction
+
+[ADR 0016](../docs/architecture/adr/0016-e2-pi-inside-envelope.md) records the owner's **inside-envelope Pi placement** choice after the [single actual hosted tool/result/cancellation probe](../docs/build-records/2026-12-03-e2-pi-standalone-run.md). Keep Pi credential-free and route models through a `rikurid`-owned mounted socket; canonical state/policy/budget authority remains in Rikuri. The observed socket was synthetic, not a production daemon endpoint. ADR 0016's acceptance assessment separates measured feasibility from unproven daemon/type integration and reference-host/adversarial qualification. It does not mark E2/S00.12 or Stage 00 complete or authorize another run. Repository adoption remains the owner's high-risk merge; [decision Build Record](../docs/build-records/2026-12-03-e2-inside-envelope-decision.md).
+
 ## Security direction and evidence
 
 The September 28 **Option C** decision makes personal-data protection the highest product responsibility. Rikuri owns permissions; trusted AISecurity policy evaluation and qualified enforcement adapters apply them. OpenShell is the first Ubuntu candidate. [PRD SEC-020–024](Rikuri_Pi_PRD_v1.2.md#10-security-and-trust-requirements), [Architecture §27.12–27.13](Rikuri_Pi_Architecture_Spec_v1.7.md#2712-option-c-policy-ownership-and-enforcement-adapters), the [ADR addendum](Rikuri_Pi_ADR_0000_Foundation0_Scope_Reconciliation.md#september-28-2026--option-c-and-personal-data-protection) and [Test Strategy §8.2](Rikuri_Pi_Foundation0_Test_Replay_and_Acceptance_Strategy_v1.2.md#82-option-c-qualification-and-personal-data-acceptance) define authority, fail-closed operation, private-data lifecycle and admission evidence.
