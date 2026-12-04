@@ -324,13 +324,15 @@ mod tests {
         let received = BufReader::new(client).read_line(&mut line);
         writer_thread.join().map_err(|_| "writer panicked")?;
         let server_result = server_thread.join().map_err(|_| "server panicked")?;
+        let promptly_closed = matches!(&received, Ok(0))
+            || matches!(&received, Err(error) if error.kind() == io::ErrorKind::ConnectionReset);
         assert!(
-            received.is_ok(),
+            promptly_closed,
             "slow client extended the fixed lifetime: {received:?}"
         );
-        assert_eq!(
-            received?, 0,
-            "expired connection must close, not write after its deadline"
+        assert!(
+            line.is_empty(),
+            "expired connection wrote data after its deadline"
         );
         assert_eq!(
             server_result.err().map(|e| e.kind()),

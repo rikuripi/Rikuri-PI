@@ -126,7 +126,9 @@ is not `ModelAdapter`, a real tool executor or production privacy/budget policy.
 It has a fixed 45-second lifetime, at most 16 connections and three-second client
 waits capped by the absolute remaining lifetime (including slow clients). It
 removes only the same socket inode it created, checks removal, and refuses
-completion if its grant, successful reply delivery or cleanup is incomplete. `READY`/`COMPLETE` machine
+completion if its grant, successful reply delivery or cleanup is incomplete.
+The inode check and unlink are not atomic against a malicious same-UID owner
+process; this is not a hostile-same-user filesystem isolation guarantee. `READY`/`COMPLETE` machine
 records distinguish endpoint activity, counts and cleanup from any Pi result;
 `requests_refused` is observable and not itself an experiment PASS.
 

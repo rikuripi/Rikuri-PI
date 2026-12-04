@@ -97,14 +97,18 @@ mod fixture {
         }
 
         fn finish(&mut self) -> Result<Output> {
-            let deadline = Instant::now() + Duration::from_secs(5);
+            self.finish_within(Duration::from_secs(5))
+        }
+
+        fn finish_within(&mut self, wait: Duration) -> Result<Output> {
+            let deadline = Instant::now() + wait;
             while let Some(child) = self.child.as_mut() {
                 if child.try_wait()?.is_some() {
                     break;
                 }
                 assert!(
                     Instant::now() < deadline,
-                    "fixture daemon did not stop after its grant"
+                    "fixture daemon did not stop within its test deadline"
                 );
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -228,6 +232,22 @@ mod fixture {
             .output()?;
         assert!(!output.status.success());
         assert!(!path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn idle_process_stops_at_the_fixed_lifetime_without_completion() -> Result {
+        let started = Instant::now();
+        let mut daemon = Daemon::start()?;
+        let output = daemon.finish_within(Duration::from_secs(50))?;
+        assert!(!output.status.success());
+        assert!(
+            started.elapsed() >= Duration::from_secs(44),
+            "fixture did not retain its fixed lifetime"
+        );
+        assert!(!daemon.socket.exists());
+        assert!(!String::from_utf8(output.stdout)?.contains("COMPLETE"));
+        assert!(!daemon.root.path().join("unused-home").exists());
         Ok(())
     }
 

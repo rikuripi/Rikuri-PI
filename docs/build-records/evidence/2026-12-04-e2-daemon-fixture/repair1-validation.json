@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "kind": "repair 1 first-party verification, not Pi or full cargo-mutants",
+  "feature_package_tests_passed": 151,
+  "fixture_integration_tests": 13,
+  "fixture_unit_tests": 3,
+  "idle_process_lifetime_seconds": 45,
+  "missing_run_loop_deadline_mutant_detected": true,
+  "deadline_socket_trials": 100,
+  "deadline_socket_trial_failures": 0,
+  "clippy_warnings_denied_passed": true,
+  "linux_reset_treated_as_prompt_closure": true,
+  "would_block_or_timed_out_client_read_still_fails": true,
+  "full_cargo_mutants": "BLOCKED: tool not installed; adoption/execution environment needs owner decision"
+}

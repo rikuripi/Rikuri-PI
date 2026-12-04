@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "review finding R1 lifetime regression witness, not full cargo-mutants",
+  "mutation": "remove the process run-loop deadline condition",
+  "detected": true,
+  "exit_code": 101,
+  "test": "idle_process_stops_at_the_fixed_lifetime_without_completion",
+  "test_timeout_seconds": 50,
+  "source_restored": true,
+  "pi_executed": false
+}
