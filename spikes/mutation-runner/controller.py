@@ -25,7 +25,7 @@ import protocol as p
 import runtime_profile as profile
 import artifacts
 import report_transport
-from worker import CHECKS
+from worker import CHECKS, DIAGNOSTIC_STAGES
 
 
 def run(args, cwd=None, env=None, timeout=120, binary=False):
@@ -60,6 +60,41 @@ def read_record(process, timeout):
                         raise ValueError('unexpected worker records')
                     return p.loads(line)
     raise TimeoutError('worker record deadline exceeded')
+
+
+def read_completion(attached, timeout, run_id, receipt):
+    finished = read_record(attached, timeout)
+    if (not isinstance(finished, dict) or finished.get('phase') != 'finished'
+            or finished.get('task') != p.TASK or finished.get('run_id') != run_id):
+        response = {'classification': 'unexpected_record', 'bound': False,
+                    'canonical_record_sha256': hashlib.sha256(json.dumps(finished, sort_keys=True, allow_nan=False).encode()).hexdigest()}
+        if isinstance(finished, dict):
+            phase = finished.get('phase')
+            response.update(reported_phase=phase if isinstance(phase, str) and phase in {'admission', 'finished', 'refused'} else 'unknown',
+                            task_matches=finished.get('task') == p.TASK,
+                            run_id_matches=finished.get('run_id') == run_id)
+        if (isinstance(finished, dict) and set(finished) == {'status', 'tool_executed', 'reason'}
+                and finished['status'] == 'REFUSED' and type(finished['tool_executed']) is bool
+                and isinstance(finished['reason'], str)):
+            response.update(classification='legacy_unbound_refusal', reason=finished['reason'][:300],
+                            reported_tool_executed=finished['tool_executed'])
+        refusal_fields = {'schema', 'phase', 'task', 'run_id', 'status', 'stage',
+                          'tool_executed', 'error_type', 'errno', 'reason'}
+        if (isinstance(finished, dict) and set(finished) == refusal_fields
+                and type(finished['schema']) is int and finished['schema'] == 1
+                and finished['phase'] == 'refused' and finished['status'] == 'REFUSED'
+                and finished['task'] == p.TASK and finished['run_id'] == run_id
+                and isinstance(finished['stage'], str) and finished['stage'] in DIAGNOSTIC_STAGES
+                and type(finished['tool_executed']) is bool
+                and isinstance(finished['error_type'], str) and 0 < len(finished['error_type']) <= 80
+                and (finished['errno'] is None or type(finished['errno']) is int)
+                and isinstance(finished['reason'], str) and len(finished['reason']) <= 300):
+            response.update(classification='bound_refusal', bound=True, stage=finished['stage'],
+                            error_type=finished['error_type'], errno=finished['errno'],
+                            reason=finished['reason'], reported_tool_executed=finished['tool_executed'])
+        receipt['worker_response'] = response
+        raise ValueError('missing bound completion record')
+    return finished
 
 
 def unpack_source(raw, destination):
@@ -288,9 +323,7 @@ def execute(repo, run_id, receipt):
                     raise ValueError('parent/child admission refused; no execution grant')
                 receipt['admission'] = admission
                 grant_execution(attached, run_id, receipt)
-                finished = read_record(attached, min(6420, max(1, deadline - time.monotonic() - 120)))
-                if (finished.get('phase') != 'finished' or finished.get('task') != p.TASK or finished.get('run_id') != run_id):
-                    raise ValueError('missing bound completion record')
+                finished = read_completion(attached, min(6420, max(1, deadline - time.monotonic() - 120)), run_id, receipt)
                 # Docker documents that cp cannot export tmpfs. Stop init only;
                 # the first-party exec exporter verifies T state and no other PIDs.
                 run(['docker', 'kill', '--signal=SIGSTOP', container], timeout=30)
