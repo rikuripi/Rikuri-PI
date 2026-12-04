@@ -117,6 +117,23 @@ If a required route cannot satisfy the baseline within an authorized bounded
 follow-up, escalate to the owner for Pi extension work or substrate reconsideration
 before Stage 04; do not label an incomplete requirement passed.
 
+## December 4 follow-up — isolated daemon-package fixture preparation
+
+This placement ADR was adopted by owner merge of PR #57 (`428cc7a80d185d6dadd32bf11cdf3f493f936323`).
+The owner then approved **E2-only endpoint preparation**, a narrow experimental
+exception to the Stage 00 daemon Module Contract, not a production model service.
+The [preparation record](../../build-records/2026-12-04-e2-daemon-fixture-preparation.md)
+and [daemon contract](../../../apps/rikurid/README.md#e2-only-preparation-exception--december-4-2026)
+describe the required-feature `rikurid-e2-fixture` sibling executable, separate
+owner-only model socket and typed Rust reply test. Normal `rikurid` and its
+canonical command socket remain unchanged and unexposed.
+
+First-party fixture tests do not prove actual Pi use of this endpoint, cross-UID
+worker connectivity, daemon production model/policy/budget integration or the
+Stage 04 adapter. The original hosted receipt still used the Python controller
+broker; it is not relabelled. All Partial/Not yet proven qualifications and open
+E2/S00.12 status above remain; no further run or stage closure is authorized.
+
 ## Consequences, cost and reversal
 
 - Future launch, cancellation, recovery and host/backend upgrade tests include Pi

@@ -21,7 +21,7 @@ The trusted Rikuri daemon: the only process that changes canonical state (Archit
 
 - Storage mechanics, migrations or the ledger's tables (`rikuri-storage`, `rikuri-ledger`).
 - The envelope's shape or error vocabulary (`rikuri-api`).
-- Models, tools, network access, policy decisions beyond Stage 00 commands: later stages.
+- Production models, tools, network access and policy beyond Stage 00 commands: later stages. The owner-approved December 4 E2-only fixture executable below is a narrowly isolated test exception, not a production service.
 
 ## Trust level / boundary
 
@@ -94,6 +94,60 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 ## Documentation / help entry points
 
 This file; rustdoc; `rikurid --help`; `rikuri --help`.
+
+## E2-only preparation exception — December 4, 2026
+
+Owner: **“Approve E2-only endpoint preparation.”** The opt-in Linux
+`e2-fixture` feature builds a **separate daemon-package executable**,
+`rikurid-e2-fixture`. Normal `rikurid` startup/help/kernel/socket code is unchanged,
+even when the feature is enabled; the sibling fixture binary can never start the
+kernel. Its code is `src/e2_main.rs`, `src/e2_fixture.rs` and the closed, feature-only
+wire types in `src/e2_fixture/wire.rs`. It imports no provider/SDK dependency and
+opens no Rikuri home, canonical database, ledger or normal command endpoint.
+
+```sh
+cargo build -p rikurid --bin rikurid-e2-fixture --features e2-fixture --target-dir target/e2-fixture --locked
+```
+
+The fixture requires explicit `--e2-fixture --socket PATH --task-id ID --run-id ID`.
+The absolute socket path must be short enough and its existing, non-symlink parent
+must be owned by the process user with no group/other permission. It binds a new
+`0600` socket and never replaces an existing name, including stale sockets. It
+uses owner-only filesystem access, **not cross-UID peer authentication**; do not
+chmod it for Pi or mount the canonical socket. Current Pi UID 65532 connectivity
+is unproven and requires a separately reviewed integration/authorization channel.
+
+One connection accepts at most one 4096-byte request line, with strict fields
+`task`, `run`, `operation`, `value`; duplicate/unknown fields and non-JSON data
+are refused. Exact task/run and fixed value/sequence are checked before reserving
+a reply. Allowed sequence: `tool`, `result`, `cancel`, `cancel_seen`. Only three
+fixed synthetic model responses and one cancellation acknowledgement exist; this
+is not `ModelAdapter`, a real tool executor or production privacy/budget policy.
+It has a fixed 45-second lifetime, at most 16 connections and three-second client
+waits capped by the absolute remaining lifetime (including slow clients). It
+removes only the same socket inode it created, checks removal, and refuses
+completion if its grant, successful reply delivery or cleanup is incomplete. `READY`/`COMPLETE` machine
+records distinguish endpoint activity, counts and cleanup from any Pi result;
+`requests_refused` is observable and not itself an experiment PASS.
+
+`FixtureReply`, its argument enums and fixed literal values form a small typed
+first-party boundary, with no Pi SDK or arbitrary JSON payload. An external Rust
+test consumer deserializes real process replies and rejects Pi-RPC/extra fields.
+This proves only the fixture boundary, not the Stage 04 `HarnessAdapter` contract
+or actual Pi routing. The normal kernel API and its authority are never passed
+through or exposed by this endpoint.
+
+Verification entry points (first-party only, never Pi):
+
+```sh
+cargo test -p rikurid --test e2_fixture --locked
+cargo test -p rikurid --features e2-fixture --target-dir target/e2-fixture --locked
+cargo clippy -p rikurid --all-targets --features e2-fixture --target-dir target/e2-fixture --locked -- -D warnings
+```
+
+[Preparation Build Record](../../docs/build-records/2026-12-04-e2-daemon-fixture-preparation.md).
+This exception does not change the [placement ADR](../../docs/architecture/adr/0016-e2-pi-inside-envelope.md),
+permit another hosted run, qualify a production/reference backend or close E2.
 
 ## Known limitations / explicit debt
 

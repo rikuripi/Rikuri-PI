@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "kind": "bounded hand-enumerated changed-line mutation checks, not exhaustive cargo-mutants",
+  "observed_utc": "2026-12-04T02:54:03.920363+00:00",
+  "source_sha256": "c4e20ee7715e9bfdd68a3512e7b4cd5686a9679b6564ceb2169bd893083551d7",
+  "mutations": [
+    {
+      "mutation": "task-binding",
+      "detected": true,
+      "exit_code": 101,
+      "test_filter": "invalid_grants_are_refused",
+      "original": "        || request.task != config.task\n",
+      "replacement": "",
+      "log_sha256": "3283937c2558e3cef704676b996767d2583619a01bf0124043a3dbda76a4b4b3"
+    },
+    {
+      "mutation": "run-binding",
+      "detected": true,
+      "exit_code": 101,
+      "test_filter": "invalid_grants_are_refused",
+      "original": "        || request.run != config.run\n",
+      "replacement": "",
+      "log_sha256": "f9c954b4a1a2c8777c6c6197327474161f0ccc815c925adee8ee208eabdd5b44"
+    },
+    {
+      "mutation": "request-shape",
+      "detected": true,
+      "exit_code": 101,
+      "test_filter": "unknown_fields_are_refused",
+      "original": "#[serde(deny_unknown_fields)]\n",
+      "replacement": "",
+      "log_sha256": "4ed938b1198a897fcf1d725fffd5a28858ed3daca439a4eb4ddf1e53535e3c74"
+    },
+    {
+      "mutation": "byte-limit",
+      "detected": true,
+      "exit_code": 101,
+      "test_filter": "oversized_request_is_refused",
+      "original": "const MAX_LINE: usize = 4096;",
+      "replacement": "const MAX_LINE: usize = 16384;",
+      "log_sha256": "a4661ee517793a09e8110cf7828d36775ad0b18a5b42348db082091643081d0b"
+    },
+    {
+      "mutation": "connection-limit",
+      "detected": true,
+      "exit_code": 101,
+      "test_filter": "exhausted_connection_budget",
+      "original": "const MAX_CONNECTIONS: usize = 16;",
+      "replacement": "const MAX_CONNECTIONS: usize = 17;",
+      "log_sha256": "6b860f7cb38ef22fa86711b5e008186cd5b12bb0fc29eef43d09d33edaf0f1c4"
+    },
+    {
+      "mutation": "socket-identity",
+      "detected": true,
+      "exit_code": 101,
+      "test_filter": "cleanup_preserves_a_replacement_socket",
+      "original": "(metadata.dev(), metadata.ino()) != identity",
+      "replacement": "false",
+      "log_sha256": "f38f15e9ae5a3bccfcdbb38b1eec9418d44ca4a0e4deaa0ceeb7fde8367d8844"
+    },
+    {
+      "mutation": "pre-response-reservation",
+      "detected": true,
+      "exit_code": 101,
+      "test_filter": "actual_feature_daemon_completes",
+      "original": "*sequence += 1; // Reserve before any response can be sent.",
+      "replacement": "*sequence += 0; // DELIBERATE MUTANT: no reservation.",
+      "log_sha256": "9f49f1e90228034d53b706b4f1d83eba9658e2fac07f39b333d0b7d8a30705b5"
+    },
+    {
+      "mutation": "delivery-completion",
+      "detected": true,
+      "exit_code": 101,
+      "test_filter": "failed_reply_delivery",
+      "original": "sequence != 4 || delivered != 4",
+      "replacement": "sequence != 4",
+      "log_sha256": "9aadcc1b0f5685f843006cfb4f56ecdc1bce8a14103a7f9ea539c8b9beac87ba"
+    }
+  ],
+  "count": 8,
+  "detected": 8,
+  "restored_source_matches": true,
+  "raw_log_directory": "/home/hermes/reviews/Rikuri-PI/e2-daemon-fixture-20261204/final",
+  "pi_executed": false
+}
