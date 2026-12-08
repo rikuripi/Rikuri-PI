@@ -1,0 +1,22 @@
+{
+ "archives": {
+  "1.0.151": {
+   "sha256": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
+   "matches_index_cksum": true
+  },
+  "1.0.157": {
+   "sha256": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+   "matches_index_cksum": true
+  }
+ },
+ "source": "https://static.crates.io/crates/serde_json/serde_json-<v>.crate, extracted as data; no absolute or ../ paths",
+ "license": "MIT OR Apache-2.0 (unchanged)",
+ "rust_version": "1.71 both",
+ "dependency_changes": "new optional dep foldhash ^0.2 behind feature preserve_order (dep: syntax); not enabled by this workspace, so not added to Cargo.lock",
+ "build_rs_change": "writes two generated files (private.rs, private_test.rs) into OUT_DIR naming a version-suffixed __private module; no network, no file access outside OUT_DIR, no process spawn",
+ "workspace_usage": "no workspace use of RawValue, raw_value or preserve_order (grep of Cargo.toml, crates/, apps/)",
+ "advisories": {
+  "RUSTSEC-2026-0649": "RawValue from Map skips JSON validation; patched >=1.0.157",
+  "RUSTSEC-2026-0650": "stack overflow via private RawValue token bypassing depth limit (DoS); patched >=1.0.157"
+ }
+}
