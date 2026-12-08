@@ -6,7 +6,7 @@
 | Branch | `fix/serde-json-advisories` |
 | Base | `ed9bf14cd9004e84f513e3f200d3eaf004f5d34b` |
 | Related failure | PR #63 Ubuntu run `47965478601`, dependency gate |
-| Status | LOCALLY VERIFIED — PR CI and merge pending |
+| Status | VERIFIED (local full gate and independent verifier) — PR CI and merge pending |
 
 ## 1. Plan — Task Contract
 
@@ -47,8 +47,16 @@ Root cause: upstream disclosure of two vulnerabilities (RawValue validation bypa
 
 ## 4. Verify
 
-Recorded on completion: the local full-gate result, the independent verifier result, and the PR CI link.
+- **Full gate:** `scripts/quality/full-gate.sh` ran once on head `49f9d00` with the fresh task cache and returned exit 0, `RESULT: PASS (15 steps)`. The steps were tools, gate-selftests, guard, format, build, clippy, test, smoke, crash-matrix, dependencies, secrets, ratchet, contracts, crate-policy and scrap.
+- **Independent verifier: PASS**, one read-only pass with no Important findings.
+  - The verifier re-checked the lock diff with tomllib: 108 packages on each side, with only `serde_json`'s version and checksum differing.
+  - It confirmed the index checksum, the unchanged `Cargo.toml`, `deny.toml`, `scripts/`, `.github` and `.claude`, and that the record's claims match the evidence.
+  - It ran the dependency checker (exit 0), `cargo test --workspace --locked` (exit 0, 246 passed) and the guard tests (exit 0).
+  - Nit 1: the red commit `6bdede1` already carried the finished record text, with links to green evidence that only lands in `49f9d00`. HEAD is consistent; the history is left as it is. Future records should commit the red-phase text alone.
+  - Nit 2: the Status was set before this section was filled in. Repaired by this edit, which changes text only; `Cargo.lock` and every executable input are the reviewed snapshot, so the full gate was not re-run.
+- **Mutation testing:** N/A, because no Rust source changed.
+- **PR CI:** [#64](https://github.com/rikuripi/Rikuri-PI/pull/64). The `Full gate (Ubuntu)` result on the PR head is recorded on the PR.
 
 ## 5. Close Out
 
-Recorded on the PR.
+Merge state and the PR #63 recheck are recorded on PR #64. No ignore entry, policy, control or manifest change. Preflight `2026-12-08T02:37:43Z`; model-token and monetary use unknown.
