@@ -1,6 +1,6 @@
 # ADR-0018: Retrieval index boundary and backend experiment
 
-Status: Proposed. The owner approved the experiment, its two candidate dependencies (for the experiment only), the latency target and a local image-embedding model for the image test on 2026-12-09 (see the record at the end). The boundary rules (Decision, section 1) still await explicit acceptance. The backend choice is deliberately **not** made here; it is decided by the experiment in section 2 and recorded as a dated clarification.
+Status: Accepted (boundary rules, section 1) by the owner on 2026-12-09, Hermes chat: "I accept ADR0018's rules." The same day the owner approved the experiment, its two candidate dependencies (for the experiment only), the latency target and a local image-embedding model for the image test. The backend choice is deliberately **not** made here; it is decided by the experiment in section 2 (E7) and recorded as a dated clarification.
 Date: 2026-12-09
 Owners: Henry Chen (product owner, accepts, and approves any new third-party dependency); Stage 01 implementer
 Related requirements/tests: Architecture §4 invariant 4, §20.6, §22, §23; PRD KNOW-009, MEM-006, SEC-023; Stage Plan S01.07, S01.09; [ADR 0002](0002-sqlite-current-state-model.md), [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md); [knowledge storage review](../../build-records/2026-12-09-knowledge-adrs.md)
@@ -105,4 +105,4 @@ Revert this ADR with a reviewed PR. After a backend is adopted, replacing it is:
 | 3 | sqlite-vec and LanceDB as dependencies | **Approved for the experiment only.** Adoption into Foundation-0 is a separate owner decision after the results. Pinned versions, licenses and dependency trees are recorded first (AGENTS.md §2, untrusted content), and the experiment runs in a disposable environment. |
 | 4 | Local image-embedding model for the image test | **Approved for the experiment.** The model's identity, license, provenance and hash are recorded before use; it runs with the network denied. Keeping it afterward is a separate decision. |
 
-Rules 1–10 in section 1 are not yet explicitly accepted; the owner's approvals above cover the experiment only.
+Rules 1–10 in section 1: **accepted** by the owner, 2026-12-09. Adopting a backend (a dependency) remains a separate owner decision after the E7 results.
