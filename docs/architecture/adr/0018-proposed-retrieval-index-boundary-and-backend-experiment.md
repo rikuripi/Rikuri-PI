@@ -29,7 +29,7 @@ Embeddings are derived data (locked), but they are made from private content, ca
 ## Options considered
 
 1. **FTS5 only** (the control, always present): exact words, no new dependency. Weak on paraphrase and cannot serve images.
-2. **sqlite-vec** (SQLite extension): fits the SQLite stack. It is exact brute-force search without an approximate-neighbor index, so latency grows with the corpus. The project went quiet and was revived in 2026 (v0.1.7, March 2026, with later alpha tags); its health must be re-checked at pin time.
+2. **sqlite-vec** (SQLite extension): fits the SQLite stack. It is exact brute-force search without an approximate-neighbor index, so latency grows with the corpus. The project went quiet, then shipped v0.1.9 on 2026-03-31 (latest stable at the December 9, 2026 check; an earlier draft of this ADR wrongly said v0.1.7); the repository was last pushed 2026-05-18. Its health must be re-checked at pin time.
 3. **LanceDB** (embedded, Lance columnar format): approximate-neighbor indexes, native storage for images and other large binary data, versioned datasets, runs in-process. Candidate concerns to verify: older dataset versions may keep deleted vectors until cleanup, which interacts directly with the forget contract; its on-disk files need an encryption plan.
 4. **pgvector on Postgres**: the likely answer if Rikuri becomes a hosted multi-user service. Not run in Foundation-0. Recorded as the named alternative so a later move is a planned migration, not a rediscovery.
 5. **Dedicated vector servers** (Qdrant, Weaviate, Chroma, Pinecone): rejected for Foundation-0. They add a server and a second data store, and the PRD forbids treating a vector database as the brain.
