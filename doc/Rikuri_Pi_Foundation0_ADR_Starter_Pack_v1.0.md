@@ -60,6 +60,8 @@ Targets follow Stage Plan v2.1, not the historical 13-week calendar. ADR numbers
 | 0013 | Single-window Foundation UI + i18n resource boundary | Stage 05 |
 | 0014 | Backup format / restore verification / deletion-aware recovery keys | Stage 01, before F6 |
 | 0015 | Architecture v1.7 freeze from Foundation evidence | Stage 05 |
+| 0017 | Concept layer and knowledge spaces (proposed December 9, 2026) | Stage 01, before the `sources`/`relations` tables |
+| 0018 | Retrieval index boundary and backend experiment; takes the former "0007 — FTS5 baseline + VectorIndex boundary" slot (0007 is now RIEMS) | Stage 01 |
 
 ## Supersession rule
 
