@@ -53,7 +53,7 @@ Research on access control for local-first software: Keyhive (Ink & Switch, 2024
 
 1. **First sharing paths:** Google Docs and Word documents first, then Git.
 2. **Default trust profile:** *Selective* (nothing is shared until the owner chooses).
-3. **Collaborator's agent and grants:** open. The owner asked what a "grant" is. A grant is Rikuri's permission slip: a record saying who may use which items, for what, until when. The question is whether a collaborator's AI agent gets its own slip, or only acts under its person's. Recommended: its own, narrower slip, so an agent can be limited, audited and revoked on its own. To be decided in the policy ADR.
+3. **Collaborator's agent and grants:** decided. The owner asked what a "grant" is. A grant is Rikuri's permission slip: a record saying who may use which items, for what, until when. The question is whether a collaborator's AI agent gets its own slip, or only acts under its person's. Recommended: its own, narrower slip, so an agent can be limited, audited and revoked on its own. **Decided by the owner, 2026-12-09:** the agent gets its own narrower slip.
 4. **People who do not run Rikuri:** in scope (for example a read-only link or a Git repository).
 
 ## 5. Caveats
