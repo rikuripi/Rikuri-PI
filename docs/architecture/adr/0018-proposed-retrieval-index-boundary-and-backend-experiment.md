@@ -1,6 +1,6 @@
 # ADR-0018: Retrieval index boundary and backend experiment
 
-Status: Proposed. The boundary rules (Decision, section 1) are proposed for acceptance now. The backend choice is deliberately **not** made here; it is decided by the experiment in section 2 and recorded as a dated clarification.
+Status: Proposed. The owner approved the experiment, its two candidate dependencies (for the experiment only), the latency target and a local image-embedding model for the image test on 2026-12-09 (see the record at the end). The boundary rules (Decision, section 1) still await explicit acceptance. The backend choice is deliberately **not** made here; it is decided by the experiment in section 2 and recorded as a dated clarification.
 Date: 2026-12-09
 Owners: Henry Chen (product owner, accepts, and approves any new third-party dependency); Stage 01 implementer
 Related requirements/tests: Architecture §4 invariant 4, §20.6, §22, §23; PRD KNOW-009, MEM-006, SEC-023; Stage Plan S01.07, S01.09; [ADR 0002](0002-sqlite-current-state-model.md), [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md); [knowledge storage review](../../build-records/2026-12-09-knowledge-adrs.md)
@@ -96,9 +96,13 @@ Revert this ADR with a reviewed PR. After a backend is adopted, replacing it is:
 - An image-retrieval case in the frozen retrieval set, even if the capability lands later.
 - Re-run the suite on every chunking, embedding or fusion change (Architecture §23.2).
 
-## Open owner decisions
+## Owner decisions (2026-12-09, Hermes chat)
 
-1. Approve the search latency target (p95 under 300 ms at 1 million vectors) or set another.
-2. Approve spending the five-day budget on the experiment, and in which stage.
-3. Approve, per candidate, the third-party dependency for the experiment only.
-4. Whether a local multimodal embedding model may be admitted for the image test.
+| # | Question | Disposition |
+|---|---|---|
+| 1 | Latency target (p95 under 300 ms at 1 million vectors) | **Approved.** The owner had no independent target and wants it fast and efficient; the proposed number stands and can be revised from measurements. |
+| 2 | The five-day experiment | **Approved** as a bounded task. Its stage placement and start are set when the Stage Plan is reconciled; it needs the frozen retrieval set (S01.09) for the known-answer part. |
+| 3 | sqlite-vec and LanceDB as dependencies | **Approved for the experiment only.** Adoption into Foundation-0 is a separate owner decision after the results. Pinned versions, licenses and dependency trees are recorded first (AGENTS.md §2, untrusted content), and the experiment runs in a disposable environment. |
+| 4 | Local image-embedding model for the image test | **Approved for the experiment.** The model's identity, license, provenance and hash are recorded before use; it runs with the network denied. Keeping it afterward is a separate decision. |
+
+Rules 1–10 in section 1 are not yet explicitly accepted; the owner's approvals above cover the experiment only.

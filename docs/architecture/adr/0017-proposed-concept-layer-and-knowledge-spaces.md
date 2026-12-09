@@ -1,6 +1,6 @@
 # ADR-0017: Concept layer and knowledge spaces
 
-Status: Proposed. Owner direction recorded 2026-12-09 (owner, Hermes chat): the concept layer is in Foundation-0 scope, and the corpus should be planned to pass 1 million items. The table shapes below are proposed and need owner acceptance before any schema work.
+Status: Accepted by the owner on 2026-12-09 (Hermes chat: "accept"; sharing grants built now but inert; sharing policy deferred pending research; multi-node collaboration set at Stage 6). The concept layer is in Foundation-0 scope and the corpus is planned to pass 1 million items. Nothing is implemented or measured yet; the evidence and tests below are still owed. Section 6 and the owner-decision record at the end were updated the same day to match the owner's answers.
 Date: 2026-12-09
 Owners: Henry Chen (product owner, accepts); Stage 01 implementer
 Related requirements/tests: PRD KNOW-001–011, COLLAB-001–006, SEC-023, §21 (Business and Multi-User Readiness); Architecture §4 invariants 2–4, §11, §20, §21–23, §38.5–38.6; [ADR 0001](0001-stable-id-format.md), [ADR 0002](0002-sqlite-current-state-model.md), [ADR 0008](0008-proposed-paideia-skills-and-intellectual-continuity.md) (D3); [knowledge storage review](../../build-records/2026-12-09-knowledge-adrs.md)
@@ -39,7 +39,7 @@ The owner has also stated how Rikuri will be used, and it is wider than one pers
 
 None yet. Not proven. Acceptance evidence is listed under Follow-up tests. The scale target (1 million spans, 5 million relations on the reference installation) must be measured before this ADR is accepted for Stage 01 exit.
 
-## Decision (proposed)
+## Decision
 
 ### 1. New entity kinds
 
@@ -89,7 +89,7 @@ A **space** is the unit that owns knowledge and carries its privacy boundary.
 - The origin space stays the authority for what it shares. A recipient receives an **imported shared snapshot** under the existing rule for imported sources (Architecture §20.1, §22): version, content hash, origin node, author, grant ID and observation time are recorded, and the copy is evidence, not a second authority. The recipient's own concepts and claims about it live in the recipient's space. No three-way merge.
 - Sharing a claim does not share its evidence, and sharing a concept does not share the claims about it. Each is a separate grant. This follows [Architecture §38.6](../../../doc/Rikuri_Pi_Architecture_Spec_v1.7.md#386-shared-humanai-project-conversations): a title, existence, citation, summary or thumbnail is itself information and is not leaked.
 - Embeddings and indexes are never shared. A recipient builds its own from the snapshot under its own policy ([ADR 0018](0018-proposed-retrieval-index-boundary-and-backend-experiment.md)).
-- A **sharing policy** ("share everything in this domain", "share only what I select", per-person defaults) produces grants. Policies are a Stage 6 design that needs its own owner decisions and its own ADR before it is built. Foundation-0 adds no policy engine, no peer protocol and no replication.
+- A **sharing policy** ("share everything in this domain", "share only what I select", per-person defaults) produces grants. Policies are a Stage 6 design that needs its own owner decisions and its own ADR before it is built. Foundation-0 adds no policy engine, no peer protocol and no replication. **Owner decision, 2026-12-09:** the `grant` object (and its revocation record) is built in Foundation-0, but **inert**: grants can be created, listed, revoked and recorded in the ledger, and nothing reads them. In Foundation-0 a grant never widens a `SpaceScope`, never triggers delivery and never changes a query result. A test must prove that (see Follow-up tests). The behaviour that honors a grant is Stage 6 work.
 - Revoking a grant stops future delivery and tells the peer to delete its snapshot. It cannot recall plaintext already disclosed or copies on a node that ignores the notice (as Architecture §38.6 already says).
 
 ### 7. Span locators
@@ -98,7 +98,7 @@ A span records where in a source the evidence is, as a tagged, versioned locator
 
 ### 8. Scope and stage placement
 
-- Foundation-0 Stage 01 gains the storage for spaces (one personal row), concepts, aliases, claims and relations, with creation through the Knowledge Service and CLI. It needs no model: importers still produce only sources and spans, and model-proposed candidates stay in the stage that owns distillation (KNOW-002–004).
+- Foundation-0 Stage 01 gains the storage for spaces (one personal row), concepts, aliases, claims, relations and inert grants, with creation through the Knowledge Service and CLI. It needs no model: importers still produce only sources and spans, and model-proposed candidates stay in the stage that owns distillation (KNOW-002–004).
 - The Stage Plan, PRD and Architecture text are **not** changed by this ADR. Recording the scope change there is a follow-up documentation task, after the owner accepts this ADR.
 
 ## Consequences
@@ -130,11 +130,14 @@ This ADR is documentation. Revert it with a reviewed PR. If accepted and then fo
 - Supersession keeps the old claim readable with its validity period; `contradicts` retrieval returns both sides with their authors.
 - Forget of a deletion unit removes its claims, relations and locators and leaves other spaces intact; a restore does not resurrect it (ADR 0014).
 - Scale: with 1 million spans and 5 million relations, record the p95 for a lookup by concept, a two-hop expansion and an FTS5 query. Not yet proven.
+- An inert grant changes nothing: with grants present, every scope, query result, count and citation is identical to the same data without them.
 - Property test: no rebuild path changes an object's ID, `space_id` or `created_by`.
 
-## Open owner decisions
+## Owner decisions (2026-12-09, Hermes chat)
 
-1. Accept the table shapes (sections 2–5) for Stage 01, or revise them.
-2. Whether `grant` and its revocation record are built in Foundation-0 (inert) or only reserved by name until Stage 6.
-3. Sharing policy design (per-person trust profiles) as its own ADR, and its stage.
-4. Whether collaboration between several independently run nodes is a Stage 6 goal or later; [§38.6](../../../doc/Rikuri_Pi_Architecture_Spec_v1.7.md#386-shared-humanai-project-conversations) currently assumes one authoritative node.
+| # | Question | Disposition |
+|---|---|---|
+| 1 | Table shapes, sections 2–5 | **Accepted** for Stage 01. |
+| 2 | Grants in Foundation-0 | **Built now, inert** (section 6). |
+| 3 | Sharing policy design | Owner asked for research first: how developers and writers share today (for example through GitHub or chat tools), so sharing is easy, with user-set capabilities and boundaries and sensible defaults. The policy ADR waits for that research. |
+| 4 | Several independently run nodes | **Stage 6 for now.** [Architecture §38.6](../../../doc/Rikuri_Pi_Architecture_Spec_v1.7.md#386-shared-humanai-project-conversations) still assumes one authoritative node; reconciling its text is a follow-up documentation task. |
