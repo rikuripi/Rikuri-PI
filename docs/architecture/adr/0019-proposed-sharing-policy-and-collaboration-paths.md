@@ -1,6 +1,6 @@
 # ADR-0019: Sharing policy and collaboration paths
 
-Status: Proposed. Drafted 2026-12-09 from the owner's answers in Hermes chat and the [sharing research note](../../../doc/research/sharing-and-collaboration/README.md). Nothing here is built; Foundation-0 has only the inert grant object ([ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md) §6). The role names, defaults and first path below are proposals for the owner to accept or change.
+Status: Accepted by the owner on 2026-12-09 (Hermes chat: roles and switches accepted; collection, preview and derived-grants model accepted; Google Docs starts as DOCX exchange; DOCX export stays in Stage 2). Drafted the same day from the owner's earlier answers and the [sharing research note](../../../doc/research/sharing-and-collaboration/README.md). Nothing here is built; Foundation-0 has only the inert grant object ([ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md) §6).
 Date: 2026-12-09
 Owners: Henry Chen (product owner, accepts); Stage 6 implementer (policy engine); Stage 2 owner (document export path)
 Related requirements/tests: PRD KNOW-013, COLLAB-001–006, SEC-020, SEC-023, §21; Architecture §38.6; [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md), [ADR 0018](0018-proposed-retrieval-index-boundary-and-backend-experiment.md) rule 9; [conversation export note](../../../doc/research/conversation-export/README.md)
@@ -33,7 +33,7 @@ The research found the same patterns across GitHub, Google Docs, Notion, Slack C
 3. **Share a named collection, derive the grants** (chosen): the user shares a project or topic; Rikuri computes the exact object-level grants, shows a preview, and the user can add exceptions.
 4. **Role language or policy DSL for users**: powerful, but the surveyed tools keep it to enterprise tiers. Rejected for the default experience.
 
-## Decision (proposed)
+## Decision
 
 ### 1. Shareable unit: the collection
 
@@ -128,9 +128,11 @@ Revert this ADR with a reviewed PR. Stage 2 and Stage 6 implementations are sepa
 - Git path: a pull request imports as candidates; history warning is shown before push.
 - Inert-grant test from ADR 0017 stays green until Stage 6 deliberately changes it.
 
-## Open owner decisions
+## Owner decisions (2026-12-09, Hermes chat)
 
-1. Accept the role names and the three default-off switches (see history, re-share, export) in section 3.
-2. Accept the "collection, preview, derived grants" model as the sharing unit.
-3. Accept that Google Docs integration starts as DOCX exchange, with a live connector as a later, separate decision.
-4. Whether the DOCX export belongs to Stage 2 as proposed, or earlier, which would need a Stage Plan change.
+| # | Question | Disposition |
+|---|---|---|
+| 1 | Role names and the three default-off switches | **Accepted.** |
+| 2 | Collection, preview, derived-grants sharing model | **Accepted.** |
+| 3 | Google Docs as DOCX exchange first, live connector later | **Accepted.** A live connector remains a separate decision. |
+| 4 | Stage for the DOCX export | **Stays in Stage 2.** No Stage Plan change. |
