@@ -62,7 +62,7 @@ Targets follow Stage Plan v2.1, not the historical 13-week calendar. ADR numbers
 | 0015 | Architecture v1.7 freeze from Foundation evidence | Stage 05 |
 | 0017 | Concept layer and knowledge spaces (proposed December 9, 2026) | Stage 01, before the `sources`/`relations` tables |
 | 0018 | Retrieval index boundary and backend experiment (accepted December 9, 2026; backend chosen by E7); takes the former "0007 — FTS5 baseline + VectorIndex boundary" slot (0007 is now RIEMS) | Stage 01 |
-| 0019 | Sharing policy and collaboration paths (proposed December 9, 2026) | Stage 2 (document export path), Stage 6 (policy engine) |
+| 0019 | Sharing policy and collaboration paths (accepted December 9, 2026) | Stage 2 (document export path), Stage 6 (policy engine) |
 
 ## Supersession rule
 

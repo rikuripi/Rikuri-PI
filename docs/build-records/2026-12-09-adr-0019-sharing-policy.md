@@ -8,14 +8,14 @@
 | Branch | `docs/adr-0019-sharing-policy` |
 | Stage Gate | None |
 | Related ADR / requirement | ADR 0017, 0018; PRD KNOW-013, COLLAB-001–006, SEC-020, SEC-023; Architecture §38.6 |
-| Status | COMPLETE when the PR merges; ADR 0019 stays Proposed until the owner accepts it |
+| Status | COMPLETE when the PR merges. ADR 0019 accepted by the owner 2026-12-09 |
 
 ## 1. Plan — Task Contract
 
 1. **Outcome:** The owner's acceptance of ADR 0018's rules is recorded, and a draft sharing policy exists for review.
 2. **Scope:** Documentation only, routine tier: ADR 0018 status lines, ADR 0019, starter-pack row, this record. Not included: code, schema, Stage Plan changes, a connector or any dependency, a decision on live Google Docs access.
 3. **Done when:** links resolve, `git diff --check` clean, `Full gate (Ubuntu)` green.
-4. **Authority:** Owner, 2026-12-09, Hermes chat: "Yes, I accept ADR0018's rules. Cont. next." Earlier same day: Google Docs and Word first, then Git; default trust profile Selective; people who do not run Rikuri in scope; collaborator's agent holds its own narrower grant. The agent merged PR #71 under AGENTS.md §6 (routine, green) after the owner accepted ADR 0018; ADR 0019 is not merged by the agent because it asks for owner decisions.
+4. **Authority:** Owner, 2026-12-09, Hermes chat: "Yes, I accept ADR0018's rules. Cont. next." Earlier same day: Google Docs and Word first, then Git; default trust profile Selective; people who do not run Rikuri in scope; collaborator's agent holds its own narrower grant. The agent merged PR #71 under AGENTS.md §6 (routine, green) after the owner accepted ADR 0018; The owner then accepted ADR 0019 (roles and switches, collection/preview model, DOCX-first Google Docs, export stays in Stage 2), and the agent merged under §6 with CI green.
 5. **Limits:** One task; at most two repair cycles and two review rounds.
 
 ## 2. Build
