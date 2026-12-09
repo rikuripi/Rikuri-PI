@@ -139,5 +139,5 @@ This ADR is documentation. Revert it with a reviewed PR. If accepted and then fo
 |---|---|---|
 | 1 | Table shapes, sections 2–5 | **Accepted** for Stage 01. |
 | 2 | Grants in Foundation-0 | **Built now, inert** (section 6). |
-| 3 | Sharing policy design | Owner asked for research first: how developers and writers share today (for example through GitHub or chat tools), so sharing is easy, with user-set capabilities and boundaries and sensible defaults. The policy ADR waits for that research. |
+| 3 | Sharing policy design | Owner asked for research first. Done: [sharing and collaboration note](../../../doc/research/sharing-and-collaboration/README.md). Owner answers 2026-12-09: first paths are Google Docs and Word, then Git; default trust profile is Selective; sharing with people who do not run Rikuri is in scope; whether a collaborator's agent holds its own grant is open. The policy ADR is still to be written. |
 | 4 | Several independently run nodes | **Stage 6 for now.** [Architecture §38.6](../../../doc/Rikuri_Pi_Architecture_Spec_v1.7.md#386-shared-humanai-project-conversations) still assumes one authoritative node; reconciling its text is a follow-up documentation task. |
