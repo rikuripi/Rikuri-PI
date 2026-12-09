@@ -2738,6 +2738,14 @@ Derived summaries, embeddings, hypotheses, telemetry, search queries and results
 
 Before remote worker admission, prove authenticated enrollment, scoped short-lived capabilities/credentials, revocation, filesystem/network containment, context/output policy, secret/log handling, lifecycle health and last-success evidence, cancellation and spending limits. Exercise allowed tasks and denied data flows, node loss, expired leases, duplicate delivery/effects, budget exhaustion, partial results, restart and revoked-device access. Results remain candidates validated through Rikuri services; lease/ACK/idempotency rules in §18.1 apply. No claim of production scale follows from an architecture diagram.
 
+December 10, 2026 clarification — **owner decision; future design, admission unproven.** A user may run the **whole Rikuri node**, including canonical state, on a rented VPS or other remote server, not only disposable workers. Hosting location is the user's privacy choice, provided it is informed:
+
+- Before a remote-hosted node is first used, and visibly afterwards (node badge, settings), Rikuri states plainly that the hosting provider and its operators can technically access everything stored or processed on that server, including private data, credentials and conversations, and that transport encryption or a private network does not prevent this. The user's acknowledgement is recorded with the node's trust classification.
+- The meaning of **Local Only** is unchanged: a rented server is not a local no-network envelope. On a remote-hosted node, Local Only work is refused or offered to a local node; it is never silently processed there. Changing that meaning still requires the ADR process above.
+- All other rules in this section still apply to remote-hosted nodes: trust classification, authorization, Secret handling, backups with separate key custody, and denied-flow tests before admission.
+
+Rationale and client implications (desktop app attached to a remote node, browser Workspace, file upload and download): [design note](research/browser-and-remote-clients/README.md).
+
 Foundation-0 preserves its existing identity, policy, provenance, outcome and handoff contracts. VPS executors, team permissions, 24/7 scheduling, distributed leases and canonical replication are future work under the existing product sequence; no cloud deployment or unattended job is authorized by this design.
 
 ## 38.6 Shared human–AI project conversations

@@ -61,7 +61,7 @@ All three use the same authenticated application protocol and the same permissio
 
 ## 5. Running from a VPS
 
-The owner wants a rented VPS to work fully as the node, as Hermes does now. That is a broader role than §38.5's "optional disposable worker", so it needs an explicit decision (§7, item 3).
+**Owner decision, 2026-12-10:** a rented VPS may host the whole node, as Hermes does now. "Privacy is the user's choice so long as they are made aware" that the VPS provider may see all private data on the server. Recorded as a dated clarification in [Architecture §38.5](../../Rikuri_Pi_Architecture_Spec_v1.7.md#385-optional-vps-workers-and-privacy-preserving-placement).
 
 **Files:**
 
@@ -73,7 +73,8 @@ The owner wants a rented VPS to work fully as the node, as Hermes does now. That
 **Trust and privacy (from §38.5, still applies):**
 
 - The VPS operator is inside the trust boundary. Transport encryption does not hide data from the host.
-- A rented VPS is **not** eligible for **Local Only** data unless an ADR changes that meaning with evidence. The UI should show that a VPS node is a "rented server" and route Local Only work to a local node or refuse it.
+- **Informed consent:** before first use, and visibly afterwards, Rikuri tells the user that the hosting provider can technically access everything on the server, and records the acknowledgement.
+- A rented VPS is **not** eligible for **Local Only** data unless an ADR changes that meaning with evidence. The UI shows that a VPS node is a "rented server" and routes Local Only work to a local node or refuses it.
 - Backups need their own key custody and a tested restore.
 
 **Operations:** the node must run as a user service that survives logouts and restarts, update without breaking clients mid-session, and be reachable only through Tailscale or Rikuri Link, never as an open public web server by default.
@@ -92,7 +93,7 @@ The owner wants a rented VPS to work fully as the node, as Hermes does now. That
 
 1. **One UI, two hosts:** adopt as an Architecture principle (amend §7.4 or §28 via ADR), keep as guidance, or drop.
 2. **Desktop shell:** confirm the shell choice keeps the UI runnable in a browser.
-3. **VPS as the whole node:** allow it, and with which trust label and limits (Local Only stays excluded unless an ADR says otherwise).
+3. **VPS as the whole node:** *decided 2026-12-10, allowed with informed consent* (Architecture §38.5). At review, confirm the wording of the disclosure and the trust label.
 4. **When the browser client ships:** with Stage 3 Rikuri Link, earlier as a developer convenience, or later.
 5. **File handling:** default storage location, upload size limits, and whether a sync folder is wanted.
 6. **New evidence** from Hermes, VS Code Remote, or similar tools since this note.
