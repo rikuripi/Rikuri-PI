@@ -101,7 +101,7 @@ Revert this ADR with a reviewed PR. After a backend is adopted, replacing it is:
 | # | Question | Disposition |
 |---|---|---|
 | 1 | Latency target (p95 under 300 ms at 1 million vectors) | **Approved.** The owner had no independent target and wants it fast and efficient; the proposed number stands and can be revised from measurements. |
-| 2 | The five-day experiment | **Approved** as a bounded task. Its stage placement and start are set when the Stage Plan is reconciled; it needs the frozen retrieval set (S01.09) for the known-answer part. |
+| 2 | The five-day experiment | **Approved** as a bounded task, registered as E7 in the Stage Plan (S01.16). Its stage placement and start are set when the Stage Plan is reconciled; it needs the frozen retrieval set (S01.09) for the known-answer part. |
 | 3 | sqlite-vec and LanceDB as dependencies | **Approved for the experiment only.** Adoption into Foundation-0 is a separate owner decision after the results. Pinned versions, licenses and dependency trees are recorded first (AGENTS.md §2, untrusted content), and the experiment runs in a disposable environment. |
 | 4 | Local image-embedding model for the image test | **Approved for the experiment.** The model's identity, license, provenance and hash are recorded before use; it runs with the network denied. Keeping it afterward is a separate decision. |
 
