@@ -1,6 +1,6 @@
 //! Errors for the knowledge layer.
 
-use rikuri_domain::bounded;
+use rikuri_domain::{IdError, bounded};
 use rikuri_storage::rusqlite;
 use rikuri_storage::{StorageError, StoreFailure};
 use thiserror::Error;
@@ -15,6 +15,9 @@ use thiserror::Error;
 pub enum KnowledgeError {
     #[error(transparent)]
     Storage(#[from] StorageError),
+    /// The ID source could not issue an ID. Counts against store health.
+    #[error(transparent)]
+    Ids(#[from] IdError),
     /// The request is malformed or breaks a rule on its own (empty label,
     /// bad language tag, range out of order, privacy lowered).
     #[error("invalid request: {0}")]
@@ -51,6 +54,7 @@ impl StoreFailure for KnowledgeError {
     fn store_failure(&self) -> Option<String> {
         match self {
             KnowledgeError::Storage(e) => e.store_failure(),
+            KnowledgeError::Ids(e) => Some(bounded(&e.to_string())),
             KnowledgeError::Corrupt(m) => Some(bounded(m)),
             KnowledgeError::Invalid(_)
             | KnowledgeError::NotFound { .. }

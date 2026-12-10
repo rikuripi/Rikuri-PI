@@ -14,182 +14,191 @@ use rikuri_knowledge::{
 use rikuri_storage::{Store, rusqlite};
 use rikuri_testkit::{FixtureClock, FixtureIds, T0, T0_TIME};
 
-type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+/// Fixtures and helpers. A `cfg(test)` module, so clippy's
+/// allow-unwrap-in-tests applies to them as to the tests themselves.
+#[cfg(test)]
+mod support {
+    use super::*;
 
-struct World {
-    _dir: tempfile::TempDir,
-    store: Store,
-    ids: FixtureIds,
-    a: ActorId,
-    b: ActorId,
-    space_a: SpaceId,
-    space_b: SpaceId,
-}
+    pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn open(dir: &tempfile::TempDir) -> TestResult<Store> {
-    Ok(Store::open(
-        &dir.path().join("state/rikuri.db"),
-        Box::new(FixtureClock::fixed(T0_TIME)),
-        &[&rikuri_knowledge::MIGRATIONS],
-    )?)
-}
+    pub struct World {
+        pub _dir: tempfile::TempDir,
+        pub store: Store,
+        pub ids: FixtureIds,
+        pub a: ActorId,
+        pub b: ActorId,
+        pub space_a: SpaceId,
+        pub space_b: SpaceId,
+    }
 
-fn world() -> TestResult<World> {
-    let dir = tempfile::tempdir()?;
-    let store = open(&dir)?;
-    let ids = FixtureIds::sequential(T0);
-    let a = ActorId::generate(&ids)?;
-    let b = ActorId::generate(&ids)?;
-    let (space_a, space_b) = store.write(|tx| -> Result<_, KnowledgeError> {
-        let sa = rikuri_knowledge::create_personal_space(tx, &ids, now(), a, "A personal")?;
-        let sb = rikuri_knowledge::create_personal_space(tx, &ids, now(), b, "B personal")?;
-        Ok((sa.id, sb.id))
-    })?;
-    Ok(World {
-        _dir: dir,
-        store,
-        ids,
-        a,
-        b,
-        space_a,
-        space_b,
-    })
-}
+    pub fn open(dir: &tempfile::TempDir) -> TestResult<Store> {
+        Ok(Store::open(
+            &dir.path().join("state/rikuri.db"),
+            Box::new(FixtureClock::fixed(T0_TIME)),
+            &[&rikuri_knowledge::MIGRATIONS],
+        )?)
+    }
 
-fn now() -> Timestamp {
-    Timestamp(1_790_000_000_000)
-}
+    pub fn world() -> TestResult<World> {
+        let dir = tempfile::tempdir()?;
+        let store = open(&dir)?;
+        let ids = FixtureIds::sequential(T0);
+        let a = ActorId::generate(&ids)?;
+        let b = ActorId::generate(&ids)?;
+        let (space_a, space_b) = store.write(|tx| -> Result<_, KnowledgeError> {
+            let sa = rikuri_knowledge::create_personal_space(tx, &ids, now(), a, "A personal")?;
+            let sb = rikuri_knowledge::create_personal_space(tx, &ids, now(), b, "B personal")?;
+            Ok((sa.id, sb.id))
+        })?;
+        Ok(World {
+            _dir: dir,
+            store,
+            ids,
+            a,
+            b,
+            space_a,
+            space_b,
+        })
+    }
 
-fn scope_of(w: &World, owner: ActorId) -> SpaceScope {
-    w.store.read(|tx| SpaceScope::for_owner(tx, owner)).unwrap()
-}
+    pub fn now() -> Timestamp {
+        Timestamp(1_790_000_000_000)
+    }
 
-fn new_concept<'a>(space: SpaceId, label: &'a str, by: ActorId) -> NewConcept<'a> {
-    NewConcept {
-        space_id: space,
-        label,
-        language: "en",
-        status: ConceptStatus::Accepted,
-        created_by: by,
-        privacy_class: PrivacyClass::Normal,
-        deletion_unit: None,
+    pub fn scope_of(w: &World, owner: ActorId) -> SpaceScope {
+        w.store.read(|tx| SpaceScope::for_owner(tx, owner)).unwrap()
+    }
+
+    pub fn new_concept<'a>(space: SpaceId, label: &'a str, by: ActorId) -> NewConcept<'a> {
+        NewConcept {
+            space_id: space,
+            label,
+            language: "en",
+            status: ConceptStatus::Accepted,
+            created_by: by,
+            privacy_class: PrivacyClass::Normal,
+            deletion_unit: None,
+        }
+    }
+
+    pub fn concept(
+        w: &World,
+        scope: &SpaceScope,
+        space: SpaceId,
+        label: &str,
+        by: ActorId,
+    ) -> rikuri_knowledge::Concept {
+        w.store
+            .write(|tx| {
+                rikuri_knowledge::create_concept(
+                    tx,
+                    scope,
+                    &w.ids,
+                    now(),
+                    &new_concept(space, label, by),
+                )
+            })
+            .unwrap()
+    }
+
+    pub fn new_claim<'a>(
+        space: SpaceId,
+        text: &'a str,
+        subjects: &'a [ConceptId],
+        by: ActorId,
+    ) -> NewClaim<'a> {
+        NewClaim {
+            space_id: space,
+            text,
+            claim_type: ClaimType::Fact,
+            subjects,
+            asserted_by: by,
+            created_by: by,
+            origin_node: None,
+            confidence_permille: None,
+            confidence_by: None,
+            valid_from: None,
+            valid_to: None,
+            observed_at: now(),
+            privacy_class: PrivacyClass::Normal,
+            deletion_unit: None,
+        }
+    }
+
+    pub fn claim(
+        w: &World,
+        scope: &SpaceScope,
+        space: SpaceId,
+        text: &str,
+        by: ActorId,
+    ) -> rikuri_knowledge::Claim {
+        w.store
+            .write(|tx| {
+                rikuri_knowledge::create_claim(
+                    tx,
+                    scope,
+                    &w.ids,
+                    now(),
+                    &new_claim(space, text, &[], by),
+                )
+            })
+            .unwrap()
+    }
+
+    pub fn new_rel(
+        space: SpaceId,
+        kind: RelationType,
+        from: Node,
+        to: Node,
+        origin: RelationOrigin,
+        by: ActorId,
+    ) -> NewRelation<'static> {
+        NewRelation {
+            space_id: space,
+            kind,
+            from,
+            to,
+            strength_permille: None,
+            origin,
+            asserted_by: by,
+            created_by: by,
+            derived_by: (origin == RelationOrigin::Derived).then_some("extractor-v1"),
+            valid_from: None,
+            valid_to: None,
+            privacy_class: PrivacyClass::Normal,
+            deletion_unit: None,
+        }
+    }
+
+    pub fn relate(
+        w: &World,
+        scope: &SpaceScope,
+        new: &NewRelation<'_>,
+    ) -> Result<rikuri_knowledge::Relation, KnowledgeError> {
+        w.store
+            .write(|tx| rikuri_knowledge::add_relation(tx, scope, &w.ids, now(), new))
+    }
+
+    pub fn count(w: &World, table: &str) -> i64 {
+        w.store
+            .read(|tx| -> Result<i64, KnowledgeError> {
+                Ok(tx.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?)
+            })
+            .unwrap()
+    }
+
+    pub fn raw(w: &World, sql: &str) -> Result<usize, KnowledgeError> {
+        w.store
+            .write(|tx| -> Result<usize, KnowledgeError> { Ok(tx.execute(sql, [])?) })
+    }
+
+    pub fn is_not_found<T: std::fmt::Debug>(r: Result<T, KnowledgeError>) -> bool {
+        matches!(r, Err(KnowledgeError::NotFound { .. }))
     }
 }
 
-fn concept(
-    w: &World,
-    scope: &SpaceScope,
-    space: SpaceId,
-    label: &str,
-    by: ActorId,
-) -> rikuri_knowledge::Concept {
-    w.store
-        .write(|tx| {
-            rikuri_knowledge::create_concept(
-                tx,
-                scope,
-                &w.ids,
-                now(),
-                &new_concept(space, label, by),
-            )
-        })
-        .unwrap()
-}
-
-fn new_claim<'a>(
-    space: SpaceId,
-    text: &'a str,
-    subjects: &'a [ConceptId],
-    by: ActorId,
-) -> NewClaim<'a> {
-    NewClaim {
-        space_id: space,
-        text,
-        claim_type: ClaimType::Fact,
-        subjects,
-        asserted_by: by,
-        created_by: by,
-        origin_node: None,
-        confidence_permille: None,
-        confidence_by: None,
-        valid_from: None,
-        valid_to: None,
-        observed_at: now(),
-        privacy_class: PrivacyClass::Normal,
-        deletion_unit: None,
-    }
-}
-
-fn claim(
-    w: &World,
-    scope: &SpaceScope,
-    space: SpaceId,
-    text: &str,
-    by: ActorId,
-) -> rikuri_knowledge::Claim {
-    w.store
-        .write(|tx| {
-            rikuri_knowledge::create_claim(
-                tx,
-                scope,
-                &w.ids,
-                now(),
-                &new_claim(space, text, &[], by),
-            )
-        })
-        .unwrap()
-}
-
-fn new_rel(
-    space: SpaceId,
-    kind: RelationType,
-    from: Node,
-    to: Node,
-    origin: RelationOrigin,
-    by: ActorId,
-) -> NewRelation<'static> {
-    NewRelation {
-        space_id: space,
-        kind,
-        from,
-        to,
-        strength_permille: None,
-        origin,
-        asserted_by: by,
-        created_by: by,
-        derived_by: (origin == RelationOrigin::Derived).then_some("extractor-v1"),
-        valid_from: None,
-        valid_to: None,
-        privacy_class: PrivacyClass::Normal,
-        deletion_unit: None,
-    }
-}
-
-fn relate(
-    w: &World,
-    scope: &SpaceScope,
-    new: &NewRelation<'_>,
-) -> Result<rikuri_knowledge::Relation, KnowledgeError> {
-    w.store
-        .write(|tx| rikuri_knowledge::add_relation(tx, scope, &w.ids, now(), new))
-}
-
-fn count(w: &World, table: &str) -> i64 {
-    w.store
-        .read(|tx| -> Result<i64, KnowledgeError> {
-            Ok(tx.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?)
-        })
-        .unwrap()
-}
-
-fn raw(w: &World, sql: &str) -> Result<usize, KnowledgeError> {
-    w.store
-        .write(|tx| -> Result<usize, KnowledgeError> { Ok(tx.execute(sql, [])?) })
-}
-
-fn is_not_found<T: std::fmt::Debug>(r: Result<T, KnowledgeError>) -> bool {
-    matches!(r, Err(KnowledgeError::NotFound { .. }))
-}
+use support::*;
 
 // ---------------------------------------------------------------- spaces
 
@@ -1369,6 +1378,45 @@ fn regeneration_is_idempotent_scoped_and_checks_its_inputs() {
     assert_eq!(count(&w, "rel"), 1);
 }
 
+#[test]
+fn a_rebuild_removes_only_its_own_extractors_unreviewed_rows() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let x = claim(&w, &sa, w.space_a, "x", w.a);
+    let y = claim(&w, &sa, w.space_a, "y", w.a);
+    let z = claim(&w, &sa, w.space_a, "z", w.a);
+    let tagged = |tag: &'static str, to: ClaimId| {
+        let mut n = derived(&w, RelationType::RelatedTo, x.id, to);
+        n.derived_by = Some(tag);
+        n
+    };
+    let run = |tag: &str, p: &[NewRelation<'_>]| {
+        w.store
+            .write(|tx| {
+                rikuri_knowledge::regenerate_derived(tx, &sa, &w.ids, now(), w.space_a, tag, p)
+            })
+            .unwrap()
+    };
+    run("topic-linker-v1", &[tagged("topic-linker-v1", y.id)]);
+    run(
+        "contradiction-finder-v1",
+        &[tagged("contradiction-finder-v1", z.id)],
+    );
+    assert_eq!(count(&w, "rel"), 2);
+    // retiring one extractor's proposals leaves the other's alone
+    let r = run("topic-linker-v1", &[]);
+    assert_eq!((r.inserted, r.kept, r.removed), (0, 0, 1));
+    assert_eq!(count(&w, "rel"), 1);
+    let left = w
+        .store
+        .read(|tx| rikuri_knowledge::relations_of(tx, &sa, Node::Claim(x.id), 10))
+        .unwrap();
+    assert_eq!(
+        left[0].derived_by.as_deref(),
+        Some("contradiction-finder-v1")
+    );
+}
+
 // ------------------------------------------------ immutability and schema
 
 #[test]
@@ -1414,7 +1462,7 @@ fn identity_and_content_columns_cannot_be_changed_even_with_raw_sql() {
             c.id
         ),
         format!(
-            "UPDATE concept SET privacy_class = 'normal' WHERE concept_id = '{}'",
+            "UPDATE concept SET privacy_class = 'secret' WHERE concept_id = '{}'",
             c.id
         ),
         format!(
@@ -1465,13 +1513,13 @@ fn identity_and_content_columns_cannot_be_changed_even_with_raw_sql() {
         let res = raw(&w, sql);
         assert!(res.is_err(), "the schema must refuse: {sql}");
     }
-    // what may change does: status and pointers through the API, which the tests above cover
+    // a confidence cannot be added to a claim afterwards either
     assert!(
         raw(
             &w,
             &format!(
-                "UPDATE claim SET confidence_permille = NULL WHERE claim_id = '{}'",
-                k.id
+                "UPDATE claim SET confidence_permille = 5, confidence_by = '{}' WHERE claim_id = '{}'",
+                w.a, k.id
             )
         )
         .is_err()
@@ -1524,7 +1572,7 @@ fn a_corrupt_row_is_reported_as_corrupt_not_trusted() {
         .write(|tx| -> Result<(), KnowledgeError> {
             tx.execute_batch("PRAGMA ignore_check_constraints = ON;")?;
             tx.execute(
-                "UPDATE claim SET claim_type = 'rumour' WHERE claim_id = ?1",
+                "UPDATE claim SET status = 'deleted' WHERE claim_id = ?1",
                 rusqlite::params![k.id.to_string()],
             )?;
             tx.execute_batch("PRAGMA ignore_check_constraints = OFF;")?;
