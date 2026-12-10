@@ -1586,6 +1586,58 @@ fn a_corrupt_row_is_reported_as_corrupt_not_trusted() {
 }
 
 #[test]
+fn a_merged_concept_takes_no_aliases() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let main = concept(&w, &sa, w.space_a, "Main", w.a);
+    let gone = concept(&w, &sa, w.space_a, "Gone", w.a);
+    w.store
+        .write(|tx| rikuri_knowledge::merge_concepts(tx, &sa, gone.id, main.id))
+        .unwrap();
+    let r = w
+        .store
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), gone.id, "late", "en"));
+    assert!(matches!(r, Err(KnowledgeError::Conflict(_))), "{r:?}");
+    assert_eq!(count(&w, "concept_alias"), 0);
+}
+
+#[test]
+fn rows_whose_columns_disagree_are_reported_as_corrupt() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let c = concept(&w, &sa, w.space_a, "c", w.a);
+    let k = claim(&w, &sa, w.space_a, "k", w.a);
+    let tamper = |sql: String| {
+        w.store
+            .write(|tx| -> Result<(), KnowledgeError> {
+                tx.execute_batch("PRAGMA ignore_check_constraints = ON;")?;
+                tx.execute(&sql, [])?;
+                tx.execute_batch("PRAGMA ignore_check_constraints = OFF;")?;
+                Ok(())
+            })
+            .unwrap();
+    };
+    // a concept that says it is merged but points nowhere
+    tamper(format!(
+        "UPDATE concept SET status = 'merged' WHERE concept_id = '{}'",
+        c.id
+    ));
+    let r = w
+        .store
+        .read(|tx| rikuri_knowledge::get_concept(tx, &sa, c.id));
+    assert!(matches!(r, Err(KnowledgeError::Corrupt(_))), "{r:?}");
+    // a claim that says it is superseded but names no successor
+    tamper(format!(
+        "UPDATE claim SET status = 'superseded' WHERE claim_id = '{}'",
+        k.id
+    ));
+    let r = w
+        .store
+        .read(|tx| rikuri_knowledge::get_claim(tx, &sa, k.id));
+    assert!(matches!(r, Err(KnowledgeError::Corrupt(_))), "{r:?}");
+}
+
+#[test]
 fn the_migration_is_recorded_and_reopening_is_a_no_op() {
     let w = world().unwrap();
     let v = w.store.read(|tx| tx.schema_version("knowledge")).unwrap();
