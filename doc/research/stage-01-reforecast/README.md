@@ -74,6 +74,10 @@ This order takes E7a off the critical path.
 | B. Defer E7b and T01.20 to Stage 05 | Saves roughly 2 weeks; vector backend choice and the scale record wait. The `VectorIndex` stays declared and unused (allowed by ADR 0018) |
 | C. Parallel builders (schema, importers, E7a) | Shortens calendar time if independent worktrees are used, at the cost of review load. The schema must land before the importers |
 
+## 6a. Owner decision (2026-12-09, Hermes chat)
+
+**Option A**: keep scope and extend Stage 01. Dates are set when Stage 00 exits, from measured progress.
+
 ## 7. What I did not do
 
 - No measurement of build speed beyond reading commit dates.
