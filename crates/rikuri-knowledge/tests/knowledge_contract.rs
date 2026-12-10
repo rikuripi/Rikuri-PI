@@ -196,6 +196,70 @@ mod support {
     pub fn is_not_found<T: std::fmt::Debug>(r: Result<T, KnowledgeError>) -> bool {
         matches!(r, Err(KnowledgeError::NotFound { .. }))
     }
+
+    /// A raw `INSERT INTO rel` with sound defaults; `set` replaces or adds
+    /// columns (values are SQL literals), so each test case differs from the
+    /// control row by exactly one defect.
+    pub fn rel_insert(
+        w: &World,
+        id: &str,
+        from: ClaimId,
+        to: ClaimId,
+        set: &[(&str, String)],
+    ) -> String {
+        let mut cols: Vec<(String, String)> = vec![
+            ("rel_id".into(), format!("'{id}'")),
+            ("space_id".into(), format!("'{}'", w.space_a)),
+            ("rel_type".into(), "'related_to'".into()),
+            ("from_claim_id".into(), format!("'{from}'")),
+            ("to_claim_id".into(), format!("'{to}'")),
+            ("origin".into(), "'human'".into()),
+            ("status".into(), "'accepted'".into()),
+            ("asserted_by".into(), format!("'{}'", w.a)),
+            ("created_by".into(), format!("'{}'", w.a)),
+            ("created_at_ms".into(), "1".into()),
+            ("privacy_class".into(), "'normal'".into()),
+        ];
+        merge_columns(&mut cols, set);
+        insert_sql("rel", &cols)
+    }
+
+    /// A raw `INSERT INTO claim`, built the same way.
+    pub fn claim_insert(w: &World, id: &str, set: &[(&str, String)]) -> String {
+        let mut cols: Vec<(String, String)> = vec![
+            ("claim_id".into(), format!("'{id}'")),
+            ("space_id".into(), format!("'{}'", w.space_a)),
+            ("text".into(), "'raw claim'".into()),
+            ("claim_type".into(), "'fact'".into()),
+            ("asserted_by".into(), format!("'{}'", w.a)),
+            ("created_by".into(), format!("'{}'", w.a)),
+            ("status".into(), "'active'".into()),
+            ("observed_at_ms".into(), "1".into()),
+            ("recorded_at_ms".into(), "1".into()),
+            ("privacy_class".into(), "'normal'".into()),
+        ];
+        merge_columns(&mut cols, set);
+        insert_sql("claim", &cols)
+    }
+
+    fn merge_columns(cols: &mut Vec<(String, String)>, set: &[(&str, String)]) {
+        for (name, value) in set {
+            match cols.iter_mut().find(|(c, _)| c == name) {
+                Some(slot) => slot.1.clone_from(value),
+                None => cols.push(((*name).to_string(), value.clone())),
+            }
+        }
+    }
+
+    fn insert_sql(table: &str, cols: &[(String, String)]) -> String {
+        let names: Vec<&str> = cols.iter().map(|(n, _)| n.as_str()).collect();
+        let values: Vec<&str> = cols.iter().map(|(_, v)| v.as_str()).collect();
+        format!(
+            "INSERT INTO {table} ({}) VALUES ({})",
+            names.join(", "),
+            values.join(", ")
+        )
+    }
 }
 
 use support::*;
@@ -1426,6 +1490,7 @@ fn identity_and_content_columns_cannot_be_changed_even_with_raw_sql() {
     let c = concept(&w, &sa, w.space_a, "Stable", w.a);
     let k = claim(&w, &sa, w.space_a, "Stable text", w.a);
     let k2 = claim(&w, &sa, w.space_a, "Other", w.a);
+    let k3 = claim(&w, &sa, w.space_a, "Third", w.a);
     let r = relate(
         &w,
         &sa,
@@ -1491,8 +1556,25 @@ fn identity_and_content_columns_cannot_be_changed_even_with_raw_sql() {
         ),
         format!(
             "UPDATE rel SET to_claim_id = '{}' WHERE rel_id = '{}'",
-            k.id, r.id
+            k3.id, r.id
         ),
+        format!(
+            "UPDATE rel SET from_claim_id = '{}' WHERE rel_id = '{}'",
+            k3.id, r.id
+        ),
+        format!(
+            "UPDATE rel SET strength_permille = 5 WHERE rel_id = '{}'",
+            r.id
+        ),
+        format!(
+            "UPDATE rel SET origin = 'imported' WHERE rel_id = '{}'",
+            r.id
+        ),
+        format!(
+            "UPDATE rel SET asserted_by = '{}' WHERE rel_id = '{}'",
+            w.b, r.id
+        ),
+        format!("UPDATE rel SET valid_from_ms = 5 WHERE rel_id = '{}'", r.id),
         format!(
             "UPDATE rel SET created_by = '{}' WHERE rel_id = '{}'",
             w.b, r.id
@@ -1527,39 +1609,256 @@ fn identity_and_content_columns_cannot_be_changed_even_with_raw_sql() {
 }
 
 #[test]
-fn the_schema_refuses_rows_the_api_never_writes() {
+fn the_schema_refuses_each_malformed_row_and_accepts_the_control() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let k = claim(&w, &sa, w.space_a, "k", w.a);
+    let k2 = claim(&w, &sa, w.space_a, "k2", w.a);
+    let kb = claim(&w, &sb, w.space_b, "kb", w.b);
+    let c1 = concept(&w, &sa, w.space_a, "c1", w.a);
+    let c2 = concept(&w, &sa, w.space_a, "c2", w.a);
+    let cb = concept(&w, &sb, w.space_b, "cb", w.b);
+    let q = |s: &str| format!("'{s}'");
+
+    // controls: the base rows are sound, so each refusal below is its one defect
+    raw(&w, &rel_insert(&w, "rel_RAWOK", k.id, k2.id, &[])).unwrap();
+    raw(&w, &claim_insert(&w, "claim_RAWOK", &[])).unwrap();
+    raw(
+        &w,
+        &format!(
+            "INSERT INTO claim_subject (claim_id, concept_id, space_id) VALUES ('{}', '{}', '{}')",
+            k.id, c1.id, w.space_a
+        ),
+    )
+    .unwrap();
+
+    let rel = |id: &str, set: &[(&str, String)]| rel_insert(&w, id, k.id, k2.id, set);
+    let refused: Vec<(&str, String)> = vec![
+        ("the same edge twice", rel("rel_D1", &[])),
+        ("a proposed human row", rel("rel_P1", &[("status", q("proposed"))])),
+        (
+            "a derived row without its tag",
+            rel("rel_P2", &[("origin", q("derived")), ("status", q("proposed"))]),
+        ),
+        ("a human row with a derived_by", rel("rel_P3", &[("derived_by", q("tool"))])),
+        (
+            "a reviewed proposal",
+            rel(
+                "rel_P4",
+                &[
+                    ("origin", q("derived")),
+                    ("derived_by", q("tool")),
+                    ("status", q("proposed")),
+                    ("reviewed_by", q("actor_R")),
+                    ("reviewed_at_ms", "1".into()),
+                ],
+            ),
+        ),
+        ("a reviewer without a time", rel("rel_P5", &[("reviewed_by", q("actor_R"))])),
+        (
+            "stance between concepts",
+            rel(
+                "rel_P6",
+                &[
+                    ("rel_type", q("supports")),
+                    ("from_claim_id", "NULL".into()),
+                    ("to_claim_id", "NULL".into()),
+                    ("from_concept_id", q(&c1.id.to_string())),
+                    ("to_concept_id", q(&c2.id.to_string())),
+                ],
+            ),
+        ),
+        (
+            "two starts",
+            rel("rel_P7", &[("from_concept_id", q(&c1.id.to_string()))]),
+        ),
+        ("no start", rel("rel_P8", &[("from_claim_id", "NULL".into())])),
+        ("a relation to itself", rel("rel_P9", &[("to_claim_id", q(&k.id.to_string()))])),
+        (
+            "an inverted period",
+            rel("rel_PA", &[("valid_from_ms", "5".into()), ("valid_to_ms", "4".into())]),
+        ),
+        ("a strength above 1000", rel("rel_PB", &[("strength_permille", "1001".into())])),
+        ("an unknown relation type", rel("rel_PC", &[("rel_type", q("opposes"))])),
+        ("an unknown origin", rel("rel_PD", &[("origin", q("robot"))])),
+        (
+            "an end in another space (start)",
+            rel_insert(&w, "rel_PE", kb.id, k2.id, &[]),
+        ),
+        (
+            "an end in another space (end)",
+            rel_insert(&w, "rel_PF", k.id, kb.id, &[]),
+        ),
+        (
+            "a claim in a space that does not exist",
+            claim_insert(&w, "claim_X1", &[("space_id", q("space_none"))]),
+        ),
+        (
+            "a claim with an inverted period",
+            claim_insert(
+                &w,
+                "claim_X2",
+                &[("valid_from_ms", "5".into()), ("valid_to_ms", "4".into())],
+            ),
+        ),
+        (
+            "a confidence without its holder",
+            claim_insert(&w, "claim_X3", &[("confidence_permille", "5".into())]),
+        ),
+        (
+            "a superseded claim without a successor",
+            claim_insert(&w, "claim_X4", &[("status", q("superseded"))]),
+        ),
+        ("an empty claim text", claim_insert(&w, "claim_X5", &[("text", q(""))])),
+        ("an unknown claim type", claim_insert(&w, "claim_X6", &[("claim_type", q("rumour"))])),
+        ("an unknown privacy class", claim_insert(&w, "claim_X7", &[("privacy_class", q("public"))])),
+        (
+            "a claim subject from another space",
+            format!(
+                "INSERT INTO claim_subject (claim_id, concept_id, space_id) VALUES ('{}', '{}', '{}')",
+                k.id, cb.id, w.space_a
+            ),
+        ),
+        (
+            "a second personal space for an owner",
+            format!(
+                "INSERT INTO space (space_id, owner_actor_id, kind, name, created_at_ms) VALUES ('space_X', '{}', 'personal', 'dup', 1)",
+                w.a
+            ),
+        ),
+        (
+            "a space of an unknown kind",
+            "INSERT INTO space (space_id, owner_actor_id, kind, name, created_at_ms) VALUES ('space_Y', 'actor_Q', 'shared', 'x', 1)".to_string(),
+        ),
+        (
+            "a concept merged without a target",
+            format!("UPDATE concept SET status = 'merged' WHERE concept_id = '{}'", c1.id),
+        ),
+        (
+            "a merge target without the merged status",
+            format!("UPDATE concept SET merged_into = '{}' WHERE concept_id = '{}'", c2.id, c1.id),
+        ),
+        (
+            "a merge pointer into another space",
+            format!(
+                "UPDATE concept SET status = 'merged', merged_into = '{}', premerge_status = 'accepted' WHERE concept_id = '{}'",
+                cb.id, c1.id
+            ),
+        ),
+        (
+            "a claim superseded by itself",
+            format!(
+                "UPDATE claim SET status = 'superseded', superseded_by = claim_id WHERE claim_id = '{}'",
+                k.id
+            ),
+        ),
+        (
+            "an unknown claim status",
+            format!("UPDATE claim SET status = 'deleted' WHERE claim_id = '{}'", k.id),
+        ),
+    ];
+    for (what, sql) in &refused {
+        assert!(
+            raw(&w, sql).is_err(),
+            "the schema must refuse {what}: {sql}"
+        );
+    }
+    assert_eq!(count(&w, "rel"), 1, "only the control relation exists");
+    assert_eq!(count(&w, "space"), 2);
+}
+
+#[test]
+fn duplicate_subjects_are_stored_once_and_review_needs_a_change() {
     let w = world().unwrap();
     let sa = scope_of(&w, w.a);
-    let k = claim(&w, &sa, w.space_a, "k", w.a);
-    let c = concept(&w, &sa, w.space_a, "c", w.a);
-    let bad = [
-        // unknown enum values
-        format!("UPDATE claim SET status = 'deleted' WHERE claim_id = '{}'", k.id),
-        // merged without a target; a target without merged
-        format!("UPDATE concept SET status = 'merged' WHERE concept_id = '{}'", c.id),
-        format!("UPDATE concept SET merged_into = '{}' WHERE concept_id = '{}'", c.id, c.id),
-        // superseded without a successor
-        format!("UPDATE claim SET status = 'superseded' WHERE claim_id = '{}'", k.id),
-        // a claim superseded by itself
-        format!("UPDATE claim SET status = 'superseded', superseded_by = claim_id WHERE claim_id = '{}'", k.id),
-        // a second personal space for an owner
-        format!("INSERT INTO space (space_id, owner_actor_id, kind, name, created_at_ms) VALUES ('space_X', '{}', 'personal', 'dup', 1)", w.a),
-        // a space of an unknown kind
-        "INSERT INTO space (space_id, owner_actor_id, kind, name, created_at_ms) VALUES ('space_Y', 'actor_Q', 'shared', 'x', 1)".to_string(),
-        // a claim in a space that does not exist
-        "INSERT INTO claim (claim_id, space_id, text, claim_type, asserted_by, created_by, status, observed_at_ms, recorded_at_ms, privacy_class) \
-         VALUES ('claim_Z', 'space_none', 't', 'fact', 'actor_a', 'actor_a', 'active', 1, 1, 'normal')".to_string(),
-        // a relation with no endpoint, or with two
-        format!("INSERT INTO rel (rel_id, space_id, rel_type, from_claim_id, to_claim_id, to_concept_id, origin, status, asserted_by, created_by, created_at_ms, privacy_class) \
-                 VALUES ('rel_W', '{}', 'related_to', '{}', '{}', '{}', 'human', 'accepted', 'a', 'a', 1, 'normal')", w.space_a, k.id, k.id, c.id),
-        // a proposed human row, and a derived row without its tag
-        format!("INSERT INTO rel (rel_id, space_id, rel_type, from_claim_id, to_claim_id, origin, status, asserted_by, created_by, created_at_ms, privacy_class) \
-                 VALUES ('rel_V', '{}', 'related_to', '{}', '{}', 'human', 'proposed', 'a', 'a', 1, 'normal')", w.space_a, k.id, k.id),
-    ];
-    for sql in &bad {
-        assert!(raw(&w, sql).is_err(), "the schema must refuse: {sql}");
-    }
-    assert_eq!(count(&w, "space"), 2);
+    let c = concept(&w, &sa, w.space_a, "topic", w.a);
+    let subjects = [c.id, c.id];
+    let k = w
+        .store
+        .write(|tx| {
+            rikuri_knowledge::create_claim(
+                tx,
+                &sa,
+                &w.ids,
+                now(),
+                &new_claim(w.space_a, "about the topic twice named", &subjects, w.a),
+            )
+        })
+        .unwrap();
+    assert_eq!(k.subjects, vec![c.id]);
+    assert_eq!(count(&w, "claim_subject"), 1);
+
+    // a review: the same decision again is refused; a new decision names who made it
+    let k2 = claim(&w, &sa, w.space_a, "another", w.a);
+    let reviewer = ActorId::generate(&w.ids).unwrap();
+    let r = relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Supports,
+            Node::Claim(k.id),
+            Node::Claim(k2.id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    )
+    .unwrap();
+    let again = w.store.write(|tx| {
+        rikuri_knowledge::review_relation(tx, &sa, now(), r.id, ReviewDecision::Accept, reviewer)
+    });
+    assert!(
+        matches!(again, Err(KnowledgeError::Conflict(_))),
+        "{again:?}"
+    );
+    let done = w
+        .store
+        .write(|tx| {
+            rikuri_knowledge::review_relation(
+                tx,
+                &sa,
+                now(),
+                r.id,
+                ReviewDecision::Reject,
+                reviewer,
+            )
+        })
+        .unwrap();
+    assert_eq!(done.reviewed_by, Some(reviewer));
+    let stored = w
+        .store
+        .read(|tx| rikuri_knowledge::get_relation(tx, &sa, r.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (stored.status, stored.reviewed_by),
+        (RelationStatus::Rejected, Some(reviewer))
+    );
+}
+
+#[test]
+fn a_proposal_repeated_in_one_run_is_stored_once() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let x = claim(&w, &sa, w.space_a, "x", w.a);
+    let y = claim(&w, &sa, w.space_a, "y", w.a);
+    let p = derived(&w, RelationType::RelatedTo, x.id, y.id);
+    let r = w
+        .store
+        .write(|tx| {
+            rikuri_knowledge::regenerate_derived(
+                tx,
+                &sa,
+                &w.ids,
+                now(),
+                w.space_a,
+                "extractor-v1",
+                &[p.clone(), p],
+            )
+        })
+        .unwrap();
+    assert_eq!((r.inserted, r.kept, r.removed), (1, 0, 0));
+    assert_eq!(count(&w, "rel"), 1);
 }
 
 #[test]
@@ -1635,6 +1934,47 @@ fn rows_whose_columns_disagree_are_reported_as_corrupt() {
         .store
         .read(|tx| rikuri_knowledge::get_claim(tx, &sa, k.id));
     assert!(matches!(r, Err(KnowledgeError::Corrupt(_))), "{r:?}");
+
+    // relations: the edge columns are protected by a trigger, so the tampering
+    // first drops it (a test-only change to this test's own database)
+    let k2 = claim(&w, &sa, w.space_a, "k2", w.a);
+    let c3 = concept(&w, &sa, w.space_a, "c3", w.a);
+    let rel = relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::RelatedTo,
+            Node::Claim(k2.id),
+            Node::Concept(c3.id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    )
+    .unwrap();
+    let corrupt = || {
+        let r = w
+            .store
+            .read(|tx| rikuri_knowledge::get_relation(tx, &sa, rel.id));
+        matches!(r, Err(KnowledgeError::Corrupt(_)))
+    };
+    assert!(!corrupt(), "the relation reads fine before tampering");
+    tamper("DROP TRIGGER rel_edge_immutable".to_string());
+    tamper(format!(
+        "UPDATE rel SET derived_by = 'tool' WHERE rel_id = '{}'",
+        rel.id
+    ));
+    assert!(corrupt(), "origin and derived_by disagree");
+    tamper(format!(
+        "UPDATE rel SET derived_by = NULL, strength_permille = 70000 WHERE rel_id = '{}'",
+        rel.id
+    ));
+    assert!(corrupt(), "strength out of range");
+    tamper(format!(
+        "UPDATE rel SET strength_permille = NULL, from_claim_id = NULL WHERE rel_id = '{}'",
+        rel.id
+    ));
+    assert!(corrupt(), "a relation with no start");
 }
 
 #[test]

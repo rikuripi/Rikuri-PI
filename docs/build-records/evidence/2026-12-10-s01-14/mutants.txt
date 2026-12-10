@@ -1,0 +1,83 @@
+CAUGHT    | scope.require always allows
+CAUGHT    | for_owner ignores the owner
+CAUGHT    | get_space skips the scope check
+CAUGHT    | concept lookup ignores the space
+CAUGHT    | claim lookup ignores the space
+CAUGHT    | relation lookup ignores the space
+CAUGHT    | list_concepts ignores the space
+CAUGHT    | list_claims ignores the space
+SURVIVED  | find by label ignores the space
+SURVIVED  | find by alias ignores the space
+CAUGHT    | relations_of ignores the space
+SURVIVED  | opposing ignores the space
+CAUGHT    | opposing counts unreviewed guesses
+CAUGHT    | opposing counts rejected too
+CAUGHT    | opposing ignores the relation type
+CAUGHT    | merge allows already merged source
+CAUGHT    | merge allows merged target
+CAUGHT    | merge allows self
+CAUGHT    | unmerge restores accepted always
+CAUGHT    | unmerge allows a concept that is not merged
+CAUGHT    | merge records no earlier status
+CAUGHT    | claims_about does not follow merges
+CAUGHT    | claims_about skips the survivor
+CAUGHT    | accept allows any status
+CAUGHT    | new concept may be merged
+CAUGHT    | alias on merged allowed
+CAUGHT    | alias duplicate not checked
+CAUGHT    | second personal space allowed by code
+CAUGHT    | supersede twice allowed
+CAUGHT    | supersede by a superseded claim allowed
+CAUGHT    | supersede self allowed
+CAUGHT    | claim privacy not inherited
+SURVIVED  | claim subjects not deduplicated
+CAUGHT    | claim confidence pair unchecked
+CAUGHT    | relation privacy not inherited
+CAUGHT    | relation self-loop allowed
+CAUGHT    | relation duplicate not checked
+CAUGHT    | stance on concepts allowed
+CAUGHT    | derived without tag allowed
+INVALID   | human with derived_by allowed
+CAUGHT    | derived starts accepted
+SURVIVED  | review same decision allowed
+SURVIVED  | review records no reviewer
+CAUGHT    | regeneration removes wanted rows
+CAUGHT    | regeneration keeps stale rows
+CAUGHT    | regeneration removes other extractors
+CAUGHT    | regeneration reinserts existing edges
+CAUGHT    | regeneration counts removals wrongly
+CAUGHT    | regeneration counts kept wrongly
+CAUGHT    | regeneration counts inserts wrongly
+SURVIVED  | regeneration accepts human proposals
+CAUGHT    | regeneration accepts other spaces
+CAUGHT    | regeneration accepts other tags
+SURVIVED  | regeneration does not deduplicate proposals
+SURVIVED  | delete would touch reviewed rows
+CAUGHT    | sources-needing types accepted
+NOTRUN(2) | label whitespace allowed :: label whitespace allowed: PATTERN MISSING
+CAUGHT    | language check loosened
+INVALID   | period check off
+CAUGHT    | permille limit off by one
+SURVIVED  | schema: relation ends not same-space (claim from)
+CAUGHT    | schema: relation ends not same-space (claim to)
+CAUGHT    | schema: merge pointer not same-space
+SURVIVED  | schema: claim subject not same-space
+CAUGHT    | schema: concept space_id mutable
+CAUGHT    | schema: concept author mutable
+CAUGHT    | schema: claim text mutable
+CAUGHT    | schema: claim author mutable
+NOTRUN(2) | schema: claim space mutable :: schema: claim space mutable: PATTERN MISSING
+SURVIVED  | schema: relation edge mutable
+CAUGHT    | schema: relation type mutable
+CAUGHT    | schema: relation author mutable
+CAUGHT    | schema: space mutable
+SURVIVED  | schema: duplicate edges allowed
+CAUGHT    | schema: two personal spaces allowed
+SURVIVED  | schema: proposed human rows allowed
+SURVIVED  | schema: reviewed proposals allowed
+SURVIVED  | schema: derived without tag allowed
+SURVIVED  | schema: stance between concepts allowed
+CAUGHT    | schema: merge without target allowed
+CAUGHT    | schema: superseded without successor allowed
+SURVIVED  | schema: validity order unchecked (claim)
+DONE
