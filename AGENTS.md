@@ -40,7 +40,7 @@ A request for analysis, planning or review authorizes no edits, branches, PRs or
 
 ## 4. Done, and stopping
 
-Every task ends in one of three outcomes, then **stops**:
+Every task ends in one of three outcomes. On `DONE` the agent reports and, where §6 "Continuing work" allows, goes straight on to the next item without waiting for a reply; on `BLOCKED` or `NEEDS_OWNER_DECISION` it stops that task:
 
 - **`DONE`:** everything in "Done when" passes, with evidence.
 - **`BLOCKED`:** it cannot be finished within scope and limits. Report the exact failure and a proposed next task.
@@ -48,7 +48,7 @@ Every task ends in one of three outcomes, then **stops**:
 
 A critical security problem found in passing: stop the affected operation, keep the evidence and tell the owner. It does not authorize a broad rewrite.
 
-Start a next task only as §6 "Continuing work" allows; never from the backlog or a later stage. A task being done does not mean its stage is done, and unfinished stage work does not keep a task open. End with five lines: **Outcome**, **Evidence** (what ran, the result, the CI link), **Safety** (permission, privacy or data effects), **Status**, and **Next** (one recommended task, not started).
+Start a next task only as §6 "Continuing work" allows; never from the backlog or a later stage. A task being done does not mean its stage is done, and unfinished stage work does not keep a task open. End with five lines: **Outcome**, **Evidence** (what ran, the result, the CI link), **Safety** (permission, privacy or data effects), **Status**, and **Next** (the task that follows: started if §6 allows it, otherwise recommended and not started).
 
 ## 5. Verification: enough, once
 
@@ -80,14 +80,14 @@ The owner decides choices, not mechanics (owner, 2026-11-29). Routine mechanics 
   5. no `NEEDS_OWNER_DECISION` is open for the task.
 
   It never bypasses a ruleset or uses admin rights. After merging it confirms `state` and `mergedAt` with `gh pr view`. Anything that fails a condition, and every high-risk change, waits for the owner to merge.
-- **Continuing work.** After a task is `DONE` (merged, or waiting on the owner's merge), the agent may start the next unfinished item of the current Foundation-0 stage in the [Stage Plan](doc/Rikuri_Pi_Foundation0_Rebaselined_Stage_Plan_v2.1.md), with its own Task Contract and Build Record. The approved plan stands for the owner's approval of that item's intent. It stops, and asks, when the next item is unclear or not in the plan, when it depends on work still waiting for the owner, when a stage would close (that needs its drill and the owner), or when a configured time or cost budget runs out.
+- **Continuing work.** After a task is `DONE` (merged, or waiting on the owner's merge), the agent starts the next unfinished item of the current Foundation-0 stage in the [Stage Plan](doc/Rikuri_Pi_Foundation0_Rebaselined_Stage_Plan_v2.1.md), or the next item of work the owner has already approved in an accepted ADR, plan or recorded answer, with its own Task Contract and Build Record, and does not ask first (owner, 2026-12-10). A routine, owner-approved change whose pull request passes the merge conditions above is merged and the agent moves on; the owner is told in the after-merge report, not asked. The approved plan stands for the owner's approval of that item's intent. The agent stops, and asks, only when the next item is unclear or not in the plan, when it depends on work still waiting for the owner, when a stage would close (that needs its drill and the owner), or when a configured time or cost budget runs out.
 - **The owner decides:**
   - architecture, feature and function choices, and anything the PRD, the plan or the ADRs leave unclear or in conflict;
   - merging high-risk changes, and any new third-party dependency;
   - changes to controls: CI, the full gate, the guard and its policy, the quality scripts, `REVIEW.md`, the verifier and these rules;
   - branch protection and repository settings, deploys, releases and stage completion;
   - anything that touches the live node (§2), and releasing the fix-lock.
-- **Asking and reporting.** Questions are batched, in plain words, each with its options and their consequences, in the owner's Hermes chat or by Telegram when the owner is away. While an answer is pending, continue only with work that does not depend on it. After each merge, report in one short message: the pull request link, what changed, the gate and verifier results, and how to revert it.
+- **Asking and reporting.** The owner is asked only for a risky or critical decision (high-risk change, new dependency, control or rules change, security or data exposure, live node, stage completion, or a choice the documents leave open); approval of routine next steps and routine merges is never requested (owner, 2026-12-10). Questions are batched, in plain words, each with its options and their consequences, in the owner's Hermes chat or by Telegram when the owner is away. While an answer is pending, continue only with work that does not depend on it. After each merge, report in one short message: the pull request link, what changed, the gate and verifier results, and how to revert it.
 
 ### Claude guard and fix-lock
 
