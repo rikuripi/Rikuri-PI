@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5ea3b7195e287d775323f20f0764a2b022e061a768f616ba5312b64cc04746f3 # shrinks to plan = [Concept { b: false, label: 0 }]
+cc 748563bdd7d69737671657d27a4750b9f4ed1634ac3283e16cf026e1abb23c0a # shrinks to plan = [Concept { b: true, label: 0 }]

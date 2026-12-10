@@ -30,17 +30,17 @@ CAUGHT    | supersede twice allowed
 CAUGHT    | supersede by a superseded claim allowed
 CAUGHT    | supersede self allowed
 CAUGHT    | claim privacy not inherited
-SURVIVED  | claim subjects not deduplicated
+CAUGHT    | claim subjects not deduplicated
 CAUGHT    | claim confidence pair unchecked
 CAUGHT    | relation privacy not inherited
 CAUGHT    | relation self-loop allowed
 CAUGHT    | relation duplicate not checked
 CAUGHT    | stance on concepts allowed
 CAUGHT    | derived without tag allowed
-INVALID   | human with derived_by allowed
+CAUGHT    | human with derived_by allowed
 CAUGHT    | derived starts accepted
-SURVIVED  | review same decision allowed
-SURVIVED  | review records no reviewer
+CAUGHT    | review same decision allowed
+CAUGHT    | review records no reviewer
 CAUGHT    | regeneration removes wanted rows
 CAUGHT    | regeneration keeps stale rows
 CAUGHT    | regeneration removes other extractors
@@ -51,33 +51,37 @@ CAUGHT    | regeneration counts inserts wrongly
 SURVIVED  | regeneration accepts human proposals
 CAUGHT    | regeneration accepts other spaces
 CAUGHT    | regeneration accepts other tags
-SURVIVED  | regeneration does not deduplicate proposals
+CAUGHT    | regeneration does not deduplicate proposals
 SURVIVED  | delete would touch reviewed rows
 CAUGHT    | sources-needing types accepted
-NOTRUN(2) | label whitespace allowed :: label whitespace allowed: PATTERN MISSING
+CAUGHT    | label whitespace allowed
 CAUGHT    | language check loosened
-INVALID   | period check off
+CAUGHT    | period check off
 CAUGHT    | permille limit off by one
-SURVIVED  | schema: relation ends not same-space (claim from)
+CAUGHT    | schema: relation ends not same-space (claim from)
 CAUGHT    | schema: relation ends not same-space (claim to)
 CAUGHT    | schema: merge pointer not same-space
-SURVIVED  | schema: claim subject not same-space
+CAUGHT    | schema: claim subject not same-space
 CAUGHT    | schema: concept space_id mutable
 CAUGHT    | schema: concept author mutable
 CAUGHT    | schema: claim text mutable
 CAUGHT    | schema: claim author mutable
-NOTRUN(2) | schema: claim space mutable :: schema: claim space mutable: PATTERN MISSING
-SURVIVED  | schema: relation edge mutable
+SURVIVED  | schema: claim space mutable
+CAUGHT    | schema: relation edge mutable
 CAUGHT    | schema: relation type mutable
 CAUGHT    | schema: relation author mutable
 CAUGHT    | schema: space mutable
-SURVIVED  | schema: duplicate edges allowed
+CAUGHT    | schema: duplicate edges allowed
 CAUGHT    | schema: two personal spaces allowed
 SURVIVED  | schema: proposed human rows allowed
 SURVIVED  | schema: reviewed proposals allowed
 SURVIVED  | schema: derived without tag allowed
-SURVIVED  | schema: stance between concepts allowed
+CAUGHT    | schema: stance between concepts allowed
 CAUGHT    | schema: merge without target allowed
 CAUGHT    | schema: superseded without successor allowed
-SURVIVED  | schema: validity order unchecked (claim)
+CAUGHT    | schema: validity order unchecked (claim)
+CAUGHT    | decode: concept merge pointer disagreement unchecked
+CAUGHT    | decode: claim successor disagreement unchecked
+CAUGHT    | decode: relation origin disagreement unchecked
+CAUGHT    | decode: permille range unchecked
 DONE
