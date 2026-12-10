@@ -1,0 +1,1690 @@
+//! T01.17 and T01.18 for the first slice of S01.14 (ADR 0017): scope
+//! isolation, reversible merge, supersession, opposing views, regeneration
+//! that keeps human decisions, immutable identity, validation, privacy
+//! inheritance and atomicity.
+
+use proptest::prelude::*;
+use rikuri_domain::{
+    ActorId, ClaimId, ConceptId, DeletionUnitId, PrivacyClass, RelationId, SpaceId, Timestamp,
+};
+use rikuri_knowledge::{
+    ClaimStatus, ClaimType, ConceptStatus, KnowledgeError, MAX_LABEL_CHARS, NewClaim, NewConcept,
+    NewRelation, Node, RelationOrigin, RelationStatus, RelationType, ReviewDecision, SpaceScope,
+};
+use rikuri_storage::{Store, rusqlite};
+use rikuri_testkit::{FixtureClock, FixtureIds, T0, T0_TIME};
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+struct World {
+    _dir: tempfile::TempDir,
+    store: Store,
+    ids: FixtureIds,
+    a: ActorId,
+    b: ActorId,
+    space_a: SpaceId,
+    space_b: SpaceId,
+}
+
+fn open(dir: &tempfile::TempDir) -> TestResult<Store> {
+    Ok(Store::open(
+        &dir.path().join("state/rikuri.db"),
+        Box::new(FixtureClock::fixed(T0_TIME)),
+        &[&rikuri_knowledge::MIGRATIONS],
+    )?)
+}
+
+fn world() -> TestResult<World> {
+    let dir = tempfile::tempdir()?;
+    let store = open(&dir)?;
+    let ids = FixtureIds::sequential(T0);
+    let a = ActorId::generate(&ids)?;
+    let b = ActorId::generate(&ids)?;
+    let (space_a, space_b) = store.write(|tx| -> Result<_, KnowledgeError> {
+        let sa = rikuri_knowledge::create_personal_space(tx, &ids, now(), a, "A personal")?;
+        let sb = rikuri_knowledge::create_personal_space(tx, &ids, now(), b, "B personal")?;
+        Ok((sa.id, sb.id))
+    })?;
+    Ok(World {
+        _dir: dir,
+        store,
+        ids,
+        a,
+        b,
+        space_a,
+        space_b,
+    })
+}
+
+fn now() -> Timestamp {
+    Timestamp(1_790_000_000_000)
+}
+
+fn scope_of(w: &World, owner: ActorId) -> SpaceScope {
+    w.store.read(|tx| SpaceScope::for_owner(tx, owner)).unwrap()
+}
+
+fn new_concept<'a>(space: SpaceId, label: &'a str, by: ActorId) -> NewConcept<'a> {
+    NewConcept {
+        space_id: space,
+        label,
+        language: "en",
+        status: ConceptStatus::Accepted,
+        created_by: by,
+        privacy_class: PrivacyClass::Normal,
+        deletion_unit: None,
+    }
+}
+
+fn concept(
+    w: &World,
+    scope: &SpaceScope,
+    space: SpaceId,
+    label: &str,
+    by: ActorId,
+) -> rikuri_knowledge::Concept {
+    w.store
+        .write(|tx| {
+            rikuri_knowledge::create_concept(
+                tx,
+                scope,
+                &w.ids,
+                now(),
+                &new_concept(space, label, by),
+            )
+        })
+        .unwrap()
+}
+
+fn new_claim<'a>(
+    space: SpaceId,
+    text: &'a str,
+    subjects: &'a [ConceptId],
+    by: ActorId,
+) -> NewClaim<'a> {
+    NewClaim {
+        space_id: space,
+        text,
+        claim_type: ClaimType::Fact,
+        subjects,
+        asserted_by: by,
+        created_by: by,
+        origin_node: None,
+        confidence_permille: None,
+        confidence_by: None,
+        valid_from: None,
+        valid_to: None,
+        observed_at: now(),
+        privacy_class: PrivacyClass::Normal,
+        deletion_unit: None,
+    }
+}
+
+fn claim(
+    w: &World,
+    scope: &SpaceScope,
+    space: SpaceId,
+    text: &str,
+    by: ActorId,
+) -> rikuri_knowledge::Claim {
+    w.store
+        .write(|tx| {
+            rikuri_knowledge::create_claim(
+                tx,
+                scope,
+                &w.ids,
+                now(),
+                &new_claim(space, text, &[], by),
+            )
+        })
+        .unwrap()
+}
+
+fn new_rel(
+    space: SpaceId,
+    kind: RelationType,
+    from: Node,
+    to: Node,
+    origin: RelationOrigin,
+    by: ActorId,
+) -> NewRelation<'static> {
+    NewRelation {
+        space_id: space,
+        kind,
+        from,
+        to,
+        strength_permille: None,
+        origin,
+        asserted_by: by,
+        created_by: by,
+        derived_by: (origin == RelationOrigin::Derived).then_some("extractor-v1"),
+        valid_from: None,
+        valid_to: None,
+        privacy_class: PrivacyClass::Normal,
+        deletion_unit: None,
+    }
+}
+
+fn relate(
+    w: &World,
+    scope: &SpaceScope,
+    new: &NewRelation<'_>,
+) -> Result<rikuri_knowledge::Relation, KnowledgeError> {
+    w.store
+        .write(|tx| rikuri_knowledge::add_relation(tx, scope, &w.ids, now(), new))
+}
+
+fn count(w: &World, table: &str) -> i64 {
+    w.store
+        .read(|tx| -> Result<i64, KnowledgeError> {
+            Ok(tx.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?)
+        })
+        .unwrap()
+}
+
+fn raw(w: &World, sql: &str) -> Result<usize, KnowledgeError> {
+    w.store
+        .write(|tx| -> Result<usize, KnowledgeError> { Ok(tx.execute(sql, [])?) })
+}
+
+fn is_not_found<T: std::fmt::Debug>(r: Result<T, KnowledgeError>) -> bool {
+    matches!(r, Err(KnowledgeError::NotFound { .. }))
+}
+
+// ---------------------------------------------------------------- spaces
+
+#[test]
+fn a_scope_covers_only_the_spaces_the_owner_owns() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    assert_eq!(sa.principal(), w.a);
+    assert!(sa.contains(w.space_a));
+    assert!(!sa.contains(w.space_b));
+    assert_eq!(sa.spaces().collect::<Vec<_>>(), vec![w.space_a]);
+
+    // an owner with no space gets an empty scope, not an error
+    let stranger = ActorId::generate(&w.ids).unwrap();
+    let none = scope_of(&w, stranger);
+    assert_eq!(none.spaces().count(), 0);
+    assert!(
+        w.store
+            .read(|tx| rikuri_knowledge::list_concepts(tx, &none, 100))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn one_personal_space_per_owner() {
+    let w = world().unwrap();
+    let again = w
+        .store
+        .write(|tx| rikuri_knowledge::create_personal_space(tx, &w.ids, now(), w.a, "second"));
+    assert!(
+        matches!(again, Err(KnowledgeError::AlreadyExists(_))),
+        "{again:?}"
+    );
+    assert_eq!(count(&w, "space"), 2);
+}
+
+#[test]
+fn space_names_are_validated_and_spaces_are_read_through_scope() {
+    let w = world().unwrap();
+    let who = ActorId::generate(&w.ids).unwrap();
+    let bad = w
+        .store
+        .write(|tx| rikuri_knowledge::create_personal_space(tx, &w.ids, now(), who, ""));
+    assert!(matches!(bad, Err(KnowledgeError::Invalid(_))), "{bad:?}");
+    let sa = scope_of(&w, w.a);
+    let mine = w
+        .store
+        .read(|tx| rikuri_knowledge::get_space(tx, &sa, w.space_a))
+        .unwrap();
+    assert_eq!(
+        mine.map(|s| (s.owner, s.name)),
+        Some((w.a, "A personal".to_string()))
+    );
+    let theirs = w
+        .store
+        .read(|tx| rikuri_knowledge::get_space(tx, &sa, w.space_b))
+        .unwrap();
+    assert!(theirs.is_none());
+}
+
+// ----------------------------------------------- T01.17 scope isolation
+
+#[test]
+fn reads_never_cross_spaces_even_with_the_same_label_and_a_huge_limit() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let ca = concept(&w, &sa, w.space_a, "FlashAttention", w.a);
+    let cb = concept(&w, &sb, w.space_b, "FlashAttention", w.b);
+    let _only_b = concept(&w, &sb, w.space_b, "Secret topic of B", w.b);
+    let ka = claim(&w, &sa, w.space_a, "A says x", w.a);
+    let kb = claim(&w, &sb, w.space_b, "B says y", w.b);
+
+    // by ID
+    assert!(
+        w.store
+            .read(|tx| rikuri_knowledge::get_concept(tx, &sa, cb.id))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        w.store
+            .read(|tx| rikuri_knowledge::get_claim(tx, &sa, kb.id))
+            .unwrap()
+            .is_none()
+    );
+    // by list, with a limit far above the content
+    let listed = w
+        .store
+        .read(|tx| rikuri_knowledge::list_concepts(tx, &sa, u32::MAX))
+        .unwrap();
+    assert_eq!(listed.iter().map(|c| c.id).collect::<Vec<_>>(), vec![ca.id]);
+    let claims = w
+        .store
+        .read(|tx| rikuri_knowledge::list_claims(tx, &sa, u32::MAX))
+        .unwrap();
+    assert_eq!(claims.iter().map(|c| c.id).collect::<Vec<_>>(), vec![ka.id]);
+    // by text: both spaces hold "FlashAttention", each scope finds its own
+    let found = w
+        .store
+        .read(|tx| rikuri_knowledge::find_concepts(tx, &sa, "FlashAttention", 100))
+        .unwrap();
+    assert_eq!(found.iter().map(|c| c.id).collect::<Vec<_>>(), vec![ca.id]);
+    let none = w
+        .store
+        .read(|tx| rikuri_knowledge::find_concepts(tx, &sa, "Secret topic of B", 100))
+        .unwrap();
+    assert!(none.is_empty());
+    // the same lookups from B see B's rows only
+    let found_b = w
+        .store
+        .read(|tx| rikuri_knowledge::find_concepts(tx, &sb, "FlashAttention", 100))
+        .unwrap();
+    assert_eq!(
+        found_b.iter().map(|c| c.id).collect::<Vec<_>>(),
+        vec![cb.id]
+    );
+}
+
+#[test]
+fn a_space_outside_the_scope_looks_exactly_like_a_missing_one() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let ghost = SpaceId::generate(&w.ids).unwrap();
+    // writing into B's space, and into a space that does not exist
+    let into_b = w.store.write(|tx| {
+        rikuri_knowledge::create_concept(tx, &sa, &w.ids, now(), &new_concept(w.space_b, "x", w.a))
+    });
+    let into_ghost = w.store.write(|tx| {
+        rikuri_knowledge::create_concept(tx, &sa, &w.ids, now(), &new_concept(ghost, "x", w.a))
+    });
+    assert!(
+        matches!(&into_b, Err(KnowledgeError::NotFound { .. })),
+        "{into_b:?}"
+    );
+    assert!(
+        matches!(&into_ghost, Err(KnowledgeError::NotFound { .. })),
+        "{into_ghost:?}"
+    );
+    assert_eq!(
+        format!("{}", into_b.unwrap_err()),
+        format!("{}", into_ghost.unwrap_err()),
+        "the refusal must not reveal which case it is"
+    );
+    // nothing was written
+    assert_eq!(count(&w, "concept"), 0);
+}
+
+#[test]
+fn relations_claims_and_opposition_are_scoped_too() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let b1 = claim(&w, &sb, w.space_b, "B one", w.b);
+    let b2 = claim(&w, &sb, w.space_b, "B two", w.b);
+    let rb = relate(
+        &w,
+        &sb,
+        &new_rel(
+            w.space_b,
+            RelationType::Contradicts,
+            Node::Claim(b1.id),
+            Node::Claim(b2.id),
+            RelationOrigin::Human,
+            w.b,
+        ),
+    )
+    .unwrap();
+    assert!(
+        w.store
+            .read(|tx| rikuri_knowledge::get_relation(tx, &sa, rb.id))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        w.store
+            .read(|tx| rikuri_knowledge::relations_of(tx, &sa, Node::Claim(b1.id), 100))
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        w.store
+            .read(|tx| rikuri_knowledge::opposing_claims(tx, &sa, b1.id))
+            .unwrap()
+            .is_empty()
+    );
+    // and B still sees its own
+    assert_eq!(
+        w.store
+            .read(|tx| rikuri_knowledge::opposing_claims(tx, &sb, b1.id))
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_relation_cannot_join_two_spaces() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let ka = claim(&w, &sa, w.space_a, "A", w.a);
+    let kb = claim(&w, &sb, w.space_b, "B", w.b);
+    // through the API: A cannot even see B's claim
+    let r = relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Supports,
+            Node::Claim(ka.id),
+            Node::Claim(kb.id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    );
+    assert!(is_not_found(r.map(|_| ())));
+    // and through SQL: the schema refuses a row whose endpoints live elsewhere
+    let sql = format!(
+        "INSERT INTO rel (rel_id, space_id, rel_type, from_claim_id, to_claim_id, origin, status, \
+         asserted_by, created_by, created_at_ms, privacy_class) VALUES ('rel_X', '{}', 'supports', '{}', '{}', \
+         'human', 'accepted', '{}', '{}', 1, 'normal')",
+        w.space_a, ka.id, kb.id, w.a, w.a
+    );
+    assert!(
+        raw(&w, &sql).is_err(),
+        "the schema must refuse a cross-space edge"
+    );
+    assert_eq!(count(&w, "rel"), 0);
+}
+
+#[test]
+fn claims_about_a_foreign_concept_are_refused_atomically() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let cb = concept(&w, &sb, w.space_b, "B topic", w.b);
+    let before = count(&w, "claim");
+    let r = w.store.write(|tx| {
+        rikuri_knowledge::create_claim(
+            tx,
+            &sa,
+            &w.ids,
+            now(),
+            &new_claim(w.space_a, "A about B's topic", &[cb.id], w.a),
+        )
+    });
+    assert!(is_not_found(r.map(|_| ())));
+    assert_eq!(
+        count(&w, "claim"),
+        before,
+        "a refused claim leaves nothing behind"
+    );
+    assert_eq!(count(&w, "claim_subject"), 0);
+}
+
+// ------------------------------------------------ T01.18 concepts, merge
+
+#[test]
+fn aliases_find_the_concept_and_belong_to_its_space() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let c = concept(&w, &sa, w.space_a, "FlashAttention", w.a);
+    for alias in ["FA ideas", "Flash Attention notes"] {
+        w.store
+            .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, alias, "en"))
+            .unwrap();
+    }
+    let al = w
+        .store
+        .read(|tx| rikuri_knowledge::aliases(tx, &sa, c.id))
+        .unwrap();
+    assert_eq!(
+        al.iter().map(|a| a.alias.as_str()).collect::<Vec<_>>(),
+        vec!["FA ideas", "Flash Attention notes"]
+    );
+    let hit = w
+        .store
+        .read(|tx| rikuri_knowledge::find_concepts(tx, &sa, "FA ideas", 10))
+        .unwrap();
+    assert_eq!(hit.iter().map(|c| c.id).collect::<Vec<_>>(), vec![c.id]);
+    // an alias twice is refused, not duplicated
+    let dup = w
+        .store
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "FA ideas", "en"));
+    assert!(
+        matches!(dup, Err(KnowledgeError::AlreadyExists(_))),
+        "{dup:?}"
+    );
+    // another owner cannot alias it
+    let sb = scope_of(&w, w.b);
+    let foreign = w
+        .store
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sb, now(), c.id, "mine", "en"));
+    assert!(is_not_found(foreign));
+}
+
+#[test]
+fn merge_is_reversible_redirects_and_deletes_nothing() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let main = concept(&w, &sa, w.space_a, "FlashAttention", w.a);
+    let dup = concept(&w, &sa, w.space_a, "Flash Attention (notes)", w.a);
+    w.store
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), dup.id, "FA2", "en"))
+        .unwrap();
+    let about_dup = w
+        .store
+        .write(|tx| {
+            rikuri_knowledge::create_claim(
+                tx,
+                &sa,
+                &w.ids,
+                now(),
+                &new_claim(w.space_a, "FA is IO-aware", &[dup.id], w.a),
+            )
+        })
+        .unwrap();
+    let rows_before = (
+        count(&w, "concept"),
+        count(&w, "concept_alias"),
+        count(&w, "claim"),
+    );
+
+    w.store
+        .write(|tx| rikuri_knowledge::merge_concepts(tx, &sa, dup.id, main.id))
+        .unwrap();
+
+    // no row deleted
+    assert_eq!(
+        rows_before,
+        (
+            count(&w, "concept"),
+            count(&w, "concept_alias"),
+            count(&w, "claim")
+        )
+    );
+    let merged = w
+        .store
+        .read(|tx| rikuri_knowledge::get_concept(tx, &sa, dup.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(merged.status, ConceptStatus::Merged);
+    assert_eq!(merged.merged_into, Some(main.id));
+    // references redirect
+    assert_eq!(
+        w.store
+            .read(|tx| rikuri_knowledge::resolve_concept(tx, &sa, dup.id))
+            .unwrap(),
+        Some(main.id)
+    );
+    assert_eq!(
+        w.store
+            .read(|tx| rikuri_knowledge::resolve_concept(tx, &sa, main.id))
+            .unwrap(),
+        Some(main.id)
+    );
+    // a search by the merged concept's alias lands on the survivor
+    let by_alias = w
+        .store
+        .read(|tx| rikuri_knowledge::find_concepts(tx, &sa, "FA2", 10))
+        .unwrap();
+    assert_eq!(
+        by_alias.iter().map(|c| c.id).collect::<Vec<_>>(),
+        vec![main.id]
+    );
+    // and claims about the merged concept are claims about the survivor
+    let about_main = w
+        .store
+        .read(|tx| rikuri_knowledge::claims_about(tx, &sa, main.id, 10))
+        .unwrap();
+    assert_eq!(
+        about_main.iter().map(|c| c.id).collect::<Vec<_>>(),
+        vec![about_dup.id]
+    );
+
+    // reversal restores the exact previous state
+    w.store
+        .write(|tx| rikuri_knowledge::unmerge_concept(tx, &sa, dup.id))
+        .unwrap();
+    let back = w
+        .store
+        .read(|tx| rikuri_knowledge::get_concept(tx, &sa, dup.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(back.status, ConceptStatus::Accepted);
+    assert_eq!(back.merged_into, None);
+    assert_eq!(
+        w.store
+            .read(|tx| rikuri_knowledge::resolve_concept(tx, &sa, dup.id))
+            .unwrap(),
+        Some(dup.id)
+    );
+    assert!(
+        w.store
+            .read(|tx| rikuri_knowledge::claims_about(tx, &sa, main.id, 10))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn merge_rules_refuse_the_unsafe_cases() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let x = concept(&w, &sa, w.space_a, "X", w.a);
+    let y = concept(&w, &sa, w.space_a, "Y", w.a);
+    let z = concept(&w, &sa, w.space_a, "Z", w.a);
+    let other = concept(&w, &sb, w.space_b, "Other", w.b);
+    let m = |from: ConceptId, into: ConceptId| {
+        w.store
+            .write(|tx| rikuri_knowledge::merge_concepts(tx, &sa, from, into))
+    };
+    assert!(matches!(
+        m(x.id, x.id),
+        Err(KnowledgeError::Invalid(_) | KnowledgeError::Conflict(_))
+    ));
+    assert!(is_not_found(m(x.id, other.id)), "never into another space");
+    m(x.id, y.id).unwrap();
+    assert!(
+        matches!(m(x.id, z.id), Err(KnowledgeError::Conflict(_))),
+        "already merged"
+    );
+    assert!(
+        matches!(m(z.id, x.id), Err(KnowledgeError::Conflict(_))),
+        "not into a merged concept"
+    );
+    // unmerging something that is not merged
+    let u = w
+        .store
+        .write(|tx| rikuri_knowledge::unmerge_concept(tx, &sa, z.id));
+    assert!(matches!(u, Err(KnowledgeError::Conflict(_))), "{u:?}");
+    // the schema also refuses a cross-space merge pointer
+    let sql = format!(
+        "UPDATE concept SET status = 'merged', merged_into = '{}', premerge_status = 'accepted' WHERE concept_id = '{}'",
+        other.id, z.id
+    );
+    assert!(raw(&w, &sql).is_err());
+}
+
+#[test]
+fn a_candidate_concept_returns_to_candidate_after_unmerge() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let main = concept(&w, &sa, w.space_a, "Main", w.a);
+    let cand = w
+        .store
+        .write(|tx| {
+            let mut n = new_concept(w.space_a, "Candidate", w.a);
+            n.status = ConceptStatus::Candidate;
+            rikuri_knowledge::create_concept(tx, &sa, &w.ids, now(), &n)
+        })
+        .unwrap();
+    w.store
+        .write(|tx| rikuri_knowledge::merge_concepts(tx, &sa, cand.id, main.id))
+        .unwrap();
+    w.store
+        .write(|tx| rikuri_knowledge::unmerge_concept(tx, &sa, cand.id))
+        .unwrap();
+    let back = w
+        .store
+        .read(|tx| rikuri_knowledge::get_concept(tx, &sa, cand.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(back.status, ConceptStatus::Candidate);
+    let accepted = w
+        .store
+        .write(|tx| rikuri_knowledge::accept_concept(tx, &sa, cand.id))
+        .unwrap();
+    assert_eq!(accepted.status, ConceptStatus::Accepted);
+    // accepting twice, or accepting a merged concept, is a conflict
+    assert!(matches!(
+        w.store
+            .write(|tx| rikuri_knowledge::accept_concept(tx, &sa, cand.id)),
+        Err(KnowledgeError::Conflict(_))
+    ));
+}
+
+// ------------------------------------------------ T01.18 claims
+
+#[test]
+fn supersession_keeps_the_old_claim_readable_with_its_period() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let old = w
+        .store
+        .write(|tx| {
+            let mut n = new_claim(w.space_a, "The cache is write-through", &[], w.a);
+            n.valid_from = Some(Timestamp(1_000));
+            n.valid_to = Some(Timestamp(2_000));
+            n.confidence_permille = Some(700);
+            n.confidence_by = Some(w.a);
+            rikuri_knowledge::create_claim(tx, &sa, &w.ids, now(), &n)
+        })
+        .unwrap();
+    let newer = claim(&w, &sa, w.space_a, "The cache is write-back", w.a);
+    w.store
+        .write(|tx| rikuri_knowledge::supersede_claim(tx, &sa, old.id, newer.id))
+        .unwrap();
+
+    let read = w
+        .store
+        .read(|tx| rikuri_knowledge::get_claim(tx, &sa, old.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        read.text, "The cache is write-through",
+        "the text never changes"
+    );
+    assert_eq!(read.status, ClaimStatus::Superseded);
+    assert_eq!(read.superseded_by, Some(newer.id));
+    assert_eq!(
+        (read.valid_from, read.valid_to),
+        (Some(Timestamp(1_000)), Some(Timestamp(2_000)))
+    );
+    assert_eq!(
+        (read.confidence_permille, read.confidence_by),
+        (Some(700), Some(w.a))
+    );
+    assert_eq!((read.observed_at, read.recorded_at), (now(), now()));
+    // the old claim is still listed
+    let all = w
+        .store
+        .read(|tx| rikuri_knowledge::list_claims(tx, &sa, 10))
+        .unwrap();
+    assert_eq!(all.len(), 2);
+    // the replacement stays active
+    let n = w
+        .store
+        .read(|tx| rikuri_knowledge::get_claim(tx, &sa, newer.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(n.status, ClaimStatus::Active);
+}
+
+#[test]
+fn supersession_rules() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let one = claim(&w, &sa, w.space_a, "one", w.a);
+    let two = claim(&w, &sa, w.space_a, "two", w.a);
+    let three = claim(&w, &sa, w.space_a, "three", w.a);
+    let foreign = claim(&w, &sb, w.space_b, "foreign", w.b);
+    let s = |o: ClaimId, n: ClaimId| {
+        w.store
+            .write(|tx| rikuri_knowledge::supersede_claim(tx, &sa, o, n))
+    };
+    assert!(matches!(
+        s(one.id, one.id),
+        Err(KnowledgeError::Invalid(_) | KnowledgeError::Conflict(_))
+    ));
+    assert!(is_not_found(s(one.id, foreign.id)));
+    s(one.id, two.id).unwrap();
+    assert!(
+        matches!(s(one.id, three.id), Err(KnowledgeError::Conflict(_))),
+        "only once"
+    );
+    // the replacement cannot itself be a superseded claim
+    assert!(matches!(
+        s(three.id, one.id),
+        Err(KnowledgeError::Conflict(_))
+    ));
+}
+
+#[test]
+fn claims_record_authors_origin_and_validate_their_fields() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let c = concept(&w, &sa, w.space_a, "Topic", w.a);
+    let k = w
+        .store
+        .write(|tx| {
+            let subjects = [c.id];
+            let mut n = new_claim(w.space_a, "From a collaborator", &subjects, w.a);
+            n.claim_type = ClaimType::Hypothesis;
+            n.asserted_by = w.b;
+            n.origin_node = Some("node-b.example:1");
+            n.deletion_unit = Some(DeletionUnitId::generate(&w.ids).unwrap());
+            n.privacy_class = PrivacyClass::Private;
+            rikuri_knowledge::create_claim(tx, &sa, &w.ids, now(), &n)
+        })
+        .unwrap();
+    assert_eq!(k.asserted_by, w.b);
+    assert_eq!(k.created_by, w.a);
+    assert_eq!(k.claim_type, ClaimType::Hypothesis);
+    assert_eq!(k.origin_node.as_deref(), Some("node-b.example:1"));
+    assert_eq!(k.subjects, vec![c.id]);
+    assert_eq!(k.privacy_class, PrivacyClass::Private);
+    assert!(k.deletion_unit.is_some());
+    let back = w
+        .store
+        .read(|tx| rikuri_knowledge::get_claim(tx, &sa, k.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(back, k);
+
+    let bad = |f: &dyn Fn(&mut NewClaim<'_>)| {
+        w.store.write(|tx| {
+            let mut n = new_claim(w.space_a, "ok", &[], w.a);
+            f(&mut n);
+            rikuri_knowledge::create_claim(tx, &sa, &w.ids, now(), &n)
+        })
+    };
+    assert!(matches!(
+        bad(&|n| n.text = ""),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    assert!(matches!(
+        bad(&|n| n.confidence_permille = Some(1001)),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    assert!(matches!(
+        bad(&|n| {
+            n.valid_from = Some(Timestamp(5));
+            n.valid_to = Some(Timestamp(4));
+        }),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    assert!(matches!(
+        bad(&|n| n.origin_node = Some("has space")),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    // a confidence needs someone who holds it
+    assert!(matches!(
+        bad(&|n| n.confidence_permille = Some(500)),
+        Err(KnowledgeError::Invalid(_))
+    ));
+}
+
+// ------------------------------------------------ T01.18 relations
+
+#[test]
+fn opposing_views_come_back_from_both_sides_with_their_authors() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let mine = claim(&w, &sa, w.space_a, "Method X is faster", w.a);
+    let theirs = w
+        .store
+        .write(|tx| {
+            let mut n = new_claim(w.space_a, "Method X is slower in practice", &[], w.a);
+            n.asserted_by = w.b;
+            rikuri_knowledge::create_claim(tx, &sa, &w.ids, now(), &n)
+        })
+        .unwrap();
+    relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Contradicts,
+            Node::Claim(mine.id),
+            Node::Claim(theirs.id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    )
+    .unwrap();
+    let from_mine = w
+        .store
+        .read(|tx| rikuri_knowledge::opposing_claims(tx, &sa, mine.id))
+        .unwrap();
+    assert_eq!(from_mine.len(), 1);
+    assert_eq!(from_mine[0].claim.id, theirs.id);
+    assert_eq!(from_mine[0].claim.asserted_by, w.b);
+    assert_eq!(from_mine[0].relation.kind, RelationType::Contradicts);
+    let from_theirs = w
+        .store
+        .read(|tx| rikuri_knowledge::opposing_claims(tx, &sa, theirs.id))
+        .unwrap();
+    assert_eq!(from_theirs.len(), 1);
+    assert_eq!(from_theirs[0].claim.id, mine.id);
+    assert_eq!(from_theirs[0].claim.asserted_by, w.a);
+}
+
+#[test]
+fn only_accepted_contradictions_count_as_opposition() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let p = claim(&w, &sa, w.space_a, "p", w.a);
+    let q = claim(&w, &sa, w.space_a, "q", w.a);
+    let r = claim(&w, &sa, w.space_a, "r", w.a);
+    let guess = relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Contradicts,
+            Node::Claim(p.id),
+            Node::Claim(q.id),
+            RelationOrigin::Derived,
+            w.a,
+        ),
+    )
+    .unwrap();
+    assert_eq!(guess.status, RelationStatus::Proposed);
+    let supports = relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Supports,
+            Node::Claim(p.id),
+            Node::Claim(r.id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    )
+    .unwrap();
+    assert_eq!(supports.status, RelationStatus::Accepted);
+    let opp = |c: ClaimId| {
+        w.store
+            .read(|tx| rikuri_knowledge::opposing_claims(tx, &sa, c))
+            .unwrap()
+            .len()
+    };
+    assert_eq!(
+        opp(p.id),
+        0,
+        "a model's unreviewed guess is not an opposing view"
+    );
+    assert_eq!(opp(r.id), 0, "support is not opposition");
+    // accept the guess and it counts
+    w.store
+        .write(|tx| {
+            rikuri_knowledge::review_relation(tx, &sa, now(), guess.id, ReviewDecision::Accept, w.a)
+        })
+        .unwrap();
+    assert_eq!(opp(p.id), 1);
+    // reject it again (a human correction) and it stops counting
+    let rejected = w
+        .store
+        .write(|tx| {
+            rikuri_knowledge::review_relation(tx, &sa, now(), guess.id, ReviewDecision::Reject, w.a)
+        })
+        .unwrap();
+    assert_eq!(rejected.status, RelationStatus::Rejected);
+    assert_eq!(rejected.reviewed_by, Some(w.a));
+    assert_eq!(opp(p.id), 0);
+}
+
+#[test]
+fn relation_rules_and_validation() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let c1 = concept(&w, &sa, w.space_a, "c1", w.a);
+    let c2 = concept(&w, &sa, w.space_a, "c2", w.a);
+    let k1 = claim(&w, &sa, w.space_a, "k1", w.a);
+    let k2 = claim(&w, &sa, w.space_a, "k2", w.a);
+    let human = |kind, from, to| new_rel(w.space_a, kind, from, to, RelationOrigin::Human, w.a);
+
+    // a structural relation between concepts works
+    let ok = relate(
+        &w,
+        &sa,
+        &human(
+            RelationType::BroaderThan,
+            Node::Concept(c1.id),
+            Node::Concept(c2.id),
+        ),
+    )
+    .unwrap();
+    assert_eq!(ok.from, Node::Concept(c1.id));
+    assert_eq!(ok.to, Node::Concept(c2.id));
+    // stance needs claims on both ends in this slice
+    assert!(matches!(
+        relate(
+            &w,
+            &sa,
+            &human(
+                RelationType::Supports,
+                Node::Concept(c1.id),
+                Node::Claim(k1.id)
+            )
+        ),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    // types whose endpoints do not exist yet are refused, not stored
+    for t in [
+        RelationType::Cites,
+        RelationType::DerivedFrom,
+        RelationType::DecidedIn,
+    ] {
+        assert!(
+            matches!(
+                relate(&w, &sa, &human(t, Node::Claim(k1.id), Node::Claim(k2.id))),
+                Err(KnowledgeError::Unsupported(_))
+            ),
+            "{t}"
+        );
+    }
+    // a relation to itself
+    assert!(matches!(
+        relate(
+            &w,
+            &sa,
+            &human(
+                RelationType::RelatedTo,
+                Node::Claim(k1.id),
+                Node::Claim(k1.id)
+            )
+        ),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    // the same edge twice
+    assert!(matches!(
+        relate(
+            &w,
+            &sa,
+            &human(
+                RelationType::BroaderThan,
+                Node::Concept(c1.id),
+                Node::Concept(c2.id)
+            )
+        ),
+        Err(KnowledgeError::AlreadyExists(_))
+    ));
+    // but the reverse edge is a different edge
+    relate(
+        &w,
+        &sa,
+        &human(
+            RelationType::BroaderThan,
+            Node::Concept(c2.id),
+            Node::Concept(c1.id),
+        ),
+    )
+    .unwrap();
+    // a missing endpoint
+    let ghost = ClaimId::generate(&w.ids).unwrap();
+    assert!(is_not_found(
+        relate(
+            &w,
+            &sa,
+            &human(
+                RelationType::Supports,
+                Node::Claim(k1.id),
+                Node::Claim(ghost)
+            )
+        )
+        .map(|_| ())
+    ));
+    // provenance of the maker: derived needs derived_by; human forbids it
+    let mut d = new_rel(
+        w.space_a,
+        RelationType::RelatedTo,
+        Node::Claim(k1.id),
+        Node::Claim(k2.id),
+        RelationOrigin::Derived,
+        w.a,
+    );
+    d.derived_by = None;
+    assert!(matches!(
+        relate(&w, &sa, &d),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    let mut h = human(
+        RelationType::RelatedTo,
+        Node::Claim(k1.id),
+        Node::Claim(k2.id),
+    );
+    h.derived_by = Some("extractor-v1");
+    assert!(matches!(
+        relate(&w, &sa, &h),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    // strength range
+    let mut s = human(
+        RelationType::RelatedTo,
+        Node::Claim(k1.id),
+        Node::Claim(k2.id),
+    );
+    s.strength_permille = Some(1001);
+    assert!(matches!(
+        relate(&w, &sa, &s),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    s.strength_permille = Some(1000);
+    assert_eq!(relate(&w, &sa, &s).unwrap().strength_permille, Some(1000));
+}
+
+#[test]
+fn relations_of_lists_both_directions_in_creation_order() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let a = claim(&w, &sa, w.space_a, "a", w.a);
+    let b = claim(&w, &sa, w.space_a, "b", w.a);
+    let c = claim(&w, &sa, w.space_a, "c", w.a);
+    let r1 = relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Supports,
+            Node::Claim(a.id),
+            Node::Claim(b.id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    )
+    .unwrap();
+    let r2 = relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Qualifies,
+            Node::Claim(c.id),
+            Node::Claim(a.id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    )
+    .unwrap();
+    let _unrelated = relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Supports,
+            Node::Claim(b.id),
+            Node::Claim(c.id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    )
+    .unwrap();
+    let rs = w
+        .store
+        .read(|tx| rikuri_knowledge::relations_of(tx, &sa, Node::Claim(a.id), 10))
+        .unwrap();
+    assert_eq!(
+        rs.iter().map(|r| r.id).collect::<Vec<RelationId>>(),
+        vec![r1.id, r2.id]
+    );
+    let limited = w
+        .store
+        .read(|tx| rikuri_knowledge::relations_of(tx, &sa, Node::Claim(a.id), 1))
+        .unwrap();
+    assert_eq!(limited.len(), 1);
+}
+
+#[test]
+fn a_relation_is_at_least_as_private_as_its_endpoints() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let open = claim(&w, &sa, w.space_a, "open", w.a);
+    let secret = w
+        .store
+        .write(|tx| {
+            let mut n = new_claim(w.space_a, "secret", &[], w.a);
+            n.privacy_class = PrivacyClass::LocalOnly;
+            rikuri_knowledge::create_claim(tx, &sa, &w.ids, now(), &n)
+        })
+        .unwrap();
+    let mut lowered = new_rel(
+        w.space_a,
+        RelationType::Supports,
+        Node::Claim(open.id),
+        Node::Claim(secret.id),
+        RelationOrigin::Human,
+        w.a,
+    );
+    lowered.privacy_class = PrivacyClass::Normal;
+    assert!(
+        matches!(relate(&w, &sa, &lowered), Err(KnowledgeError::Invalid(_))),
+        "class may not drop below an endpoint's"
+    );
+    lowered.privacy_class = PrivacyClass::LocalOnly;
+    assert_eq!(
+        relate(&w, &sa, &lowered).unwrap().privacy_class,
+        PrivacyClass::LocalOnly
+    );
+    // and a claim about a private concept cannot be less private than it
+    let private_concept = w
+        .store
+        .write(|tx| {
+            let mut n = new_concept(w.space_a, "Private idea", w.a);
+            n.privacy_class = PrivacyClass::Private;
+            rikuri_knowledge::create_concept(tx, &sa, &w.ids, now(), &n)
+        })
+        .unwrap();
+    let r = w.store.write(|tx| {
+        rikuri_knowledge::create_claim(
+            tx,
+            &sa,
+            &w.ids,
+            now(),
+            &new_claim(w.space_a, "about it", &[private_concept.id], w.a),
+        )
+    });
+    assert!(matches!(r, Err(KnowledgeError::Invalid(_))), "{r:?}");
+}
+
+// ------------------------------------------------ T01.18 regeneration
+
+fn derived(w: &World, kind: RelationType, from: ClaimId, to: ClaimId) -> NewRelation<'static> {
+    new_rel(
+        w.space_a,
+        kind,
+        Node::Claim(from),
+        Node::Claim(to),
+        RelationOrigin::Derived,
+        w.a,
+    )
+}
+
+#[test]
+fn regeneration_keeps_human_decisions_and_never_reproposes_a_rejection() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let k: Vec<_> = (0..5)
+        .map(|i| claim(&w, &sa, w.space_a, &format!("k{i}"), w.a))
+        .collect();
+    let regen = |props: &[NewRelation<'_>]| {
+        w.store
+            .write(|tx| {
+                rikuri_knowledge::regenerate_derived(
+                    tx,
+                    &sa,
+                    &w.ids,
+                    now(),
+                    w.space_a,
+                    "extractor-v1",
+                    props,
+                )
+            })
+            .unwrap()
+    };
+    // first run proposes three edges
+    let p01 = derived(&w, RelationType::RelatedTo, k[0].id, k[1].id);
+    let p12 = derived(&w, RelationType::RelatedTo, k[1].id, k[2].id);
+    let p23 = derived(&w, RelationType::RelatedTo, k[2].id, k[3].id);
+    let r = regen(&[p01.clone(), p12.clone(), p23.clone()]);
+    assert_eq!((r.inserted, r.kept, r.removed), (3, 0, 0));
+    assert_eq!(count(&w, "rel"), 3);
+    // the human accepts one, rejects one, leaves one alone; and adds one of their own
+    let rels = w
+        .store
+        .read(|tx| rikuri_knowledge::relations_of(tx, &sa, Node::Claim(k[1].id), 10))
+        .unwrap();
+    let id01 = rels
+        .iter()
+        .find(|r| r.to == Node::Claim(k[1].id))
+        .unwrap()
+        .id;
+    let id12 = rels
+        .iter()
+        .find(|r| r.from == Node::Claim(k[1].id))
+        .unwrap()
+        .id;
+    w.store
+        .write(|tx| {
+            rikuri_knowledge::review_relation(tx, &sa, now(), id01, ReviewDecision::Accept, w.a)
+        })
+        .unwrap();
+    w.store
+        .write(|tx| {
+            rikuri_knowledge::review_relation(tx, &sa, now(), id12, ReviewDecision::Reject, w.a)
+        })
+        .unwrap();
+    let mine = relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Supports,
+            Node::Claim(k[3].id),
+            Node::Claim(k[4].id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    )
+    .unwrap();
+    assert_eq!(count(&w, "rel"), 4);
+
+    // a rebuild that proposes only a NEW edge: the unreviewed 2-3 edge goes,
+    // the accepted 0-1, the rejected 1-2 and the human 3-4 all stay
+    let p04 = derived(&w, RelationType::RelatedTo, k[0].id, k[4].id);
+    let r = regen(&[p04]);
+    assert_eq!((r.inserted, r.kept, r.removed), (1, 0, 1));
+    let status_of = |id: RelationId| {
+        w.store
+            .read(|tx| rikuri_knowledge::get_relation(tx, &sa, id))
+            .unwrap()
+            .map(|r| r.status)
+    };
+    assert_eq!(status_of(id01), Some(RelationStatus::Accepted));
+    assert_eq!(status_of(id12), Some(RelationStatus::Rejected));
+    assert_eq!(status_of(mine.id), Some(RelationStatus::Accepted));
+    assert_eq!(count(&w, "rel"), 4, "one removed, one added");
+
+    // a rebuild that proposes the rejected edge again does not resurrect it
+    let r = regen(&[
+        p12.clone(),
+        derived(&w, RelationType::RelatedTo, k[0].id, k[4].id),
+    ]);
+    assert_eq!((r.inserted, r.kept, r.removed), (0, 2, 0));
+    assert_eq!(status_of(id12), Some(RelationStatus::Rejected));
+    // and an empty rebuild removes only unreviewed derived rows
+    let r = regen(&[]);
+    assert_eq!(r.removed, 1);
+    assert_eq!(count(&w, "rel"), 3);
+    assert_eq!(status_of(id01), Some(RelationStatus::Accepted));
+    assert_eq!(status_of(mine.id), Some(RelationStatus::Accepted));
+}
+
+#[test]
+fn regeneration_is_idempotent_scoped_and_checks_its_inputs() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let x = claim(&w, &sa, w.space_a, "x", w.a);
+    let y = claim(&w, &sa, w.space_a, "y", w.a);
+    let bx = claim(&w, &sb, w.space_b, "bx", w.b);
+    let by = claim(&w, &sb, w.space_b, "by", w.b);
+    let props = [derived(&w, RelationType::RelatedTo, x.id, y.id)];
+    let run = |scope: &SpaceScope, space: SpaceId, tag: &str, p: &[NewRelation<'_>]| {
+        w.store.write(|tx| {
+            rikuri_knowledge::regenerate_derived(tx, scope, &w.ids, now(), space, tag, p)
+        })
+    };
+    let first = run(&sa, w.space_a, "extractor-v1", &props).unwrap();
+    let second = run(&sa, w.space_a, "extractor-v1", &props).unwrap();
+    assert_eq!(
+        (first.inserted, second.inserted, second.kept, second.removed),
+        (1, 0, 1, 0)
+    );
+    assert_eq!(count(&w, "rel"), 1);
+
+    // B's derived rows are untouched by A's rebuild, and A cannot rebuild B's space
+    let theirs = vec![new_rel(
+        w.space_b,
+        RelationType::RelatedTo,
+        Node::Claim(bx.id),
+        Node::Claim(by.id),
+        RelationOrigin::Derived,
+        w.b,
+    )];
+    run(&sb, w.space_b, "extractor-v1", &theirs).unwrap();
+    run(&sa, w.space_a, "extractor-v1", &[]).unwrap();
+    assert_eq!(
+        count(&w, "rel"),
+        1,
+        "A's empty rebuild removed A's row only"
+    );
+    assert!(is_not_found(
+        run(&sa, w.space_b, "extractor-v1", &[]).map(|_| ())
+    ));
+
+    // a proposal must be derived, in this space, and carry this run's tag
+    let human = new_rel(
+        w.space_a,
+        RelationType::RelatedTo,
+        Node::Claim(x.id),
+        Node::Claim(y.id),
+        RelationOrigin::Human,
+        w.a,
+    );
+    assert!(matches!(
+        run(&sa, w.space_a, "extractor-v1", &[human]),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    let other_tag = derived(&w, RelationType::RelatedTo, x.id, y.id);
+    assert!(matches!(
+        run(&sa, w.space_a, "extractor-v2", &[other_tag]),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    let wrong_space = new_rel(
+        w.space_b,
+        RelationType::RelatedTo,
+        Node::Claim(bx.id),
+        Node::Claim(by.id),
+        RelationOrigin::Derived,
+        w.a,
+    );
+    assert!(matches!(
+        run(&sa, w.space_a, "extractor-v1", &[wrong_space]),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    // a bad run changes nothing: the earlier derived row is still gone only if the run succeeded
+    assert_eq!(count(&w, "rel"), 1);
+}
+
+// ------------------------------------------------ immutability and schema
+
+#[test]
+fn identity_and_content_columns_cannot_be_changed_even_with_raw_sql() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let c = concept(&w, &sa, w.space_a, "Stable", w.a);
+    let k = claim(&w, &sa, w.space_a, "Stable text", w.a);
+    let k2 = claim(&w, &sa, w.space_a, "Other", w.a);
+    let r = relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Supports,
+            Node::Claim(k.id),
+            Node::Claim(k2.id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    )
+    .unwrap();
+    let other_space = w.space_b;
+    let forbidden = [
+        format!(
+            "UPDATE space SET name = 'x' WHERE space_id = '{}'",
+            w.space_a
+        ),
+        format!(
+            "UPDATE concept SET concept_id = 'concept_Z' WHERE concept_id = '{}'",
+            c.id
+        ),
+        format!(
+            "UPDATE concept SET space_id = '{other_space}' WHERE concept_id = '{}'",
+            c.id
+        ),
+        format!(
+            "UPDATE concept SET created_by = '{}' WHERE concept_id = '{}'",
+            w.b, c.id
+        ),
+        format!(
+            "UPDATE concept SET label = 'Renamed' WHERE concept_id = '{}'",
+            c.id
+        ),
+        format!(
+            "UPDATE concept SET privacy_class = 'normal' WHERE concept_id = '{}'",
+            c.id
+        ),
+        format!(
+            "UPDATE claim SET text = 'Edited' WHERE claim_id = '{}'",
+            k.id
+        ),
+        format!(
+            "UPDATE claim SET space_id = '{other_space}' WHERE claim_id = '{}'",
+            k.id
+        ),
+        format!(
+            "UPDATE claim SET created_by = '{}' WHERE claim_id = '{}'",
+            w.b, k.id
+        ),
+        format!(
+            "UPDATE claim SET asserted_by = '{}' WHERE claim_id = '{}'",
+            w.b, k.id
+        ),
+        format!(
+            "UPDATE claim SET recorded_at_ms = 5 WHERE claim_id = '{}'",
+            k.id
+        ),
+        format!(
+            "UPDATE rel SET rel_type = 'qualifies' WHERE rel_id = '{}'",
+            r.id
+        ),
+        format!(
+            "UPDATE rel SET to_claim_id = '{}' WHERE rel_id = '{}'",
+            k.id, r.id
+        ),
+        format!(
+            "UPDATE rel SET created_by = '{}' WHERE rel_id = '{}'",
+            w.b, r.id
+        ),
+        format!(
+            "UPDATE rel SET space_id = '{other_space}' WHERE rel_id = '{}'",
+            r.id
+        ),
+        "UPDATE concept_alias SET alias = 'x'".to_string(),
+    ];
+    for sql in &forbidden {
+        // an alias row exists only for the last statement
+        if sql.starts_with("UPDATE concept_alias") {
+            w.store
+                .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "alias", "en"))
+                .unwrap();
+        }
+        let res = raw(&w, sql);
+        assert!(res.is_err(), "the schema must refuse: {sql}");
+    }
+    // what may change does: status and pointers through the API, which the tests above cover
+    assert!(
+        raw(
+            &w,
+            &format!(
+                "UPDATE claim SET confidence_permille = NULL WHERE claim_id = '{}'",
+                k.id
+            )
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn the_schema_refuses_rows_the_api_never_writes() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let k = claim(&w, &sa, w.space_a, "k", w.a);
+    let c = concept(&w, &sa, w.space_a, "c", w.a);
+    let bad = [
+        // unknown enum values
+        format!("UPDATE claim SET status = 'deleted' WHERE claim_id = '{}'", k.id),
+        // merged without a target; a target without merged
+        format!("UPDATE concept SET status = 'merged' WHERE concept_id = '{}'", c.id),
+        format!("UPDATE concept SET merged_into = '{}' WHERE concept_id = '{}'", c.id, c.id),
+        // superseded without a successor
+        format!("UPDATE claim SET status = 'superseded' WHERE claim_id = '{}'", k.id),
+        // a claim superseded by itself
+        format!("UPDATE claim SET status = 'superseded', superseded_by = claim_id WHERE claim_id = '{}'", k.id),
+        // a second personal space for an owner
+        format!("INSERT INTO space (space_id, owner_actor_id, kind, name, created_at_ms) VALUES ('space_X', '{}', 'personal', 'dup', 1)", w.a),
+        // a space of an unknown kind
+        "INSERT INTO space (space_id, owner_actor_id, kind, name, created_at_ms) VALUES ('space_Y', 'actor_Q', 'shared', 'x', 1)".to_string(),
+        // a claim in a space that does not exist
+        "INSERT INTO claim (claim_id, space_id, text, claim_type, asserted_by, created_by, status, observed_at_ms, recorded_at_ms, privacy_class) \
+         VALUES ('claim_Z', 'space_none', 't', 'fact', 'actor_a', 'actor_a', 'active', 1, 1, 'normal')".to_string(),
+        // a relation with no endpoint, or with two
+        format!("INSERT INTO rel (rel_id, space_id, rel_type, from_claim_id, to_claim_id, to_concept_id, origin, status, asserted_by, created_by, created_at_ms, privacy_class) \
+                 VALUES ('rel_W', '{}', 'related_to', '{}', '{}', '{}', 'human', 'accepted', 'a', 'a', 1, 'normal')", w.space_a, k.id, k.id, c.id),
+        // a proposed human row, and a derived row without its tag
+        format!("INSERT INTO rel (rel_id, space_id, rel_type, from_claim_id, to_claim_id, origin, status, asserted_by, created_by, created_at_ms, privacy_class) \
+                 VALUES ('rel_V', '{}', 'related_to', '{}', '{}', 'human', 'proposed', 'a', 'a', 1, 'normal')", w.space_a, k.id, k.id),
+    ];
+    for sql in &bad {
+        assert!(raw(&w, sql).is_err(), "the schema must refuse: {sql}");
+    }
+    assert_eq!(count(&w, "space"), 2);
+}
+
+#[test]
+fn a_corrupt_row_is_reported_as_corrupt_not_trusted() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let k = claim(&w, &sa, w.space_a, "k", w.a);
+    // write a row the schema would refuse, with the checks switched off
+    w.store
+        .write(|tx| -> Result<(), KnowledgeError> {
+            tx.execute_batch("PRAGMA ignore_check_constraints = ON;")?;
+            tx.execute(
+                "UPDATE claim SET claim_type = 'rumour' WHERE claim_id = ?1",
+                rusqlite::params![k.id.to_string()],
+            )?;
+            tx.execute_batch("PRAGMA ignore_check_constraints = OFF;")?;
+            Ok(())
+        })
+        .unwrap();
+    let r = w
+        .store
+        .read(|tx| rikuri_knowledge::get_claim(tx, &sa, k.id));
+    assert!(matches!(r, Err(KnowledgeError::Corrupt(_))), "{r:?}");
+}
+
+#[test]
+fn the_migration_is_recorded_and_reopening_is_a_no_op() {
+    let w = world().unwrap();
+    let v = w.store.read(|tx| tx.schema_version("knowledge")).unwrap();
+    assert_eq!(v, Some(1));
+    let c = concept(&w, &scope_of(&w, w.a), w.space_a, "kept", w.a);
+    let path = w._dir.path().join("state/rikuri.db");
+    let World { store, _dir, .. } = w;
+    drop(store);
+    let reopened = Store::open(
+        &path,
+        Box::new(FixtureClock::fixed(T0_TIME)),
+        &[&rikuri_knowledge::MIGRATIONS],
+    )
+    .unwrap();
+    let n: i64 = reopened
+        .read(|tx| -> Result<i64, KnowledgeError> {
+            Ok(tx.query_row(
+                "SELECT count(*) FROM concept WHERE concept_id = ?1",
+                [c.id.to_string()],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(n, 1);
+}
+
+#[test]
+fn input_validation_for_concepts_and_aliases() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let mk = |f: &dyn Fn(&mut NewConcept<'_>)| {
+        w.store.write(|tx| {
+            let mut n = new_concept(w.space_a, "ok", w.a);
+            f(&mut n);
+            rikuri_knowledge::create_concept(tx, &sa, &w.ids, now(), &n)
+        })
+    };
+    assert!(matches!(
+        mk(&|n| n.label = ""),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    assert!(matches!(
+        mk(&|n| n.language = "English"),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    // a new concept is a candidate or accepted, never merged or deprecated
+    assert!(matches!(
+        mk(&|n| n.status = ConceptStatus::Merged),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    assert!(matches!(
+        mk(&|n| n.status = ConceptStatus::Deprecated),
+        Err(KnowledgeError::Invalid(_))
+    ));
+    let long = "x".repeat(MAX_LABEL_CHARS + 1);
+    let r = w.store.write(|tx| {
+        rikuri_knowledge::create_concept(
+            tx,
+            &sa,
+            &w.ids,
+            now(),
+            &new_concept(w.space_a, &long, w.a),
+        )
+    });
+    assert!(matches!(r, Err(KnowledgeError::Invalid(_))));
+    let c = concept(&w, &sa, w.space_a, "fine", w.a);
+    let a = w
+        .store
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "bad\nalias", "en"));
+    assert!(matches!(a, Err(KnowledgeError::Invalid(_))));
+    assert_eq!(count(&w, "concept"), 1, "refused inputs write nothing");
+}
+
+#[test]
+fn the_author_of_a_row_is_recorded_and_returned() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let delegate = ActorId::generate(&w.ids).unwrap();
+    let c = concept(&w, &sa, w.space_a, "by a delegate", delegate);
+    assert_eq!(c.created_by, delegate);
+    assert_eq!(c.created_at, now());
+    let back = w
+        .store
+        .read(|tx| rikuri_knowledge::get_concept(tx, &sa, c.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(back, c);
+}
+
+// ------------------------------------------------ property: isolation
+
+#[derive(Debug, Clone)]
+enum Op {
+    Concept { b: bool, label: u8 },
+    Claim { b: bool, text: u8 },
+}
+
+fn ops() -> impl Strategy<Value = Vec<Op>> {
+    proptest::collection::vec(
+        prop_oneof![
+            (any::<bool>(), 0u8..4).prop_map(|(b, label)| Op::Concept { b, label }),
+            (any::<bool>(), 0u8..4).prop_map(|(b, text)| Op::Claim { b, text }),
+        ],
+        0..14,
+    )
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    /// Whatever two people write, each sees exactly their own rows, found by
+    /// any read, and the two views add up to everything stored.
+    #[test]
+    fn each_scope_sees_exactly_its_own_rows(plan in ops()) {
+        let w = world().unwrap();
+        let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+        let (mut mine_c, mut theirs_c, mut mine_k, mut theirs_k) = (vec![], vec![], vec![], vec![]);
+        for op in &plan {
+            match op {
+                Op::Concept { b, label } => {
+                    let (scope, space, by, sink) = if *b { (&sb, w.space_b, w.b, &mut theirs_c) } else { (&sa, w.space_a, w.a, &mut mine_c) };
+                    let name = format!("label{label}");
+                    let c = w.store.write(|tx| rikuri_knowledge::create_concept(tx, scope, &w.ids, now(), &new_concept(space, &name, by))).unwrap();
+                    sink.push(c.id);
+                }
+                Op::Claim { b, text } => {
+                    let (scope, space, by, sink) = if *b { (&sb, w.space_b, w.b, &mut theirs_k) } else { (&sa, w.space_a, w.a, &mut mine_k) };
+                    let t = format!("text{text}");
+                    let k = w.store.write(|tx| rikuri_knowledge::create_claim(tx, scope, &w.ids, now(), &new_claim(space, &t, &[], by))).unwrap();
+                    sink.push(k.id);
+                }
+            }
+        }
+        let ids = |v: Vec<rikuri_knowledge::Concept>| v.into_iter().map(|c| c.id).collect::<Vec<_>>();
+        let seen_a = ids(w.store.read(|tx| rikuri_knowledge::list_concepts(tx, &sa, u32::MAX)).unwrap());
+        let seen_b = ids(w.store.read(|tx| rikuri_knowledge::list_concepts(tx, &sb, u32::MAX)).unwrap());
+        prop_assert_eq!(&seen_a, &mine_c);
+        prop_assert_eq!(&seen_b, &theirs_c);
+        prop_assert_eq!(seen_a.len() + seen_b.len(), usize::try_from(count(&w, "concept")).unwrap());
+        let kids = |v: Vec<rikuri_knowledge::Claim>| v.into_iter().map(|c| c.id).collect::<Vec<_>>();
+        prop_assert_eq!(kids(w.store.read(|tx| rikuri_knowledge::list_claims(tx, &sa, u32::MAX)).unwrap()), mine_k.clone());
+        prop_assert_eq!(kids(w.store.read(|tx| rikuri_knowledge::list_claims(tx, &sb, u32::MAX)).unwrap()), theirs_k.clone());
+        // a limit applies after the scope, so a small limit still returns only own rows
+        let first_a = ids(w.store.read(|tx| rikuri_knowledge::list_concepts(tx, &sa, 1)).unwrap());
+        prop_assert_eq!(first_a, mine_c.iter().take(1).copied().collect::<Vec<_>>());
+        // no foreign ID is ever readable
+        for id in &theirs_c { prop_assert!(w.store.read(|tx| rikuri_knowledge::get_concept(tx, &sa, *id)).unwrap().is_none()); }
+        for id in &theirs_k { prop_assert!(w.store.read(|tx| rikuri_knowledge::get_claim(tx, &sa, *id)).unwrap().is_none()); }
+    }
+}
