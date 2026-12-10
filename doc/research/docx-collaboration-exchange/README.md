@@ -97,7 +97,13 @@ Two fixture lanes, as in the open-source editor's approach:
 - Safety: a returned document containing instructions to the AI has no authority; hidden text is surfaced, not obeyed.
 - Reporting: show what round-tripping lost (styles, fields, comment threads); never claim a lossless round trip.
 
-## 8. Open points for the owner
+## 7a. Owner decisions (2026-12-09, Hermes chat)
+
+1. Pandoc as a separate program (not linked) is acceptable for export. Admission under the dependency rules still applies when the work starts.
+2. The visible footer reference line is acceptable.
+3. The owner will save sample files from Word and from Google Docs when export work starts.
+
+## 8. Open points (answered in 7a)
 
 1. Admit Pandoc (GPL, external process) for export, or evaluate a Rust crate first?
 2. Footer reference visible to collaborators: acceptable? (Recommended; it is the only handle shown to survive Google Docs.)

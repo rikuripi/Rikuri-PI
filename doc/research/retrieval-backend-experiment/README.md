@@ -90,7 +90,13 @@ Pick one for the test; record identity, license text, download source and SHA-25
 | Network-denied image run not enforceable here | Run on the reference machine, or record the limitation with the owner's consent |
 | S01.09 not ready | E7b waits; E7a proceeds |
 
-## 9. Open points for the owner
+## 8a. Owner decisions (2026-12-09, Hermes chat)
+
+1. The image step runs on the owner's reference machine.
+2. Pin **SigLIP 2 base** for the E7 image case, subject to the license and hash check in section 6. The best model for production is a separate research task when the time comes.
+3. The synthetic-latency plus 100k-real-recall evidence plan is accepted.
+
+## 9. Open points (answered in 8a)
 
 1. Where to run the image step: reference machine or this server offline by configuration?
 2. Which image model to pin: SigLIP 2 base or OpenCLIP ViT-B/32? (I would start with SigLIP 2 base if its license checks out.)
