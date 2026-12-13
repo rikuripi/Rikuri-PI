@@ -22,7 +22,7 @@
 - Current behavior: §2 protects other sessions' work; closeout says Scrap Sweep but lacks a concrete worktree and temporary-file lifecycle.
 - Add a narrow lifecycle rule to AGENTS.md: task-owned scratch removal; scoped replacement of old code; safe worktree disposal after status/process/evidence check; no age-based sweep.
 - Blast radius: agent operating policy, no runtime or product behavior. Risk: broad deletion; ownership boundary and preservation of durable tests/evidence are required.
-- Verification: exact diff, Markdown links/anchors and `git diff --check`; CI and independent verifier for high-risk control change.
+- Verification: exact diff, Markdown links/anchors and `git diff --check`; CI and independent verifier for high-risk control change. I will know this works when the rule explicitly limits process cleanup to this task, preserves other tasks' data and all required checks pass on the final head.
 - Architecture/security/contract/data/backup/cost/replay impact: N/A except task artifact retention; no product or canonical state touched.
 
 ## 2. Build
@@ -42,4 +42,4 @@
 - Historical disk cleanup: outside this task; owner decides separately.
 
 ## Evidence log
-- Local checks and PR/CI/review receipts to be recorded here.
+- PR #79 first head `400a49f`: exact-head Full gate and independent review round 1 PASS (nit: add explicit acceptance-test wording). Proactively tightened process ownership after the equivalent rikurinode review found ambiguity. Final-head CI and follow-up review required.
