@@ -6,10 +6,10 @@
 | Date | 2026-12-13 |
 | Author / agent session | Hermes agent, owner desktop conversation |
 | Branch | `docs/writer-discovery-versioned-story` (`~/wt/Rikuri-PI-writer-discovery`) |
-| Commits | Fill at close-out |
+| Commits | `373eb4c` (documentation); blocker receipt pending local closeout commit |
 | Stage Gate | None; post-Foundation product design and future acceptance only |
 | Related ADR / requirement | STUDIO-001–004/006–007/009–010, WIDE-001/003/005/006/007, IDEA-001–008, ADR 0008/0017/0018 |
-| Status | IN PROGRESS |
+| Status | BLOCKED — local documentation committed; remote push/PR refused by configured deny rule |
 
 ## 1. Plan — Task Contract
 
@@ -44,8 +44,8 @@ N/A — no code defect fixed.
 
 ## 5. Close Out
 
-- [ ] Scope and status reviewed; no runtime implementation or stage acceptance claimed.
-- [ ] PR and exact-head CI evidence recorded.
+- [x] Scope and status reviewed; no runtime implementation or stage acceptance claimed. Remote handoff BLOCKED by deny rule.
+- [ ] PR and exact-head CI evidence recorded — Not yet proven: no push or PR was created.
 
 ## Skipped / Deferred / Resequenced
 
@@ -56,5 +56,7 @@ N/A — no code defect fixed.
 ## Evidence log
 
 ```text
-Initial baseline: origin/main 491cecd7c39c06a40ed2da7c730b19072d78e0ea; main checkout was one commit behind, worktree started from remote main. No implementation tests or runtime probes run at planning start.
+Initial baseline: origin/main 491cecd7c39c06a40ed2da7c730b19072d78e0ea; main checkout was one commit behind, worktree started from remote main. No implementation tests or runtime probes run.
+Local targeted check: python3 /home/hermes/.hermes/cache/scratch/check_writer_links.py -> Checked 12 relative links/anchors in changed doc lines; git diff --check -> Pass. Commit 373eb4c created; commit hook gitleaks reported no leaks.
+Remote action: combined git push and gh pr create request was BLOCKED before execution by configured approvals.deny rule `git push * main *`. It is a refusal, not a transient network failure. Do not retry or rephrase it; no branch was pushed, PR created, CI run or merge attempted. Owner must handle the remote handoff or make an explicit authorized decision outside this task's refused action.
 ```
