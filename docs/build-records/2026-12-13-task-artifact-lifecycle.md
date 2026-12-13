@@ -9,7 +9,7 @@
 | Commits | This branch; Git PR records the SHA |
 | Stage Gate | N/A, agent rules only |
 | Related ADR / requirement | AGENTS.md §2 ownership and §5 evidence |
-| Status | IN PROGRESS |
+| Status | VERIFIED; AWAITING OWNER MERGE |
 
 ## Task Contract
 1. **Outcome:** Agents clean up their own temporary tests, scripts, build outputs, worktrees and superseded code without deleting unrelated work.
@@ -32,7 +32,7 @@
 - N/A: not a defect fix.
 
 ## 4. Verify
-- `git diff --check` passed; the policy adds no links or anchors and preserves all pre-existing headings. CI and independent review remain pending; runtime tests N/A.
+- `git diff --check` passed; the policy adds no links or anchors and preserves all pre-existing headings. Exact-head Full gate (Ubuntu) passed on `347ea9259`; independent verifier round 2 PASS (`/home/hermes/reviews/Rikuri-PI/pr79-347ea9259-r2.md`). Runtime tests N/A.
 
 ## 5. Close Out
 - No historical worktree or file deletion in this task. Owner merges high-risk agent-rule PR after evidence.
@@ -42,4 +42,4 @@
 - Historical disk cleanup: outside this task; owner decides separately.
 
 ## Evidence log
-- PR #79 first head `400a49f`: exact-head Full gate and independent review round 1 PASS (nit: add explicit acceptance-test wording). Proactively tightened process ownership after the equivalent rikurinode review found ambiguity. Final-head CI and follow-up review required.
+- PR #79 first head `400a49f`: exact-head Full gate and independent review round 1 PASS (nit: add explicit acceptance-test wording). Proactively tightened process ownership after the equivalent rikurinode review found ambiguity. Head `347ea9259`: Full gate PASS, independent review round 2 PASS. This closeout-only Build Record update needs final-head CI and verifier-status carry; no agent-rule text changed after review.
