@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Research and design options for product Stage 2.** Not a requirement, schedule or gate. Nothing here is chosen; §7 lists the choices for the owner. Two small local probes (§6) |
+| Status | **Research and design options for product Stage 2.** Not a requirement, schedule or gate. The owner chose release-1 answers on 2026-12-18 (§7); the rest stays open. Two small local probes (§6) |
 | Date | 2026-12-18 |
 | Raised by | Owner, while deciding [interactive books](../interactive-book/README.md) (decision 11, books are signed; open point 1): "Any standard signing key setup or protocol? What identity design options are there?" |
 | Builds on | [Interactive books §11](../interactive-book/README.md#11-security-privacy-accessibility-language); [Threat model](../../../docs/security/THREAT_MODEL.md) (signing keys are a secret class with no general model or worker access); PRD §16.1 and Architecture §38.1 (Rikuri Link; own device identity later); [Master Build Sequence](../../Rikuri_Pi_Master_Build_Sequence_v1.1.md) (second-device identity); [ADR 0019](../../../docs/architecture/adr/0019-proposed-sharing-policy-and-collaboration-paths.md) |
@@ -84,6 +84,20 @@ Chromium 158 on a Linux server, and OpenSSH 10.2p1, driven by script. The probe 
 | Not tried | Verifying an OpenSSH-format signature inside the browser (it wraps the data in an `SSHSIG` structure that a verifier must rebuild); Sigstore offline verification; C2PA; DID and VC libraries; any key storage on the node. Firefox, Safari and phones were not run; their support comes from caniuse |
 
 ## 7. Choices for the owner
+
+**Decided 2026-12-18 (owner, Hermes chat), for release 1:**
+
+1. **Identity:** a self-asserted name plus a pinned key. The title page states what was checked ("key pinned, identity not verified"). Anchoring to an account or domain can be added later without invalidating earlier books.
+2. **Public log:** opt-in only.
+3. **Container:** OpenSSH-format detached signatures, as recommended. PGP (OpenPGP) was considered: it works for detached signatures, but is harder for novices and needs a browser library; it is not the first choice and may be added if asked. Not tested here.
+4. **Backup:** the author holds a backup key, kept off the node when one is used.
+5. **Timestamp:** a stated limit in release 1; countersigning later for research papers and sold licences.
+
+A Rikuri node is **optional**: with one, it holds the key and signs after the approver confirms; without one, a local key file is used. A reader never needs a node.
+
+Still open: signature algorithm and library, how readers get a publisher's key beyond first-use pinning, and how revocation lists are distributed.
+
+**The original recommendation and questions, kept for the record:**
 
 A minimal path that fits what Stage 2 can build, offered as a recommendation, not a decision:
 
