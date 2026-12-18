@@ -95,7 +95,14 @@ Chromium 158 on a Linux server, and OpenSSH 10.2p1, driven by script. The probe 
 
 A Rikuri node is **optional**: with one, it holds the key and signs after the approver confirms; without one, a local key file is used. A reader never needs a node.
 
-Still open: signature algorithm and library, how readers get a publisher's key beyond first-use pinning, and how revocation lists are distributed.
+**Decided 2026-12-18, the remaining items:**
+
+6. **Algorithm and tooling:** Ed25519, with the OpenSSH tool already on the machine and no new library. The page shows "signed by X, not verified here".
+7. **Key distribution and revocation:** pin on first use; fingerprint printed on the title page and the author's own page; a replaced key is announced by the old key; one revocation file at a fixed address, checked by the node or verifier when online.
+
+**Later, stricter options (each adds a check without invalidating earlier books):** in-page checking with the browser's built-in crypto; countersigning with a log or timestamp; publisher key lists the node subscribes to; anchoring to an account or domain; a public log for authors who opt in.
+
+**Still open:** the exact format and location of the revocation file, and how a node subscribes to key lists. Both are design work for the slice that builds signing.
 
 **The original recommendation and questions, kept for the record:**
 
