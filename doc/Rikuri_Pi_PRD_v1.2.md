@@ -1905,7 +1905,7 @@ This dated refinement controls product emphasis while retaining the detailed Per
 
 # 28. October 1 Writer's IDE requirements refinement
 
-The [Writer IDE Specification v0.1](Rikuri_Pi_Writer_IDE_Spec_v0.1.md) is the detailed contract for WIDE-001–012 under STUDIO-001–010. It defines stable sentence/paragraph/unit identity, branch-aware references and recovery, reviewed structural changes, contextual craft questions, optional lessons/flashcards, collaboration agreements, scholarly references and editor-independent portability. Test Strategy §18 links its planned acceptance cases; none is implementation evidence.
+The [Writer IDE Specification v0.1](Rikuri_Pi_Writer_IDE_Spec_v0.1.md) is the detailed contract for WIDE-001–013 under STUDIO-001–010. It defines stable sentence/paragraph/unit identity, branch-aware references and recovery, reviewed structural changes, contextual craft questions, optional lessons/flashcards, collaboration agreements, scholarly references and editor-independent portability. Test Strategy §18 links its planned acceptance cases; none is implementation evidence.
 
 Creative projects promise human manuscript authorship: agents advise, teach, research and propose non-prose structures, with short labeled illustrative examples; finished scene/chapter generation and serial ghostwriting are prohibited. Earlier scenario/alternative language means structural possibilities in creative mode. Business-production projects may explicitly permit drafting, without promising legal copyrightability/exclusivity. A policy change cannot occur silently. Roles/action permissions, rights agreements and consent to AI processing are distinct.
 

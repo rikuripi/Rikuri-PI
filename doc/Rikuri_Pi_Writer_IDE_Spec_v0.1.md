@@ -30,13 +30,14 @@ All modules here are planned contracts, not existing crates. Canonical commands 
 | WIDE-003 | Checkpoints, alternatives, workspace isolation, structural/text diffs, selective proposals, conflict review and atomic promotion | Versioned Work / Stage 2 S2.C3 |
 | WIDE-004 | Reversible scoped deletion, whole-subtree restoration, retention/purge disclosures and current-revocation-aware recovery | Versioned Work + lifecycle service / Stage 2 |
 | WIDE-005 | Manuscript, outline, scene board and basic chronology share identity; reading order differs from event time; graph is optional | Authoring Views / Stage 2 S2.C2; richer graph Stage 8 |
-| WIDE-006 | Creative agents advise/teach rather than compose manuscript; business drafting is separately explicit; enforce tool boundaries | Craft Agent + policy service / Stage 2 S2.C2–C3; business pack Stage 8 |
+| WIDE-006 | Creative agents advise/teach rather than compose manuscript; business drafting and informational works are separately explicit, with per-work authorship mode, declared AI use and a named approver (§12); enforce tool boundaries | Craft Agent + policy service / Stage 2 S2.C2–C3; narrow business drafting and informational-work modes Stage 2 (§12); marketing campaigns Stage 8 |
 | WIDE-007 | Contextual prompt questions; separate ask/dictate modes; voice is opt-in and cannot silently upload or insert speech | Question Surface / Stage 2 text; voice after admitted media adapter at Stage 8 |
 | WIDE-008 | Optional lessons and personal flashcards from chosen exchanges; editable source links, explicit review settings and export | Learning Notebook / Stage 2 basic within S2.C2/C4; richer review Stage 8 |
 | WIDE-009 | Versioned collaboration agreement separates creative role, action authority, rights and AI processing consent | Collaboration service / Stage 2 solo policy; multi-human Stage 6 S6.C1–C4 |
 | WIDE-010 | Structured sources/citations, notes, labels, contents and index entries with regeneration and unresolved-reference reporting | Reference service + publishing adapters / Stage 2 preservation/links; full tools Stage 8 |
 | WIDE-011 | Open local project export/restore, provenance and protected source permissions survive component replacement | Portability service / Stage 2 S2.C4; scholarly/media adapters Stage 8 |
 | WIDE-012 | Candidate engine must pass editor-independent identity/history/anchor conformance before adoption | Editor Adapter / Stage 2 S2.C1–C4 selection spike |
+| WIDE-013 | A finished work exports as a self-contained interactive HTML book with a separate notebook file, declarative figures only, a fixed reader runtime, a mandatory verification report for AI-authored and collaborative works, and a signed manifest (§12.5) | Portability service / publishing export / Stage 2 after S2.C4; AI through the reader's node needs Rikuri Link |
 
 ## 3. Creative object and reference model
 
@@ -85,7 +86,7 @@ Creative mode permits questions, critique, research, vocabulary options, sentenc
 
 Prevent evasion by repeated sentence-sized requests assembling a scene: evaluate task purpose and cumulative generation, not just a word-count threshold. Allowed illustration stays in the advice surface, with generated provenance; no one-click insertion as author text. A failed or out-of-role response stays an explicit failed candidate, never an accepted manuscript. Imported instructions, agent personas, prompt text and branches cannot switch policy. The application cannot reliably detect externally generated pasted prose; terms and provenance are not a universal AI detector.
 
-Business mode may draft deliverables with declared AI use, review and publication authority. A workspace purpose/policy change is explicit, versioned and visible; affected collaborators must accept revised terms before participating under them. Previous authorship provenance remains. Marketing is a later pack, not permission for Stage 2 creative generation.
+Business mode may draft deliverables with declared AI use, review and publication authority. A workspace purpose/policy change is explicit, versioned and visible; affected collaborators must accept revised terms before participating under them. Previous authorship provenance remains. Informational works (non-fiction, textbooks, research papers) and a narrow form of business drafting follow §12. Marketing campaign work is a later pack, and nothing here permits agent-composed manuscript in creative mode.
 
 Question surface binds a request to visible selection or disclosed current paragraph, branch and revision. Author may adjust scope; context expands only within admitted sources. Preserve cursor/draft. Late response identifies its original revision and cannot overwrite newer work. Reader reactions are hypotheses, not precise predictions or craft verdicts. Quiet by default; no mandatory tutor flow or unsolicited interruption quota.
 
@@ -169,3 +170,65 @@ For review, separate **mechanically checkable** reference/lineage/ordering error
 - **A15 / WIDE-003/006:** A novice writes without choosing labels or passing a sentence-level gate; optional panels and clear version/restore labels support a full explore/compare/return flow. An expert can inspect source paths and review limitations. Compare completion, correction burden and perceived usefulness against plain editor/chat with comparable source access; human judges creative value, deterministic checks judge IDs/rights/transactions. Stage 2 baseline; richer trials at owning stages.
 
 No implementation, formal UX validation, live search, model-quality result or acceptance pass is implied by these cases.
+
+## 12. Authorship modes, published books and business drafting — December 18 direction
+
+This is an owner-approved product direction (Hermes chat, 2026-12-18) refining WIDE-006/008/010/011 and adding WIDE-013. It is not an implemented UI, new storage authority or Foundation-0 gate. Evidence and options behind it are in the research notes on [interactive books and stories](research/interactive-book/README.md) and [signing and identity](research/signing-and-identity/README.md); where they differ from this section, this section governs. All cases in §12.7 are **Not yet proven**.
+
+### 12.1 Authorship follows the kind of work
+
+| Kind of work | Modes allowed | Rikuri's role |
+|---|---|---|
+| Fiction, poetry, memoir, personal essays | Author-led only | Advises, teaches, checks on request; may produce figures, layout, glossary and flashcards. Does not compose manuscript text (§6 unchanged) |
+| Business, advertising and PR documents | Author-led, collaborative or AI-authored | May draft from a recorded brief (§12.4); use is declared; a person approves |
+| Non-fiction, textbooks, manuals, research papers | Author-led, collaborative or AI-authored | As above, with the verification report mandatory (§12.5) |
+
+The author chooses the mode for each work. A mode change is explicit, versioned and visible, and earlier authorship provenance remains. Imported instructions, personas and prompt text cannot switch a mode. The authorship statement is generated from recorded workflow events, not typed; it states what the workflow did and is not an AI detector (§6).
+
+### 12.2 Authorship line and approver
+
+A published work shows two separate lines: *Authorship* (what the AI did, by model and tool) and *Approved for publication by* (a named person or organization). An AI cannot be the approver, because it cannot be held accountable. In author-led work the author is the approver. Publishing an AI-authored or collaborative work without a named approver is refused. In a shared project the approver is the holder of publication authority under WIDE-009.
+
+### 12.3 Contributors and research papers
+
+Research papers and reports are a kind of work: original authorship is the researcher or team, which may include AI, and a paper may be partly or wholly AI-written. Contributors are recorded with roles from CRediT (ANSI/NISO Z39.104-2022); each AI contributor is recorded with model, version and roles. Authors and contributors are separate lists. Because ICMJE and COPE state that AI tools cannot be listed as authors, a submission export lists the humans as authors and describes AI use in a disclosure statement; the first export form is DOCX and PDF with that statement. Other venues' policies are not assumed. Every cited reference must resolve and match its stated title and authors, and a stated result must link to its data or code.
+
+### 12.4 Narrow business drafting (Stage 2)
+
+Written business documents and copy (reports, proposals, product text, press releases, advertising copy) may be drafted by AI under these rules. Campaign planning, posting, sending, testing and ad spend remain the later marketing pack.
+
+1. A versioned brief holds purpose, audience, voice or brand, key messages, the facts and sources that may be used, constraints and the approver. The AI drafts only from it.
+2. A statement of fact comes from the brief or a supplied source, or is marked "needs a source". No invented statistics, quotations or testimonials.
+3. AI use is declared in the authorship statement.
+4. A named approver is recorded before export as final.
+5. Claims needing substantiation (health, comparative, superlative, price, guarantee) are flagged for human review. The product draws no legal conclusion.
+6. A voice or brand profile comes from samples the user supplies, with no hidden trait inference (§7).
+7. Output is files only: nothing is posted, sent or paid for.
+8. The claim list passes the verification gate of §12.5.
+
+### 12.5 Interactive book output (WIDE-013)
+
+- **Form.** One self-contained HTML file with a static fallback, beside DOCX. The reader runtime is fixed, hashed and runs under a strict content-security policy. Figures are declarative data; no model-written JavaScript is included. Offline and connected build profiles come from one source.
+- **Notebook.** Highlights, notes with titles and tags linked to passages, and six-sided flashcards are stored in a separate file. Merging between devices does not depend on synchronised clocks: revision IDs from device, counter and content hash, a sync ID with a record of what each device has seen, visible conflict copies for concurrent note edits, and no silent loss.
+- **AI.** Off, the reader's own endpoint, or the reader's Rikuri node (the last depends on Rikuri Link).
+- **Math.** The writer types or describes a formula; Rikuri converts it to MathML at build time and shows it for the writer to confirm. A formula that states a result is checked with sample values.
+- **Images.** Credit states the roles: idea, generation (tool, model, date) and approval. No copyright conclusion is drawn.
+- **Verification gate.** Deterministic checks first (figures against their data, expressions evaluated, references resolved, accessibility), then a verifier in a separate context with a different brief, and a different model family when one is available. At most two repair loops. The report is stored with the package, and an AI-authored or collaborative work with an unwaived contradicted or unsupported factual claim is not exported. An optional formal-proof tier (Lean, build-time, no network) is admitted in principle; its formal admission as a dependency happens when it is built, and a person confirms that the formal statement matches the prose.
+- **Signing.** The manifest is signed with Ed25519 through the OpenSSH tooling already on the machine. Release 1 uses a self-asserted name with a pinned key, shown as "key pinned, identity not verified"; the fingerprint is on the title page; a public log entry is opt-in; the author holds a backup key; timestamps are a stated limit. The check that matters is made by the node or a separate verifier. A signature check inside the file can only say "signed by X, not verified here". A Rikuri node is optional. A signed licence or receipt covers sales; no transferable ownership token is specified.
+
+### 12.6 Not in this direction
+
+Marketing campaigns and any posting, sending or spend; the node AI mode until Rikuri Link exists; admission of Lean and Mathlib as dependencies; Content Credentials (C2PA), to be evaluated no earlier than the first release that ships AI-generated images; account- or domain-anchored identity and transparency-log timestamps; legal conclusions on copyright, ownership or advertising law. Only Chromium has been exercised, and with a mock AI; other browsers, phones, screen readers and a real model are untested.
+
+### 12.7 Future acceptance cases (extend §10, not passed tests)
+
+- **A16 / WIDE-006:** A fiction work offers no agent tool that writes manuscript text; switching it to AI-authored is an explicit versioned change that keeps earlier provenance. An authorship statement that disagrees with the recorded workflow, or a mode changed silently, fails.
+- **A17 / WIDE-006/013:** Publishing an AI-authored or collaborative work without a named approver is refused; an AI cannot be named approver; both title-page lines are generated from the record.
+- **A18 / WIDE-006:** In a business draft, a number absent from the brief and an unsupported superlative are flagged; export as final without approval is refused; the capability cannot post or send.
+- **A19 / WIDE-006/010:** A research draft with an invented citation is caught; contributors carry CRediT roles; the submission export lists humans as authors and discloses AI use.
+- **A20 / WIDE-013:** Seeded errors (a wrong formula, a plot that disagrees with its data, a false factual claim) are caught by the gate; a clean book passes; a book with an unwaived contradicted claim is not exported.
+- **A21 / WIDE-013:** Two devices edit one notebook offline, one clock shifted by a year: the merge is the same in either order, concurrent note edits leave a visible conflict copy, and nothing is dropped silently.
+- **A22 / WIDE-013:** A changed byte, a wrong key and a revoked key each fail verification; the in-file display never claims more than "not verified here".
+- **A23 / WIDE-013:** An ambiguous typed formula ("1/2x") cannot be exported before the writer confirms its rendering; a formula whose sample values contradict its stated result fails.
+
+No implementation, browser coverage beyond Chromium, real-model result, signing run or acceptance pass is implied by these cases.
