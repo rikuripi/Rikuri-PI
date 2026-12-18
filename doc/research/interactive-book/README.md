@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Design proposal for product Stage 2.** Not a requirement, schedule or gate. Owner decisions are recorded in §2 (five on 2026-12-17, seventeen more on 2026-12-18). Includes local probes, all on Chromium only (§13) |
+| Status | **Design proposal for product Stage 2.** Not a requirement, schedule or gate. Owner decisions are recorded in §2 (five on 2026-12-17, twenty-three more on 2026-12-18). Includes local probes, all on Chromium only (§13) |
 | Date | 2026-12-17; updated 2026-12-18 with the owner's answers to the first version's open points, and again for research papers, Lean, business drafting and signing |
 | Raised by | Owner, after using an interactive HTML book prototype in a Hermes chat session |
 | Builds on | [Writer IDE Spec](../../Rikuri_Pi_Writer_IDE_Spec_v0.1.md) (WIDE-008 lessons and flashcards, WIDE-010/011 references and portable package, [§7](../../Rikuri_Pi_Writer_IDE_Spec_v0.1.md#7-learning-notebook-and-flashcards), [§9](../../Rikuri_Pi_Writer_IDE_Spec_v0.1.md#9-references-portability-and-engine-selection)); [Writer architecture](../../Rikuri_Pi_Writer_Creative_Authoring_Architecture_v1.4.md); PRD STUDIO-009; [Architecture §35](../../Rikuri_Pi_Architecture_Spec_v1.7.md#35-visual-and-artifact-rendering) and [§36](../../Rikuri_Pi_Architecture_Spec_v1.7.md#36-internationalization-and-multilingual-intelligence); [ADR 0017](../../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) (text locators); [ADR 0019](../../../docs/architecture/adr/0019-proposed-sharing-policy-and-collaboration-paths.md) (export is a permission); [conversation export](../conversation-export/README.md); [DOCX exchange](../docx-collaboration-exchange/README.md); [browser and remote clients](../browser-and-remote-clients/README.md); [signing and identity options](../signing-and-identity/README.md) |
@@ -46,6 +46,12 @@ EPUB 3.3 says content that uses scripting "SHOULD remain consumable ... without 
 | 20 | **OpenSSH-format detached signatures first** (2026-12-18). PGP is not the first choice and may be added later if asked; the Web Cryptography route for in-page checks is also later | Signing note §2 |
 | 21 | **The author holds a backup key**, kept off the node when a node is used (2026-12-18) | Signing note §5 |
 | 22 | **Timestamps are a stated limit in release 1** (2026-12-18). Added later for research papers and sold licences. A Rikuri node is optional, not required: a local key file works without one | Signing note §5 |
+| 23 | **Signature algorithm: Ed25519, using the OpenSSH tool already on the machine** (2026-12-18). No new library; the reader page shows "signed by X, not verified here". In-page checking and countersigning come later | Signing note §7 |
+| 24 | **Key distribution: pin on first use** (2026-12-18). The fingerprint is printed on the title page and on the author's own page. A replaced key is announced by the old key. One revocation file at a fixed address, checked by the node or verifier when online. Publisher key lists and account or domain anchoring come later | Signing note §5, §7 |
+| 25 | **The eight business-drafting points in §2b are accepted as written** (2026-12-18). They remain a candidate for a Writer spec amendment, which needs its own approval | See §2b |
+| 26 | **Lean statement review: the approver, helped by the verifier agent,** with a checklist that restates the formal statement in plain words and compares it with the prose (2026-12-18). A named second reviewer comes later for works that are sold or go to research venues | See §9 |
+| 27 | **Research export, first form: a manuscript in DOCX and PDF with an AI-use disclosure statement in the ICMJE style** (2026-12-18). Humans are authors; AI is a contributor with CRediT roles. Journal templates are added when the owner names a venue | See §2a |
+| 28 | **C2PA is evaluated no earlier than the first release that ships AI-generated images** (2026-12-18). Until then the role-based credit text carries provenance | See §4 |
 | 17 | **C2PA is to be evaluated** for image credentials (2026-12-18). Not yet scheduled | See §4 |
 
 The owner also asked (2026-12-17) that illustrations are always checked for accuracy as part of the writing workflow, and proposed an **author, generator and verifier** arrangement. §9 designs it.
@@ -381,12 +387,8 @@ For the Stage 2 owner to weigh against S2.C1–C4; nothing in the Stage Plan, PR
 
 ## 15. Open points for the owner
 
-**Answered on 2026-12-18** (see §2): who writes (decision 6), both build profiles (7), math as MathML with the writer confirming each equation (8), verifier independence (9), merge without synchronised clocks, including conflict copies (10), signing, with a signed licence or receipt for sales (11), image credit wording (12), a named approver (13), research papers as a kind of work (14), Lean admitted in principle (15), a narrow business-drafting capability in Stage 2 (16), C2PA to be evaluated (17), and release-1 signing choices (18 to 22).
+**Answered on 2026-12-18** (see §2): who writes (decision 6), both build profiles (7), math as MathML with the writer confirming each equation (8), verifier independence (9), merge without synchronised clocks, including conflict copies (10), signing, with a signed licence or receipt for sales (11), image credit wording (12), a named approver (13), research papers as a kind of work (14), Lean admitted in principle (15), a narrow business-drafting capability in Stage 2 (16), C2PA to be evaluated (17), release-1 signing choices (18 to 22), and the open items of the previous version (23 to 28).
 
 **Still open**
 
-1. **Signing, remaining detail.** Release-1 choices are made (decisions 18 to 22). Still open: the signature algorithm and library (a dependency decision), how a reader obtains a publisher's key beyond first-use pinning, and the revocation list's distribution.
-2. **Business drafting spec.** Review the eight candidate points in §2b: add, remove, reword. They become a Writer spec amendment only with the owner's acceptance.
-3. **Lean reviewer.** Who confirms that a formal statement matches the prose: the approver, or a named reviewer?
-4. **Research export.** Which venue form first (a manuscript in DOCX or PDF with a disclosure statement, in the ICMJE style)? The two policies read here are not the only ones.
-5. **C2PA timing.** Evaluate before the first slice that ships AI-generated images, or later?
+No owner decision is waiting. Remaining work is **proof**, not choice: every item marked as untested (other browsers, a real AI model, writing the notebook file to disk, verifying OpenSSH-format signatures in a page, Sigstore offline, a real Lean run, MathML conversion of typed formulas) must be proven when its slice is built (§12). The business-drafting points (§2b) and the WIDE-006 and Spec §6 changes (§14) become requirements only after the owner approves a spec amendment.
