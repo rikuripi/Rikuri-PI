@@ -2,8 +2,8 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Design proposal for product Stage 2.** Not a requirement, schedule or gate. Five owner decisions are recorded in §2. Includes local probes, all on Chromium only (§13) |
-| Date | 2026-12-17 |
+| Status | **Design proposal for product Stage 2.** Not a requirement, schedule or gate. Owner decisions are recorded in §2 (five on 2026-12-17, nine more on 2026-12-18). Includes local probes, all on Chromium only (§13) |
+| Date | 2026-12-17; updated 2026-12-18 with the owner's answers to the first version's open points |
 | Raised by | Owner, after using an interactive HTML book prototype in a Hermes chat session |
 | Builds on | [Writer IDE Spec](../../Rikuri_Pi_Writer_IDE_Spec_v0.1.md) (WIDE-008 lessons and flashcards, WIDE-010/011 references and portable package, [§7](../../Rikuri_Pi_Writer_IDE_Spec_v0.1.md#7-learning-notebook-and-flashcards), [§9](../../Rikuri_Pi_Writer_IDE_Spec_v0.1.md#9-references-portability-and-engine-selection)); [Writer architecture](../../Rikuri_Pi_Writer_Creative_Authoring_Architecture_v1.4.md); PRD STUDIO-009; [Architecture §35](../../Rikuri_Pi_Architecture_Spec_v1.7.md#35-visual-and-artifact-rendering) and [§36](../../Rikuri_Pi_Architecture_Spec_v1.7.md#36-internationalization-and-multilingual-intelligence); [ADR 0017](../../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) (text locators); [ADR 0019](../../../docs/architecture/adr/0019-proposed-sharing-policy-and-collaboration-paths.md) (export is a permission); [conversation export](../conversation-export/README.md); [DOCX exchange](../docx-collaboration-exchange/README.md); [browser and remote clients](../browser-and-remote-clients/README.md) |
 | Experiment | A reader prototype built in the agent session, kept **outside this repository** on the owner's agent server (`/home/hermes/roots_book2.html`). It is a reference for behaviour, not production code |
@@ -21,7 +21,7 @@ AI lowers the cost of **producing** a figure. It does not lower the cost of **kn
 
 EPUB 3.3 says content that uses scripting "SHOULD remain consumable ... without any information loss or other significant deterioration when scripting is disabled or not available" and that reading systems may render scripted content differently ([EPUB 3.3](https://www.w3.org/TR/epub-33/), read 2026-12-17). The design follows it: every interactive figure has a static fallback.
 
-## 2. Owner decisions (2026-12-17, Hermes chat)
+## 2. Owner decisions (Hermes chat)
 
 | # | Decision | Consequence |
 | --- | --- | --- |
@@ -30,8 +30,32 @@ EPUB 3.3 says content that uses scripting "SHOULD remain consumable ... without 
 | 3 | **AI by three modes, in this order:** off; the reader's own endpoint; through the reader's Rikuri node once Rikuri Link exists | A published file never carries a key. See §8 |
 | 4 | **The HTML book is a product Stage 2 output**, beside DOCX | Same stage as the DOCX export in ADR 0019 |
 | 5 | **One reader serves textbooks and stories**, including branching | See §5 |
+| 6 | **Authorship follows the kind of work** (2026-12-18). Fiction: the writer writes and Rikuri assists. Business, advertising and PR: AI may author once it has the requirements. Non-fiction and textbooks: collaborative or AI-authored | See §2a |
+| 7 | **Both build profiles**, offline and connected (2026-12-18) | See §11 |
+| 8 | **Math as MathML generated at build time** (2026-12-18). The owner's reason: writing equations is the most time-consuming part of authoring. The writer confirms each equation as rendered | See §4 |
+| 9 | **Verifier independence** (2026-12-18): when the writer has only one model, a separate context is enough; a different model family is used when one is available | See §9 |
+| 10 | **No dependence on synchronised clocks** (2026-12-18). The owner asked whether clocks can be synced and proposed a sync ID or a content check as the fallback; the design in §7 follows that, and the owner accepted it, including conflict copies for notes | See §7 |
+| 11 | **Published books are signed** (2026-12-18). For sales, a signed licence or receipt is enough for the first release; a transferable ownership token is not part of Stage 2 | See §11 |
+| 12 | **AI-generated images are allowed when the idea is human, and the credit states the roles** (2026-12-18). The owner accepted the wording in §4 and asked that C2PA be evaluated when the time comes | See §4 |
+| 13 | **A named approver for AI-authored and collaborative works** (2026-12-18, "I think so"). A person or organization accountable for publication, shown separately from the authorship statement | See §2a |
 
-Proposed in the same conversation, not yet decided: an **author, generator and verifier** workflow for figures, data and facts (§9). The owner asked that illustrations are always checked for accuracy as part of the writing workflow.
+The owner also asked (2026-12-17) that illustrations are always checked for accuracy as part of the writing workflow, and proposed an **author, generator and verifier** arrangement. §9 designs it.
+
+### 2a. Who writes: authorship modes
+
+The Writer IDE Spec [§6](../../Rikuri_Pi_Writer_IDE_Spec_v0.1.md#6-agent-roles-and-contextual-questions) already defines a creative mode (agents advise and teach, and have no manuscript-composition tool) and a business mode (drafting with declared AI use, review and publication authority). Decision 6 maps onto them and adds a third case that §6 does not cover.
+
+| Kind of work | Modes allowed | What Rikuri does |
+| --- | --- | --- |
+| Fiction, poetry, memoir, personal essays | **Author-led only** | The writer writes. Rikuri advises, teaches, checks continuity and facts when asked, and may produce figures, layout, glossary and flashcards on request. It does not compose manuscript text |
+| Business, advertising, PR, internal documents | Author-led, collaborative or **AI-authored** | Once Rikuri holds the requirements (brief, audience, voice, facts, constraints, approval authority), it may draft. Use is declared, and a person approves before publishing |
+| Non-fiction, textbooks, manuals | **Collaborative** or **AI-authored** | As above, with the verification gate (§9) mandatory |
+
+- The **author picks the mode for each work**; Rikuri does not guess it. A change of mode is versioned and visible, and earlier authorship records stay (as §6 already says for a purpose change).
+- The mode and the roles are recorded in the manifest's `authorship` statement (§4) and shown on the title page. The statement is built from the recorded workflow, for example which tools were allowed to write text, and is not typed by hand. The Writer spec is clear that provenance is not an AI detector: pasted text from elsewhere cannot be detected, so the statement says what the workflow did, not what is true of every word.
+- **Two separate lines on the title page** (decision 13). *Authorship* says what the AI did, for example "AI-authored, [model], collaborative edit by A. Writer". *Approved for publication by* names the **person or organization accountable**, for example a named individual, or an organization with the signing person. The AI is credited by model and tool in the first line and cannot be the approver, because it cannot be held accountable. In author-led work the author is the approver. The approver's signing key signs the book (§11).
+- For AI-authored or collaborative works, a published book also needs a verification report with no unwaived *contradicted* or *unsupported* factual claim.
+- **Gap in the plan:** §6 does not yet name informational works (non-fiction, textbooks) as a case, and says marketing is a later pack. Both are candidate amendments (§14).
 
 ## 3. Shape
 
@@ -61,7 +85,7 @@ For a Rikuri user the **node is canonical** for notes and cards (AGENTS.md §7, 
 - A JSON block (`<script type="application/json">`) holds the manifest, figure specs and claims. It is data, never executed.
 - The **reader runtime** is one inline script, identical for every book of a runtime version, with its SHA-256 recorded in the manifest.
 
-**Manifest** (candidate fields): schema and runtime version; `book_id` (stable across revisions) and `revision_id`; content hash; title, authors, language (content language is metadata, Architecture §36), licence; generator and model identifiers per AI step; the verification report summary and its hash (§9); minimum reader version.
+**Manifest** (candidate fields): schema and runtime version; `book_id` (stable across revisions) and `revision_id`; content hash; title, authors, language (content language is metadata, Architecture §36), licence; generator and model identifiers per AI step; the **authorship statement** and the approver (§2a); the verification report summary and its hash (§9); the **signature** (§11); minimum reader version.
 
 **Stable IDs and anchors.** Units, paragraphs and sentences use the Writer IDs. A notebook anchor is `{book_id, revision_id, paragraph uid, quote, prefix, suffix}`, the text locator ADR 0017 already uses for the DOCX exchange. This replaces the prototype's global character offsets. On a newer revision the reader finds the paragraph by `uid`, then the quote; when neither matches, the note is shown as **orphaned**, never silently re-attached.
 
@@ -99,11 +123,20 @@ For a Rikuri user the **node is canonical** for notes and cards (AGENTS.md §7, 
 | `diagram` | nodes and edges, laid out and drawn as SVG at build time |
 | `animation` | keyframes over declared parameters; play, pause, step; honours reduced-motion |
 | `quiz` | multiple choice or numeric answer with feedback |
-| `image` | raster or SVG with alt text, licence and provenance (including AI-generated, labelled as such) |
+| `image` | raster or SVG with alt text, licence and provenance (idea, generation and approval roles, below) |
 
 Every figure must carry: `alt`, `long_description`, bounds on its parameters, a **static fallback** (rendered at build, §10), `claims` where it states anything checkable, and `provenance`.
 
-**Math.** Formulas are written as TeX in the source and converted to **MathML at build time**, so the file needs no runtime math library. Probe (§13): Pandoc 3.14 converted the quadratic formula and a cube root, and Chromium rendered them. MathML is supported in current Chrome, Edge, Firefox and Safari, including their mobile versions (caniuse, read 2026-12-17). Observed flaw: the inline cube-root index renders small and cramped in Chromium, and Pandoc emitted the leading minus as an identifier. Both need a rendering check in the first slice. Alternatives are in §15.
+**Image provenance (decision 12).** When the idea is a person's and the picture is AI-generated, the credit states the roles. "AI-generated" alone hides the human idea; "created by" alone overclaims. Each image record carries:
+
+- `idea`: who conceived it, with the brief or prompt kept in the package (showing it is optional);
+- `generation`: tool, model and version, date, and whether the image is wholly generated, generated then edited by a person, or a person's work retouched by AI;
+- `review`: who approved it for publication;
+- `rights`: licence, and any terms of the model provider.
+
+The reader sees a one-line credit, for example *Idea: A. Writer. Generated with [model], 2026-12-18. Approved by the author.* The manifest holds the full record. Who holds copyright in an AI-generated image is unsettled and differs by country, so the note records facts and draws no legal conclusion (compare Writer spec §8, which asks for explicit terms, not automatic legal conclusions). **To do when the time comes: evaluate Content Credentials (C2PA)**, an existing standard for signed provenance on images. It was not evaluated here.
+
+**Math.** Formulas are stored as TeX and converted to **MathML at build time**, so the file needs no runtime math library. **Decided (decision 8).** The writer should never have to learn TeX. Design: the writer types a formula the way they would write it ("x = (-b ± sqrt(b^2 - 4ac)) / 2a"), or describes it in words; formulas in the §4 expression syntax are converted by Rikuri's own parser, and other formulas (integrals, matrices, descriptions in words) by the assistant. Rikuri **shows the rendered equation for the writer to confirm**, because plain text can be ambiguous ("1/2x"). TeX is the stored form, and Pandoc converts it to MathML. Equations are also **claims**: when an equation states a result, the gate substitutes sample values and compares the outcome with the stated one (§9). A long proof can go one tier higher (§9, tier 3). This conversion is a design, not something tried yet. Probe (§13): Pandoc 3.14 converted the quadratic formula and a cube root, and Chromium rendered them. MathML is supported in current Chrome, Edge, Firefox and Safari, including their mobile versions (caniuse, read 2026-12-17). Observed flaw: the inline cube-root index renders small and cramped in Chromium, and Pandoc emitted the leading minus as an identifier. Both need a rendering check in the first slice. Alternatives are in §15.
 
 ## 5. Stories
 
@@ -143,7 +176,16 @@ A separate JSON file, `*.rikuri-notebook.json` (name provisional), per reader, n
 
 **Scheduling is derived.** Due dates and intervals are computed from the review events, not stored on the card. Two devices that reviewed the same card then merge without losing either review.
 
-**Merge rule.** Union by `id`. For the same `id`, the later `updated` wins; a tombstone wins if it is later. Review events are unioned. Wall clocks can be wrong, so the first slice must choose between a hybrid logical clock and per-record version counters (§15, point 5). Merge must be **commutative, associative and idempotent**, so it does not matter in which order devices are combined. This is a high-risk item with property tests (§12).
+**Merge rule (decision 10: no dependence on synchronised clocks).** A web page can read its device's clock but cannot set it or check it, and two devices may disagree by minutes or days. So the merge does not use clock time to decide who is right.
+
+- Every record carries a **revision ID**: the writing device, a per-device counter and a hash of the content, plus the revision IDs it replaces (its **parents**), as git does for commits. Two revisions with the same content hash are the same revision.
+- The notebook has a **sync ID** and a record of the highest counter seen from each device (a version vector). A merge therefore knows what each side has already seen.
+- Merge by `id`. If one revision descends from the other, the descendant wins. If neither does (both devices changed it without seeing the other), they are **concurrent**. For highlights, card content and tags a fixed rule picks one (higher hybrid-logical timestamp, then device ID). For **notes, the other version is kept as a visible conflict copy** and the reader is told. Nothing is dropped silently.
+- A delete is a revision too. A delete that did not see a later edit does not remove the edit; the note comes back marked as a conflict.
+- Timestamps are kept for display and for ordering on one device, as a **hybrid logical clock**: it never runs backwards and always moves ahead of anything it has seen. Across devices it orders events only approximately, which is why it is never the authority.
+- Review events are append-only and are unioned.
+
+Merge must be **commutative, associative and idempotent**, so it does not matter in which order or how often devices are combined. Shifting one device's clock by a year must not change the result. Both are high-risk proofs (§12, H2).
 
 **Persistence, in order of preference**
 
@@ -185,6 +227,8 @@ author prompt ─► generator (text, figure specs, claims, sources)
         verification report ─► author reviews ─► publish (or waive findings, visibly)
 ```
 
+In **author-led** works the generator produces figures, layout, glossary and flashcards only, never manuscript text (§2a). The verifier can still check facts in the author's text when asked.
+
 **1. Deterministic gate** (no model involved):
 
 - Schema and expression validity; resource bounds.
@@ -194,10 +238,17 @@ author prompt ─► generator (text, figure specs, claims, sources)
 
 **2. Verifier agent**, advisory, as in the repository's rule that an agent's verdict is advice, not permission:
 
-- **Independent:** a fresh context, not shown the generator's reasoning, ideally a different model family. It receives the artifact, the sources and the claim list.
+- **Independent** (decision 9): a fresh context, not shown the generator's reasoning, with a different brief. When the writer has only one model, that separate context is the required minimum. When a different model family is available, use it, because two instances of the same model are more likely to share a blind spot. It receives the artifact, the sources and the claim list.
 - **Adversarial:** its brief is to find errors, not to approve. It reports claim by claim: *supported, contradicted, unsupported, could not check*, with evidence and severity.
 - **Uses tools**, not opinion, wherever a claim is checkable: it can run its own computation for a figure; for a factual claim (a date, an attribution) it needs a **citation record** (Writer spec WIDE-010) and judges whether the source supports the claim. "Formatting never verifies a source claim" stays true.
 - **Bounded:** at most two generate-then-verify rounds per figure or chapter, then the findings go to the author. A loop that regenerates until the verifier is satisfied is refused, because it trains the generator on the verifier's blind spots.
+
+**3. Formal proof (optional tier, for the theorems a book depends on).** A complex proof can be checked by a proof assistant such as Lean, which verifies every step mechanically. This is much stronger than the numeric checks above, and an AI verifier cannot match it.
+
+- **What exists:** Mathlib, Lean's math library, contains one direction of the Abel–Ruffini theorem and a proof that the quintic x⁵ − 4x + 2 has a root not solvable by radicals ([Mathlib documentation](https://leanprover-community.github.io/mathlib4_docs/Archive/Wiedijk100Theorems/AbelRuffini.html), read 2026-12-18). That is the subject of chapter 5 of the prototype book. Whether Mathlib covers a given theorem must be checked case by case; it is not assumed.
+- **How it would work:** a `proof` claim in the manifest points to a Lean file, the exact Lean statement and a hash of both. The build (never the reader) runs Lean in a sandbox with no network and records the Lean and Mathlib versions. The book then says "formally checked in Lean (versions); statement reviewed by [name]".
+- **The limit that matters:** Lean proves exactly the statement it was given. It cannot tell whether that statement says what the prose claims. A person, helped by the verifier agent, must check that the formal statement matches the text. AI can help write the Lean, but formalising costs real effort, so this tier is for the few results that carry a book, not for every sentence. It covers mathematics only.
+- **Dependency:** Lean 4 and Mathlib are a new, large dependency and an execution environment, so admitting them is an owner decision (§15).
 
 **Report.** Stored with the book package; a summary and its hash go in the manifest. The reader can show, per figure, "N claims machine-checked; facts: author-confirmed / cited / not checked". The label says what was and was not checked. It never says "verified true".
 
@@ -226,16 +277,25 @@ Publishing is **export**: it needs its own permission and the share preview of A
 - **Offline:** `connect-src 'none'`, no lookups, no AI, mode 1 only. **The default for publishing.** It can be shown to make no network calls.
 - **Connected:** wider `connect-src` for lookups and the reader's own endpoint, and a visible notice of what is sent.
 
+Both profiles are built from the same source (decision 7).
+
 **Trust boundaries**
 
 | Threat | Control |
 | --- | --- |
-| A book file carries hostile script | No model-written code (decision 1); runtime fixed and hashed; CSP; no `eval`. A hostile file can still replace the runtime, so **signing** (an author or publisher signature over the manifest, checked by the reader or the node) is a later option (§15) |
+| A book file carries hostile script | No model-written code (decision 1); runtime fixed and hashed; CSP; no `eval`. A hostile file can still replace the runtime, so books are **signed** (decision 11, below) |
 | Hostile notebook import | §7 hygiene; schema, limits, escaping |
 | Hostile or wrong AI output | Rendered as text; no actions; `ai-assisted` label |
 | Lookup privacy | Selected text goes to a third party; disclosed; absent in the offline profile |
 | Key theft | §8 |
 | Shared storage origin on `file://` | Namespacing; the notebook is a file, not browser storage, wherever possible |
+
+**Signing (decision 11).**
+
+- **What it is:** a digital signature over the manifest, which holds the content and runtime hashes, the authorship statement, the approver and the licence. It proves **who published the book and that it is unaltered**. It is not an NFT. An NFT is a blockchain record of ownership that can be transferred; a signature records origin and integrity and needs no blockchain.
+- **A file cannot vouch for itself.** Someone who edits a book can replace its signature and the code that checks it. Real assurance comes from a check made by something else: the Rikuri node or app, or a small separate verifier the reader gets independently, against a key the reader already trusts (pinned on first use, listed by the publisher, or issued through a Rikuri identity system that does not yet exist). A check inside the file can only say "signed by X, not verified here".
+- **If a book is sold:** the practical stand-in for ownership is a **signed licence or receipt** that the publisher issues to the buyer (who bought which revision, under which terms). It can be checked without a blockchain, and it is enough for the first release. A transferable ownership token is a separate product and legal decision, outside Stage 2. Signing does not stop copying, and no copy protection is designed here.
+- **Key handling** is high-risk (§12, H13): the private key is never in the book, the notebook or browser storage; rotation, revocation and loss need a plan. The algorithm and any library are a dependency decision for the owner.
 
 **Accessibility.** Semantic HTML; keyboard operation of every figure and of page turning; alt text, long description and a table alternative for each figure; `prefers-reduced-motion` for animation; contrast in all three themes. These are tested, not asserted (§12).
 
@@ -246,7 +306,7 @@ Publishing is **export**: it needs its own permission and the share preview of A
 | # | Risk | Why it is high | Proof required before it is called done |
 | --- | --- | --- | --- |
 | H1 | Expression parser and evaluator | Runs on every reader's machine on author-supplied text | Fuzzing; property tests (always terminates, never throws); differential test against a reference evaluator; size and time bounds |
-| H2 | Notebook merge | Silent loss of a reader's notes | Property tests for commutativity, associativity, idempotence; two-device and clock-skew scenarios; tombstone cases |
+| H2 | Notebook merge | Silent loss of a reader's notes | Property tests for commutativity, associativity, idempotence; two-device scenarios; concurrent edits produce a visible conflict copy; one device's clock shifted by a year gives the same result; delete-versus-edit cases |
 | H3 | Anchor re-linking across revisions | A note attached to the wrong sentence is worse than an orphan | Revision fixtures with edits, moves and deletions; every outcome is exact, ambiguous or orphaned; never silent |
 | H4 | Verification gate and verifier | A false "checked" label | Seeded-error fixtures (§9); counts of caught and missed; labels say what was checked |
 | H5 | Storage and save | Data loss on cleared storage or a lost file handle | Chromium, Firefox and Safari behaviour recorded; "unsaved" indicator proven; export prompt proven; iOS eviction behaviour **not yet known** |
@@ -256,6 +316,9 @@ Publishing is **export**: it needs its own permission and the share preview of A
 | H9 | Story validation | A published story with a dead end | Seeded-defect story fixtures; bounded path search |
 | H10 | Browser and device matrix | Only Chromium on desktop has been exercised | Record Firefox, Safari, iOS and Android results; a "not proven" row stays until run |
 | H11 | Accessibility and CJK/RTL text | Excludes readers silently | Screen-reader and keyboard walk-through; CJK and RTL selection and anchoring fixtures |
+| H13 | Signing and key handling | A forged or unverifiable "signed" book, or a lost key | Tamper test (any changed byte fails); wrong-key test; the in-file check never claims more than "not verified here"; key storage, rotation and revocation proven in a fixture |
+| H14 | Authorship statement and approver | A label that overstates what the workflow did, or a book with no accountable person | The statement is generated from recorded workflow events; a creative-mode work cannot be labelled with AI-composed text; a mode change is visible; publishing an AI-authored or collaborative work without an approver is refused |
+| H15 | Formal-proof tier (Lean) | A "formally checked" label on a statement that does not match the prose; running third-party code | A fixture where the Lean statement differs from the text must be flagged by the statement review; sandbox with no network proven; Lean and Mathlib versions recorded and pinned |
 | H12 | Dependencies | Admission rules | Pandoc is already accepted as a separate program (DOCX note). Any math or Markdown library is a new dependency and goes to the owner |
 
 ## 13. What was proven and what was not
@@ -284,14 +347,15 @@ For the Stage 2 owner to weigh against S2.C1–C4; nothing in the Stage Plan, PR
 4. **Stories** (§5, H9).
 5. **Node mode** (§8 mode 3): depends on Rikuri Link and is therefore outside Stage 2 unless that moves.
 
-**Candidate amendments for owner review (not made):** a Writer IDE Spec requirement for the interactive reader output and the notebook file, next to WIDE-008 and WIDE-011; a PRD line under STUDIO-009; a Test Strategy entry for H1 to H12; a parking-lot row for this note (added with it).
+**Candidate amendments for owner review (not made):** a Writer IDE Spec requirement for the interactive reader output and the notebook file, next to WIDE-008 and WIDE-011; an amendment to WIDE-006 and Spec §6 that names **informational works** (non-fiction, textbooks) as a case with collaborative and AI-authored modes, that requires a named approver for them, and that settles when business and marketing drafting may start (§6 says marketing is a later pack); a PRD line under STUDIO-009; a Test Strategy entry for H1 to H15; a parking-lot row for this note (added with it).
 
 ## 15. Open points for the owner
 
-1. **Who writes the book?** Writer requirement WIDE-006 says creative agents advise and teach rather than compose the manuscript, and that business drafting is separately explicit. This note assumes figures, layout, glossary and checking can be generated, and the **author writes or approves the text**. If Rikuri should also generate whole textbooks or stories from a prompt, that is a different, explicit mode with its own rules (disclosure, provenance, approval). Which is intended?
-2. **Offline and connected profiles** (§11): ship both from one source, with offline as the default for publishing. Recommended.
-3. **Math:** MathML generated at build by Pandoc (no new dependency; recommended), a bundled KaTeX (a new dependency, more consistent rendering), or CSS fractions as in the prototype (no dependency, limited). Needs the rendering check in §4.
-4. **Verifier independence:** is a different model family required, or enough that it is a separate context with a different brief? And is human approval required for every figure, or only for waived findings?
-5. **Merge clocks:** hybrid logical clock or per-record version counters. Both need a test plan; neither is chosen.
-6. **Signing:** do published books need an author signature in the first release, or is it a later hardening step? Without it, a tampered file cannot be detected by the file alone.
-7. **AI-generated images:** allowed in published books with a visible provenance label, or only author-supplied images? The E7 image-model plan exists in the Stage 01 notes and has not been read against this note.
+**Answered on 2026-12-18** (see §2): who writes (decision 6), both build profiles (7), math as MathML with the writer confirming each equation (8), verifier independence (9), merge without synchronised clocks, including conflict copies (10), signing, with a signed licence or receipt for sales (11), image credit wording (12, C2PA to be evaluated later), and a named approver (13).
+
+**Still open**
+
+1. **Signing keys.** Where does an author's or approver's signing key live (the node, a hardware key, a file)? How does a reader come to trust a publisher's key? This depends on a Rikuri identity design that does not exist yet. Which signature algorithm and library (a new dependency, for the owner)?
+2. **Business and marketing drafting.** Writer spec §6 calls marketing a later pack. Decision 6 says AI authorship is acceptable there. Should a first, narrow business-drafting capability come in Stage 2, or wait for that pack?
+3. **Lean tier** (§9, tier 3). Admit Lean 4 and Mathlib as an optional, sandboxed, build-time dependency? Who reviews that a formal statement matches the prose: the approver, or a named reviewer?
+4. **C2PA evaluation** (decision 12): when, and by whom. Not scheduled.
