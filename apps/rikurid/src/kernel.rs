@@ -156,10 +156,14 @@ struct Planned {
     events: Vec<NewEvent>,
 }
 
-/// What a transaction has written so far (E1 M1). Any write moves at least
-/// one mark: SQLite's change count covers every row inserted, updated or
-/// deleted (triggers included); the ledger and idempotency marks name what
-/// was appended or recorded.
+/// What a transaction has written so far (E1 M1). Any row write moves
+/// SQLite's change count (inserts, updates and deletes, triggers included);
+/// the ledger and idempotency marks are belt and braces that name what was
+/// appended or recorded. Not covered: schema (DDL) and `PRAGMA` writes, and
+/// rows REPLACE removes, which the change count does not see; no kernel
+/// code makes them in a command's transaction. A savepoint rolled back
+/// after the check would still be refused: `ROLLBACK TO` does not lower the
+/// count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Window {
     changes: u64,

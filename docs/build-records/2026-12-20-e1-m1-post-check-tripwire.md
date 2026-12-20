@@ -44,7 +44,9 @@
 - Targeted: `cargo test -p rikurid --lib window_tests` 3 passed; `--test crash_point_placement` 2 passed.
 - Workspace `cargo test --workspace --locked`: all suites pass, 0 failed. Crash matrix (`--features crash-injection`): 7 passed.
 - Full gate at `9b1ed1f`, in this cloud container (no live node on this host): **Fail at `dependencies`**, which is not this change: `cargo deny` reports `serde`, `serde_core` and `serde_derive` 1.0.229 in `Cargo.lock` as **yanked** upstream (the same lock is on `main`). Every step before it passed (tools, gate-selftests, guard, format, build, clippy, test, smoke, crash-matrix). The five steps after it were run one by one at the same revision and passed (secrets, ratchet, contracts, crate-policy, scrap). `Full gate (Ubuntu)` on the PR is expected to fail the same way until the lock is updated in its own task.
-- Independent verifier: pending.
+- Independent verifier round 1 (at `26b8dab`): **no Critical or Important finding**. Done-when (a)–(d) Pass; red commit rebuilt and seen failing; no test weakened; seam absent from a release binary. Hand mutants: deleting either seal, a seal that always passes, or ignoring the change count are each killed; ignoring the event or record mark survives (those marks are redundant with the change count). `cargo mutants` not installed, so not run (Not yet proven). Verdict NOT YET PROVEN only for Done-when (e), the yanked serde lock.
+- Minor findings: (1) `Window`'s comment claimed "any write" moves a mark, but DDL, `PRAGMA` and REPLACE-removed rows do not move the change count: comment corrected. (2) event and record marks redundant: documented as belt and braces. (3) a future savepoint rolled back after the check would be refused: documented. (4) README said "closed" before the merge: corrected. Documentation only; no code or test change, so no gate rerun is owed for them beyond PR CI.
+- Yanked serde: fixed in its own routine task, [PR #88](https://github.com/rikuripi/Rikuri-PI/pull/88) ([record](2026-12-20-serde-yanked.md)); this branch picks it up from `main` after it merges.
 
 ## 5. Close Out
 
