@@ -27,8 +27,25 @@
 
 ## 2. Build
 
+- `spikes/e2-pi/daemon_endpoint.py`: `DaemonEndpoint`, with the same surface the controller used from `broker.Broker` (`path`, `start`, `close`, `receipts`, `errors`). It refuses a task or run identity the fixture would refuse before staging anything, requires the exact `READY` and `COMPLETE` reports, and removes only what it staged (`rm -f` of its binary copy, `rmdir` of its two directories, so a leftover socket fails cleanup).
+- `controller.py`: task identity `S00-12-E2-daemon-route` (the old `S00.12-E2-standalone` contains a `.`, which the fixture refuses); authorization value `execute-reviewed-daemon-route`; requires `E2_FIXTURE_BIN` to be exactly the workflow-built binary under `GITHUB_WORKSPACE`, hashes it before and after the run and records the hash, the route name and the fixture's report in the receipt. The container profile, mounts, worker, probe, extension and Pi archive are unchanged.
+- `.github/workflows/e2-pi.yml` (manual-only experiment, not required CI): installs the pinned toolchain, builds the fixture with `--locked`, runs the existing unit tests and the new route tests, then the controller. Timeout 10 → 20 minutes for the uncached build. The old authorization value is gone, so the consumed standalone authority cannot be replayed.
+- `broker.py` and its tests stay, unused by the controller. Whether to keep or delete it is part of the E2 closeout the owner decides.
+
+**Protected-path risk note:** the changed workflow is a manual experiment workflow; required CI, the full gate, the guard and the quality scripts are byte-unchanged. No `rikurid` source changes. The owner merges.
+
 ## 3. Debug
 
+- Red first: the new tests were committed failing (`167919e`: module missing; old authorization accepted), then made green.
+- Test change with reason: `test_e2.py` `WorkflowTests` now expects the new authorization value and a 20-minute timeout, and asserts the old value is absent. The behaviour it protects (manual-only, read-only permissions, owner-only dispatch, no artifact upload) is unchanged.
+- The wire-client test first failed to import as UID 65532 would on a runner whose home directory is not traversable; it now imports a world-readable copy of the same file.
+- Hand mutants, each detected by a failing test and then restored: running the fixture without dropping to UID 65532 (4 errors); accepting any `COMPLETE` regardless of refused requests (1 failure); a socket directory of `0711` instead of `0700` (4 errors). Targeted, not exhaustive.
+
 ## 4. Verify
+
+- **Pass:** `E2_FIXTURE_BIN=… python3 -I -B spikes/e2-pi/test_daemon_route.py -v`, 7 tests, as root in a disposable cloud container (Linux 6.18, Python 3.13, Node 22), fixture built with `cargo build -p rikurid --features e2-fixture --bin rikurid-e2-fixture --locked --target-dir target/e2-fixture` on the pinned 1.98.1 toolchain. Includes Pi's own `wire-client.mjs` reading all four fixture replies as UID 65532, and UID 65533 refused with `EACCES` while the fixture counted no refused request. No ResourceWarning with `-W error::ResourceWarning`. No `/run/e2pi-*` or temp directories left.
+- **Pass:** `python3 -I -B spikes/e2-pi/test_e2.py` (15 tests) and `node --test spikes/e2-pi/test-wire.mjs` (2 tests). The route tests fail, not skip, without `E2_FIXTURE_BIN`.
+- **Not yet proven:** the hosted path itself: `sudo -n`, `setpriv` and Docker bind-mounting a socket under `/run` on the GitHub runner, Pi reaching the fixture from inside the container, and the 45-second lifetime being enough. Only the owner-dispatched run can show that.
+- Full gate, verifier and PR CI: below.
 
 ## 5. Close Out

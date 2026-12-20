@@ -1,0 +1,149 @@
+"""Host side of the Pi -> rikurid-e2-fixture model route. Experiment only.
+
+Stages the feature-built fixture as a root-owned copy, gives it an owner-only
+socket directory owned by UID/GID 65532 (Pi's UID inside the container) and
+runs it as that UID. The 0600 socket lets only 65532 and root connect, so the
+kernel does the peer check. The fixture runs outside the container's
+namespaces; Pi only sees the read-only bind-mounted socket. Sharing the UID
+number is a limit of this fixture, not the production endpoint design.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import select
+import subprocess
+import time
+import uuid
+
+PI_UID = 65532
+OPERATIONS = ["tool", "result", "cancel", "cancel_seen"]
+READY = {"schema": 1, "status": "READY", "mode": "e2-fixture", "kernel_opened": False, "provider_calls": 0}
+COMPLETE = {"schema": 1, "status": "COMPLETE", "mode": "e2-fixture", "model_responses": 3,
+            "cancellation_acks": 1, "requests_refused": 0, "kernel_opened": False,
+            "provider_calls": 0, "cleanup_verified": True}
+LIFETIME = 45  # The fixture's own fixed serving lifetime, seconds after READY.
+ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+SETPRIV = "/usr/bin/setpriv"
+
+
+class Refused(RuntimeError):
+    pass
+
+
+def root_prefix() -> list[str]:
+    """Run as root: directly when already root, else passwordless sudo (hosted runner)."""
+    return [] if os.geteuid() == 0 else ["/usr/bin/sudo", "-n"]
+
+
+def as_root(args: list[str], timeout: int = 10) -> None:
+    result = subprocess.run([*root_prefix(), *args], capture_output=True, text=True,
+                            timeout=timeout, check=False, env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})
+    if result.returncode:
+        raise Refused("privileged staging step refused; no fallback")
+
+
+def decode_line(line: bytes) -> dict:
+    if len(line) > 4096 or not line.endswith(b"\n"):
+        raise Refused("invalid fixture report framing")
+    value = json.loads(line)
+    if not isinstance(value, dict):
+        raise Refused("invalid fixture report")
+    return value
+
+
+class DaemonEndpoint:
+    """Same surface as broker.Broker: path, start(), close(), receipts, errors."""
+
+    def __init__(self, binary: Path, task: str, run: str, stage_parent: Path = Path("/run")):
+        if not ID.fullmatch(task) or not ID.fullmatch(run):
+            raise Refused("identity the fixture would refuse")
+        if not binary.is_absolute() or binary.is_symlink() or not binary.is_file():
+            raise Refused("invalid fixture binary")
+        self.binary, self.task, self.run = binary, task, run
+        self.stage = stage_parent / f"e2pi-{uuid.uuid4().hex}"
+        self.path = self.stage / "sock" / "model.sock"
+        self.receipts: list[dict] = []
+        self.errors = 0
+        self.report: dict | None = None
+        self.process: subprocess.Popen | None = None
+        self.ready_at: float | None = None
+        self.staged = False
+
+    def start(self) -> None:
+        try:
+            as_root(["/usr/bin/install", "-d", "-o", "0", "-g", "0", "-m", "0755", str(self.stage)])
+            self.staged = True
+            as_root(["/usr/bin/install", "-o", "0", "-g", "0", "-m", "0555", str(self.binary),
+                     str(self.stage / "rikurid-e2-fixture")])
+            as_root(["/usr/bin/install", "-d", "-o", str(PI_UID), "-g", str(PI_UID), "-m", "0700",
+                     str(self.path.parent)])
+            self.process = subprocess.Popen(
+                [*root_prefix(), SETPRIV, f"--reuid={PI_UID}", f"--regid={PI_UID}", "--clear-groups",
+                 "--no-new-privs", "--", str(self.stage / "rikurid-e2-fixture"), "--e2-fixture",
+                 "--socket", str(self.path), "--task-id", self.task, "--run-id", self.run],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})
+            ready, _, _ = select.select([self.process.stdout], [], [], 10)
+            line = self.process.stdout.readline(4097) if ready else b""
+            if not line or decode_line(line) != READY:
+                raise Refused("fixture endpoint did not report READY")
+            self.ready_at = time.monotonic()
+        except (Refused, OSError, ValueError, subprocess.SubprocessError):
+            self.close_quietly()
+            raise Refused("fixture endpoint start refused; no fallback")
+
+    def close(self) -> None:
+        """Wait for the fixture to finish its grant, require COMPLETE, verify cleanup."""
+        try:
+            if self.process is None:
+                raise Refused("fixture endpoint never started")
+            remaining = LIFETIME + 5 - (time.monotonic() - (self.ready_at or time.monotonic()))
+            try:
+                output, _ = self.process.communicate(timeout=max(remaining, 1))
+            except subprocess.TimeoutExpired:
+                raise Refused("fixture endpoint outlived its fixed lifetime")
+            lines = output.splitlines(keepends=True)
+            report = decode_line(lines[0]) if len(lines) == 1 else None
+            self.report = report
+            if self.process.returncode != 0 or report != COMPLETE:
+                self.errors += 1
+                raise Refused("fixture grant incomplete or a request was refused")
+            self.receipts = [{"sequence": i + 1, "operation": op, "source": "rikurid-e2-fixture"}
+                             for i, op in enumerate(OPERATIONS)]
+        finally:
+            self.unstage()
+
+    def close_quietly(self) -> None:
+        try:
+            if self.process is not None and self.process.poll() is None:
+                try:
+                    self.process.communicate(timeout=LIFETIME + 5)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            if self.process is not None and self.process.stdout is not None:
+                self.process.stdout.close()
+            try:
+                self.unstage()
+            except Refused:
+                pass
+
+    def unstage(self) -> None:
+        """Remove only what start() staged; rmdir fails if a socket was left behind."""
+        if not self.staged:
+            return
+        if self.process is not None and self.process.poll() is None:
+            raise Refused("fixture still running; staged files kept")
+        as_root(["/usr/bin/rm", "-f", "--", str(self.stage / "rikurid-e2-fixture")])
+        if self.path.parent.exists():
+            as_root(["/usr/bin/rmdir", "--", str(self.path.parent)])
+        as_root(["/usr/bin/rmdir", "--", str(self.stage)])
+        self.staged = False
+        if self.stage.exists():
+            raise Refused("staged endpoint cleanup not verified")
+
+
+def fixture_sha256(binary: Path) -> str:
+    return hashlib.sha256(binary.read_bytes()).hexdigest()

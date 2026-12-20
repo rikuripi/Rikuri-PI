@@ -7,6 +7,7 @@ skips, when either is missing: an unrun route test is not evidence.
 import importlib.util
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -94,6 +95,34 @@ class DaemonRouteTests(unittest.TestCase):
         self.assertEqual(endpoint.report["status"], "COMPLETE")
         self.assertFalse(endpoint.report["kernel_opened"])
         self.assertEqual(endpoint.report["provider_calls"], 0)
+
+    def test_pi_wire_client_accepts_the_fixture_bytes(self):
+        """Pi's own extension client, not a test client, reads the rikurid fixture's replies."""
+        # A world-readable copy: UID 65532 may not be able to traverse the checkout's home directory.
+        copy = Path(tempfile.mkdtemp(prefix="e2-wire-"))
+        self.addCleanup(shutil.rmtree, copy)
+        os.chmod(copy, 0o755)
+        shutil.copyfile(HERE / "wire-client.mjs", copy / "wire-client.mjs")
+        os.chmod(copy / "wire-client.mjs", 0o444)
+        script = ("import {fixtureRequest, validateReply} from " + json.dumps((copy / "wire-client.mjs").as_uri()) + ";"
+                  "const [path, task, run] = process.argv.slice(1); const out = [];"
+                  "for (const [op, v] of " + json.dumps(OPS) + ") "
+                  "out.push(validateReply(await fixtureRequest(op, v, {socketPath: path, task, run}), op));"
+                  "console.log(JSON.stringify(out));")
+        node = shutil.which("node")
+        self.assertIsNotNone(node, "node is required for the wire-client route test")
+        endpoint = self.endpoint()
+        endpoint.start()
+        try:
+            result = subprocess.run([*self.module.root_prefix(), "/usr/bin/setpriv", "--reuid=65532", "--regid=65532",
+                                     "--clear-groups", "--no-new-privs", "--", node, "--input-type=module", "-e", script,
+                                     str(endpoint.path), "S00-12-E2-daemon-route", "1-1"],
+                                    capture_output=True, text=True, timeout=20, check=False, cwd="/")
+        finally:
+            endpoint.close()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([r["kind"] for r in json.loads(result.stdout)], ["tool", "text", "tool", "ack"])
+        self.assertEqual(endpoint.errors, 0)
 
     def test_another_uid_is_refused_by_the_kernel_before_the_fixture(self):
         endpoint = self.endpoint()

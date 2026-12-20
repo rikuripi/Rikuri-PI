@@ -126,8 +126,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(workflow["concurrency"]["cancel-in-progress"])
         job = workflow["jobs"]["probe"]
         self.assertEqual(job["runs-on"], "ubuntu-24.04")
-        self.assertEqual(job["timeout-minutes"], 10)
-        self.assertIn("execute-reviewed-standalone", job["if"])
+        self.assertEqual(job["timeout-minutes"], 20)
+        self.assertIn("execute-reviewed-daemon-route", job["if"])
+        self.assertNotIn("execute-reviewed-standalone", json.dumps(workflow))
         self.assertIn("github.actor == 'rikuripi'", job["if"])
         self.assertFalse(job["steps"][0]["with"]["persist-credentials"])
         self.assertEqual(job["steps"][-1]["run"], "python3 -I -B spikes/e2-pi/controller.py --run")
