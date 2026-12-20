@@ -45,39 +45,7 @@ fn ok(k: &Kernel, req: &Request) -> Value {
 
 /// Every consequential command once, in order.
 fn lifecycle(k: &Kernel) {
-    ok(k, &Request::new(command::SYSTEM_INIT, json!({})));
-    let t = ok(
-        k,
-        &Request::new(command::TASK_CREATE, json!({"title": "t"}))
-            .with_idempotency_key("key-create-0001"),
-    );
-    let t = ok(
-        k,
-        &Request::new(
-            command::TASK_START,
-            json!({"task_id": t["task_id"], "expected_version": t["version"]}),
-        )
-        .with_idempotency_key("key-start-00001"),
-    );
-    let t = ok(
-        k,
-        &Request::new(
-            command::TASK_STEP,
-            json!({"task_id": t["task_id"], "run_id": t["run_id"],
-                   "expected_version": t["version"]}),
-        )
-        .with_idempotency_key("key-step-000001"),
-    );
-    ok(
-        k,
-        &Request::new(
-            command::TASK_COMPLETE,
-            json!({"task_id": t["task_id"], "run_id": t["run_id"],
-                   "expected_version": t["version"],
-                   "outcome": "succeeded", "verification": "passed"}),
-        )
-        .with_idempotency_key("key-done-000001"),
-    );
+    recorded_lifecycle(k);
 }
 
 #[test]
@@ -119,6 +87,9 @@ fn every_crash_point_sees_what_test_strategy_section_5_says() {
 
 /// A replay reaches only the points after the transaction, and says it
 /// wrote nothing: the retry of a committed request is not a second effect.
+/// Every consequential command is replayed (E1 M1: the replay path returns
+/// before the candidate check, so this and the kernel's seal on that path
+/// are what hold it to "no write").
 #[test]
 fn a_replay_reports_no_write() {
     let dir = tempfile::tempdir().unwrap();
@@ -133,37 +104,82 @@ fn a_replay_reports_no_write() {
         },
     )
     .unwrap();
-    ok(&k, &Request::new(command::SYSTEM_INIT, json!({})));
-    let create = Request::new(command::TASK_CREATE, json!({"title": "t"}))
-        .with_idempotency_key("key-create-0001");
-    ok(&k, &create);
-    recorder.clear_seen();
-    let again = k.handle(&create);
-    assert!(again.replayed, "{again:?}");
+    let requests = recorded_lifecycle(&k);
+    let replayed: Vec<&str> = requests.iter().map(|r| r.command.as_str()).collect();
+    assert_eq!(
+        replayed,
+        [
+            command::SYSTEM_INIT,
+            command::TASK_CREATE,
+            command::TASK_START,
+            command::TASK_STEP,
+            command::TASK_COMPLETE,
+        ],
+        "every consequential command is replayed"
+    );
 
     let committed_nothing = Progress {
         committed: true,
         ..Progress::default()
     };
-    let seen = recorder.seen();
-    assert_eq!(
-        seen,
-        vec![
-            (
-                CrashPoint::BeforeTransaction,
-                command::TASK_CREATE.to_owned(),
-                Progress::default()
-            ),
-            (
-                CrashPoint::AfterCommit,
-                command::TASK_CREATE.to_owned(),
-                committed_nothing
-            ),
-            (
-                CrashPoint::BeforeResponse,
-                command::TASK_CREATE.to_owned(),
-                committed_nothing
-            ),
-        ]
+    for req in &requests {
+        recorder.clear_seen();
+        let again = k.handle(req);
+        assert!(again.replayed && again.error.is_none(), "{again:?}");
+        let cmd = req.command.clone();
+        assert_eq!(
+            recorder.seen(),
+            vec![
+                (
+                    CrashPoint::BeforeTransaction,
+                    cmd.clone(),
+                    Progress::default()
+                ),
+                (CrashPoint::AfterCommit, cmd.clone(), committed_nothing),
+                (CrashPoint::BeforeResponse, cmd, committed_nothing),
+            ],
+            "{}",
+            req.command
+        );
+    }
+}
+
+/// `lifecycle`, keeping each request so it can be sent again.
+fn recorded_lifecycle(k: &Kernel) -> Vec<Request> {
+    let mut sent = vec![];
+    let mut send = |req: Request| {
+        let v = ok(k, &req);
+        sent.push(req);
+        v
+    };
+    send(Request::new(command::SYSTEM_INIT, json!({})));
+    let t = send(
+        Request::new(command::TASK_CREATE, json!({"title": "t"}))
+            .with_idempotency_key("key-create-0001"),
     );
+    let t = send(
+        Request::new(
+            command::TASK_START,
+            json!({"task_id": t["task_id"], "expected_version": t["version"]}),
+        )
+        .with_idempotency_key("key-start-00001"),
+    );
+    let t = send(
+        Request::new(
+            command::TASK_STEP,
+            json!({"task_id": t["task_id"], "run_id": t["run_id"],
+                   "expected_version": t["version"]}),
+        )
+        .with_idempotency_key("key-step-000001"),
+    );
+    send(
+        Request::new(
+            command::TASK_COMPLETE,
+            json!({"task_id": t["task_id"], "run_id": t["run_id"],
+                   "expected_version": t["version"],
+                   "outcome": "succeeded", "verification": "passed"}),
+        )
+        .with_idempotency_key("key-done-000001"),
+    );
+    sent
 }
