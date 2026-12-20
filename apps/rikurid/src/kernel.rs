@@ -156,6 +156,32 @@ struct Planned {
     events: Vec<NewEvent>,
 }
 
+/// What a transaction has written so far (E1 M1). Any write moves at least
+/// one mark: SQLite's change count covers every row inserted, updated or
+/// deleted (triggers included); the ledger and idempotency marks name what
+/// was appended or recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Window {
+    changes: u64,
+    newest_event: Option<u64>,
+    newest_record: Option<i64>,
+}
+
+/// Refuses the command, so the transaction rolls back, if anything was
+/// written since `closed`. `after` names what the window followed.
+fn seal(closed: &Window, now: &Window, after: &str) -> Result<(), Fail> {
+    if closed == now {
+        return Ok(());
+    }
+    Err(Fail::Api(ApiError::new(
+        ErrorCode::Internal,
+        format!(
+            "write outside the candidate check refused before promotion: something was \
+             written, appended or recorded after {after} (marks {closed:?} → {now:?})"
+        ),
+    )))
+}
+
 struct Applied {
     result: Value,
     replayed: bool,
@@ -341,6 +367,22 @@ impl Kernel {
             let changes_at_start = tx.total_changes();
             let newest_at_start = newest_event()?;
             let records_at_start = rikuri_ledger::record_mark(tx)?;
+            // E1 M1: what the transaction has written so far, as three
+            // marks (row changes, newest event, newest idempotency record).
+            // A seal refuses the command if any mark moved since the
+            // window it guards was closed.
+            let window = || -> Result<Window, Fail> {
+                Ok(Window {
+                    changes: tx.total_changes(),
+                    newest_event: newest_event()?,
+                    newest_record: rikuri_ledger::record_mark(tx)?,
+                })
+            };
+            let at_start = Window {
+                changes: changes_at_start,
+                newest_event: newest_at_start,
+                newest_record: records_at_start,
+            };
             let facts = |recorded: bool| -> Result<Progress, Fail> {
                 Ok(Progress {
                     state_written: tx.total_changes() > changes_at_start,
@@ -359,7 +401,11 @@ impl Kernel {
                             result: record.response,
                             replayed: true,
                         };
-                        return Ok((replay, facts(false)?));
+                        let done = facts(false)?;
+                        // A replay returns before the candidate check, so
+                        // it must write nothing at all.
+                        seal(&at_start, &window()?, "a replay")?;
+                        return Ok((replay, done));
                     }
                     IdempotencyCheck::Conflict(record) => {
                         return Err(Fail::Api(
@@ -455,13 +501,18 @@ impl Kernel {
                     ),
                 )));
             }
+            // The check's window closes here: nothing may be written,
+            // appended or recorded between now and the commit.
+            let checked = window()?;
             let applied = Applied {
                 result: planned.result,
                 replayed: false,
             };
             #[cfg(test)]
             plant::run(plant::Place::AfterCheck, tx);
-            Ok((applied, facts(recorded)?))
+            let done = facts(recorded)?;
+            seal(&checked, &window()?, "the candidate check")?;
+            Ok((applied, done))
         })?;
         let done = Progress {
             committed: true,
