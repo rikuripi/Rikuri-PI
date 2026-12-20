@@ -156,6 +156,36 @@ struct Planned {
     events: Vec<NewEvent>,
 }
 
+/// What a transaction has written so far (E1 M1). Any row write moves
+/// SQLite's change count (inserts, updates and deletes, triggers included);
+/// the ledger and idempotency marks are belt and braces that name what was
+/// appended or recorded. Not covered: schema (DDL) and `PRAGMA` writes, and
+/// rows REPLACE removes, which the change count does not see; no kernel
+/// code makes them in a command's transaction. A savepoint rolled back
+/// after the check would still be refused: `ROLLBACK TO` does not lower the
+/// count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Window {
+    changes: u64,
+    newest_event: Option<u64>,
+    newest_record: Option<i64>,
+}
+
+/// Refuses the command, so the transaction rolls back, if anything was
+/// written since `closed`. `after` names what the window followed.
+fn seal(closed: &Window, now: &Window, after: &str) -> Result<(), Fail> {
+    if closed == now {
+        return Ok(());
+    }
+    Err(Fail::Api(ApiError::new(
+        ErrorCode::Internal,
+        format!(
+            "write outside the candidate check refused before promotion: something was \
+             written, appended or recorded after {after} (marks {closed:?} → {now:?})"
+        ),
+    )))
+}
+
 struct Applied {
     result: Value,
     replayed: bool,
@@ -341,6 +371,22 @@ impl Kernel {
             let changes_at_start = tx.total_changes();
             let newest_at_start = newest_event()?;
             let records_at_start = rikuri_ledger::record_mark(tx)?;
+            // E1 M1: what the transaction has written so far, as three
+            // marks (row changes, newest event, newest idempotency record).
+            // A seal refuses the command if any mark moved since the
+            // window it guards was closed.
+            let window = || -> Result<Window, Fail> {
+                Ok(Window {
+                    changes: tx.total_changes(),
+                    newest_event: newest_event()?,
+                    newest_record: rikuri_ledger::record_mark(tx)?,
+                })
+            };
+            let at_start = Window {
+                changes: changes_at_start,
+                newest_event: newest_at_start,
+                newest_record: records_at_start,
+            };
             let facts = |recorded: bool| -> Result<Progress, Fail> {
                 Ok(Progress {
                     state_written: tx.total_changes() > changes_at_start,
@@ -353,11 +399,17 @@ impl Kernel {
                 match rikuri_ledger::check(tx, key, command, &hash)? {
                     IdempotencyCheck::Fresh => {}
                     IdempotencyCheck::Replay(record) => {
+                        #[cfg(test)]
+                        plant::run(plant::Place::Replay, tx);
                         let replay = Applied {
                             result: record.response,
                             replayed: true,
                         };
-                        return Ok((replay, facts(false)?));
+                        let done = facts(false)?;
+                        // A replay returns before the candidate check, so
+                        // it must write nothing at all.
+                        seal(&at_start, &window()?, "a replay")?;
+                        return Ok((replay, done));
                     }
                     IdempotencyCheck::Conflict(record) => {
                         return Err(Fail::Api(
@@ -453,11 +505,18 @@ impl Kernel {
                     ),
                 )));
             }
+            // The check's window closes here: nothing may be written,
+            // appended or recorded between now and the commit.
+            let checked = window()?;
             let applied = Applied {
                 result: planned.result,
                 replayed: false,
             };
-            Ok((applied, facts(recorded)?))
+            #[cfg(test)]
+            plant::run(plant::Place::AfterCheck, tx);
+            let done = facts(recorded)?;
+            seal(&checked, &window()?, "the candidate check")?;
+            Ok((applied, done))
         })?;
         let done = Progress {
             committed: true,
@@ -969,4 +1028,273 @@ fn running_run(tx: &Tx<'_>, task: &Task, run_id: RunId) -> Result<Run, Fail> {
         .into());
     }
     Ok(run)
+}
+
+/// Test-only seam for E1 M1: runs a planted write at the two places the
+/// candidate check does not see (a replay answered from a stored record,
+/// and after the check). Compiled only into this crate's unit tests.
+#[cfg(test)]
+pub(crate) mod plant {
+    use std::cell::RefCell;
+
+    use rikuri_storage::Tx;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Place {
+        Replay,
+        AfterCheck,
+    }
+
+    type Planted = Box<dyn Fn(&Tx<'_>)>;
+
+    thread_local! {
+        static PLANTED: RefCell<Option<(Place, Planted)>> = const { RefCell::new(None) };
+    }
+
+    pub(crate) fn set(place: Place, f: impl Fn(&Tx<'_>) + 'static) {
+        PLANTED.with(|p| *p.borrow_mut() = Some((place, Box::new(f))));
+    }
+
+    pub(crate) fn clear() {
+        PLANTED.with(|p| *p.borrow_mut() = None);
+    }
+
+    pub(crate) fn run(place: Place, tx: &Tx<'_>) {
+        PLANTED.with(|p| {
+            if let Some((at, f)) = p.borrow().as_ref()
+                && *at == place
+            {
+                f(tx);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    //! E1 M1 (owned debt, Stage 00 record): a write, an event append or an
+    //! idempotency record made after the candidate check, or anything
+    //! written while answering a replay, is refused before the commit.
+    //! Each test plants one such write through `plant`, then checks the
+    //! command is refused, nothing it did is promoted and the daemon is not
+    //! quarantined, and that the same command succeeds once the plant is
+    //! gone.
+
+    use rikuri_api::{ErrorCode, Request, Response, command};
+    use rikuri_domain::{Clock, EventId, RiskClass, SystemClock, SystemIdSource};
+    use rikuri_ledger::{EventStatus, EventType, IdempotencyKey, NewEvent};
+    use rikuri_storage::Tx;
+    use serde_json::{Map, Value, json};
+
+    use super::plant::{self, Place};
+    use super::{Idempotency, Kernel, KernelConfig};
+    use crate::crash::NoCrash;
+
+    fn open(home: &std::path::Path) -> Kernel {
+        Kernel::open(
+            home,
+            KernelConfig {
+                ids: Box::new(SystemIdSource::new()),
+                clock: Box::new(SystemClock),
+                crash: Box::new(NoCrash),
+                idempotency: Idempotency::Enforced,
+            },
+        )
+        .expect("kernel opens")
+    }
+
+    fn ok(r: Response) -> Value {
+        assert!(r.error.is_none(), "refused: {r:?}");
+        r.result.unwrap_or(Value::Null)
+    }
+
+    /// Everything a planted write could change: every object row, the
+    /// ledger and the idempotency table.
+    fn snapshot(k: &Kernel) -> Value {
+        k.store()
+            .read(|tx| -> Result<Value, rikuri_storage::StorageError> {
+                let rows = |sql: &str| -> Result<Vec<String>, rikuri_storage::StorageError> {
+                    let mut st = tx.prepare(sql).map_err(rikuri_storage::StorageError::from)?;
+                    let out = st
+                        .query_map([], |r| r.get::<_, String>(0))
+                        .map_err(rikuri_storage::StorageError::from)?
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(rikuri_storage::StorageError::from)?;
+                    Ok(out)
+                };
+                Ok(json!({
+                    "objects": rows("SELECT id || version || privacy_class || body FROM objects ORDER BY id")?,
+                    "events": rows("SELECT CAST(seq AS TEXT) || event_id FROM events ORDER BY seq")?,
+                    "records": rows("SELECT idempotency_key || response FROM idempotency ORDER BY rowid")?,
+                }))
+            })
+            .expect("snapshot reads")
+    }
+
+    /// The M1 example: a defect that downgrades a `local_only` task.
+    fn downgrade_task(tx: &Tx<'_>) {
+        tx.execute(
+            "UPDATE objects SET privacy_class = 'normal', \
+                    body = json_set(body, '$.privacy_class', 'normal') \
+              WHERE kind = 'task'",
+            [],
+        )
+        .expect("planted object write");
+    }
+
+    fn append_event(tx: &Tx<'_>) {
+        let ids = SystemIdSource::new();
+        let actor = rikuri_ledger::tail(tx, 1).expect("tail")[0].actor_id;
+        let e = NewEvent {
+            event_id: EventId::generate(&ids).expect("id"),
+            event_type: EventType::new("task.planted").expect("type"),
+            status: EventStatus::Succeeded,
+            risk: RiskClass::NovelModification,
+            actor_id: actor,
+            project_id: None,
+            task_id: None,
+            run_id: None,
+            subject_ids: vec![],
+            input_refs: vec![],
+            result_refs: vec![],
+            security_decision_id: None,
+            cost_record_id: None,
+            idempotency_key: Some(IdempotencyKey::new("planted-key-00002").expect("key")),
+            caused_by: None,
+            metadata: Map::new(),
+        };
+        rikuri_ledger::append(tx, &e, SystemClock.now()).expect("planted append");
+    }
+
+    fn record_key(tx: &Tx<'_>) {
+        let last = rikuri_ledger::tail(tx, 1).expect("tail")[0].event_id;
+        rikuri_ledger::record(
+            tx,
+            &IdempotencyKey::new("planted-key-00001").expect("key"),
+            command::TASK_CREATE,
+            "planted-hash",
+            last,
+            &json!({"planted": true}),
+            SystemClock.now(),
+        )
+        .expect("planted record");
+    }
+
+    /// A planted defect: one write made through the seam.
+    type Plant = fn(&Tx<'_>);
+
+    const PLANTS: [(&str, Plant); 3] = [
+        ("object write", downgrade_task),
+        ("event append", append_event),
+        ("idempotency record", record_key),
+    ];
+
+    /// init and one `local_only` task, so every plant has something to hit.
+    fn seeded(home: &std::path::Path) -> (Kernel, Value) {
+        let k = open(home);
+        ok(k.handle(&Request::new(command::SYSTEM_INIT, json!({}))));
+        let create = Request::new(
+            command::TASK_CREATE,
+            json!({"title": "t", "privacy_class": "local_only"}),
+        )
+        .with_idempotency_key("key-create-0001");
+        let t = ok(k.handle(&create));
+        (k, t)
+    }
+
+    /// Why the planted command was not refused cleanly, if it was not.
+    fn refusal_problem(k: &Kernel, r: &Response, before: &Value) -> Option<String> {
+        let Some(e) = r.error.as_ref() else {
+            return Some(format!("not refused: {r:?}"));
+        };
+        if e.code != ErrorCode::Internal || !e.message.contains("outside the candidate check") {
+            return Some(format!("wrong refusal: {e:?}"));
+        }
+        if &snapshot(k) != before {
+            return Some("something was promoted".into());
+        }
+        k.quarantined().map(|q| format!("quarantined: {q}"))
+    }
+
+    /// Runs every plant (none stops the others), then reports them all.
+    fn each_plant(mut case: impl FnMut(&str, Plant) -> Option<String>) {
+        let problems: Vec<String> = PLANTS
+            .iter()
+            .filter_map(|&(what, f)| case(what, f).map(|p| format!("{what}: {p}")))
+            .collect();
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn a_write_after_the_check_is_refused() {
+        each_plant(|_, f| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let (k, t) = seeded(&dir.path().join("home"));
+            let start = Request::new(
+                command::TASK_START,
+                json!({"task_id": t["task_id"], "expected_version": t["version"]}),
+            )
+            .with_idempotency_key("key-start-00001");
+            let before = snapshot(&k);
+            plant::set(Place::AfterCheck, f);
+            let r = k.handle(&start);
+            plant::clear();
+            if let Some(p) = refusal_problem(&k, &r, &before) {
+                return Some(p);
+            }
+            let retried = k.handle(&start);
+            retried
+                .error
+                .map(|e| format!("honest retry refused: {e:?}"))
+        });
+    }
+
+    #[test]
+    fn a_write_while_answering_a_replay_is_refused() {
+        each_plant(|_, f| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let (k, _) = seeded(&dir.path().join("home"));
+            let create = Request::new(
+                command::TASK_CREATE,
+                json!({"title": "t", "privacy_class": "local_only"}),
+            )
+            .with_idempotency_key("key-create-0001");
+            let before = snapshot(&k);
+            plant::set(Place::Replay, f);
+            let r = k.handle(&create);
+            plant::clear();
+            if let Some(p) = refusal_problem(&k, &r, &before) {
+                return Some(p);
+            }
+            let again = k.handle(&create);
+            if !again.replayed || again.error.is_some() {
+                return Some(format!("honest replay failed: {again:?}"));
+            }
+            (snapshot(&k) != before).then(|| "honest replay changed state".into())
+        });
+    }
+
+    /// The seal itself never refuses an honest command: a full lifecycle
+    /// and a replay of each step pass with no plant.
+    #[test]
+    fn no_plant_no_refusal() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (k, t) = seeded(&dir.path().join("home"));
+        let start = Request::new(
+            command::TASK_START,
+            json!({"task_id": t["task_id"], "expected_version": t["version"]}),
+        )
+        .with_idempotency_key("key-start-00001");
+        let s = ok(k.handle(&start));
+        assert!(k.handle(&start).replayed);
+        let done = Request::new(
+            command::TASK_COMPLETE,
+            json!({"task_id": s["task_id"], "run_id": s["run_id"],
+                   "expected_version": s["version"],
+                   "outcome": "succeeded", "verification": "passed"}),
+        )
+        .with_idempotency_key("key-done-000001");
+        ok(k.handle(&done));
+        assert!(k.handle(&done).replayed);
+    }
 }
