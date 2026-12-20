@@ -12,6 +12,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -158,6 +159,98 @@ class DaemonRouteTests(unittest.TestCase):
     def test_identity_the_fixture_would_refuse_is_rejected_before_staging(self):
         with self.assertRaises(self.module.Refused):
             self.module.DaemonEndpoint(self.binary, "S00.12-E2-standalone", "1-1", stage_parent=self.stage_parent)
+
+
+FAKE = r"""#!{python} -I
+import json, os, sys, time
+args = sys.argv[1:]
+socket_dir = os.path.dirname(args[args.index("--socket") + 1])
+ready = {{"schema": 1, "status": "READY", "mode": "e2-fixture", "kernel_opened": False, "provider_calls": 0}}
+done = {{"schema": 1, "status": "COMPLETE", "mode": "e2-fixture", "model_responses": 3, "cancellation_acks": 1,
+        "requests_refused": 0, "kernel_opened": False, "provider_calls": 0, "cleanup_verified": True}}
+mode = {mode!r}
+if mode == "loose_ready":
+    ready["kernel_opened"] = 0
+print(json.dumps(ready), flush=True)
+time.sleep(0.2)
+if mode == "hang":
+    time.sleep(60)
+if mode == "plant":
+    open(os.path.join(socket_dir, "left-behind"), "w").close()
+if mode == "loose_complete":
+    done["cleanup_verified"] = 1
+print(json.dumps(done), flush=True)
+if mode == "extra_line":
+    print(json.dumps(done), flush=True)
+"""
+
+
+class FakeFixtureFailClosedTests(unittest.TestCase):
+    """First-party stand-ins that misbehave in one way each; the real fixture never does these."""
+
+    def setUp(self):
+        self.module = load("daemon_endpoint")
+        stage = tempfile.mkdtemp(prefix="e2-route-")
+        os.chmod(stage, 0o755)
+        self.stage_parent = Path(stage)
+        self.addCleanup(self.cleanup)
+
+    def cleanup(self):
+        # A refused close keeps staged files on purpose; the test removes its own stage as root.
+        subprocess.run([*self.module.root_prefix(), "/usr/bin/rm", "-rf", "--", str(self.stage_parent)], check=True)
+
+    def fake(self, mode):
+        path = self.stage_parent / f"fake-{mode}"
+        path.write_text(FAKE.format(python=sys.executable, mode=mode))
+        os.chmod(path, 0o555)
+        return self.module.DaemonEndpoint(path, "S00-12-E2-daemon-route", "1-1",
+                                          stage_parent=self.stage_parent, lifetime=1, grace=1)
+
+    def staged(self, endpoint):
+        return endpoint.stage.exists()
+
+    def test_loose_ready_types_are_refused(self):
+        endpoint = self.fake("loose_ready")
+        with self.assertRaises(self.module.Refused):
+            endpoint.start()
+
+    def test_loose_complete_types_are_refused(self):
+        endpoint = self.fake("loose_complete")
+        endpoint.start()
+        with self.assertRaises(self.module.Refused):
+            endpoint.close()
+        self.assertEqual(endpoint.receipts, [])
+
+    def test_a_trailing_report_line_is_refused(self):
+        endpoint = self.fake("extra_line")
+        endpoint.start()
+        with self.assertRaises(self.module.Refused):
+            endpoint.close()
+        self.assertEqual(endpoint.receipts, [])
+
+    def test_a_file_left_in_the_socket_directory_fails_and_is_kept(self):
+        endpoint = self.fake("plant")
+        endpoint.start()
+        with self.assertRaises(self.module.Refused):
+            endpoint.close()
+        self.assertTrue((endpoint.path.parent / "left-behind").exists() if os.geteuid() == 0 else self.staged(endpoint),
+                        "cleanup deleted something it did not stage")
+
+    def test_a_fixture_outliving_its_lifetime_is_refused_and_stopped(self):
+        endpoint = self.fake("hang")
+        endpoint.start()
+        began = time.monotonic()
+        with self.assertRaises(self.module.Refused):
+            endpoint.close()
+        self.assertLess(time.monotonic() - began, 15)
+        self.assertIsNotNone(endpoint.process.poll(), "overrunning fixture was left running")
+
+    def test_a_well_behaved_stand_in_completes(self):
+        endpoint = self.fake("ok")
+        endpoint.start()
+        endpoint.close()
+        self.assertEqual(len(endpoint.receipts), 4)
+        self.assertFalse(self.staged(endpoint))
 
 
 class ControllerRouteTests(unittest.TestCase):
