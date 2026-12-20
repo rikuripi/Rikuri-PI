@@ -47,7 +47,7 @@ Build items S00.01–S00.13 as worded in the Stage Plan. S00.12 (E2) includes th
 - [ ] E1 and E2 outcomes and the S00.13 admission probe recorded, each with a Build Record and probe output. E1: recorded 2026-10-13 (S00.11 below; Stage Plan experiment register). E2 and S00.13: open.
 - [x] Platform-neutral macOS core suite green: run 37864086595 on `main` (2026-10-08, after PR #20); latest [run 38006747795](https://github.com/rikuripi/Rikuri-PI/actions/runs/38006747795) on `main` after PR #24 (2026-10-09, including the crash matrix). Re-check at exit.
 - [x] Module Contracts for domain, storage, ledger and testkit: each crate's `README.md` (Template C), with `rikuri-api`, `rikurid` and `rikuri`; the gate's contract step checks all 7 (`CONTRACT checked 7 crate(s)` in [run 37974583233](https://github.com/rikuripi/Rikuri-PI/actions/runs/37974583233)). 2026-10-09.
-- [ ] ADR 0001–0004 accepted. ADR 0001 accepted 2026-10-07; 0002 and 0003 accepted 2026-10-08; 0004 Proposed (arrived with S00.07).
+- [x] ADR 0001–0004 accepted. ADR 0001 accepted 2026-10-07; 0002 and 0003 accepted 2026-10-08; 0004 accepted as written 2026-12-20 ([record](../../build-records/2026-12-20-adr-0004-acceptance.md)).
 - [ ] Required Build Records complete.
 - [ ] Required CI/full-gate green; smoke/running-system probe passed.
 - [ ] Relevant contract/property/replay/security suites green.

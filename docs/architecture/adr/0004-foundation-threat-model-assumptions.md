@@ -1,6 +1,6 @@
 # ADR-0004: Foundation threat model and trusted-computing-base assumptions
 
-Status: Proposed
+Status: Accepted by the owner on 2026-12-20 (project chat decision: "Accept as written"). Proposed 2026-10-05; text unchanged on acceptance. The assumptions bind; every protection below stays Not yet proven until its owning test passes.
 Date: 2026-10-05
 Owners: Henry Chen (product owner, accepts); Stage 00 implementer
 Related requirements/tests: Stage Plan S00.10, S00.12, S00.13; Architecture §7.3, §27.1, §27.12–27.14; [threat model](../../security/THREAT_MODEL.md); ADR 0000 (September 28 addenda); PRD §10
