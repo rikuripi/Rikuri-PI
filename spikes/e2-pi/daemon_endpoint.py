@@ -44,6 +44,12 @@ def as_root(args: list[str], timeout: int = 10) -> None:
         raise Refused("privileged staging step refused; no fallback")
 
 
+def exact(value: dict | None, expected: dict) -> bool:
+    """Same keys and values with the same JSON types: 0 is not false, 1 is not true."""
+    return (isinstance(value, dict) and set(value) == set(expected)
+            and all(type(value[k]) is type(v) and value[k] == v for k, v in expected.items()))
+
+
 def decode_line(line: bytes) -> dict:
     if len(line) > 4096 or not line.endswith(b"\n"):
         raise Refused("invalid fixture report framing")
@@ -56,7 +62,8 @@ def decode_line(line: bytes) -> dict:
 class DaemonEndpoint:
     """Same surface as broker.Broker: path, start(), close(), receipts, errors."""
 
-    def __init__(self, binary: Path, task: str, run: str, stage_parent: Path = Path("/run")):
+    def __init__(self, binary: Path, task: str, run: str, stage_parent: Path = Path("/run"),
+                 lifetime: float = LIFETIME, grace: float = 5):
         if not ID.fullmatch(task) or not ID.fullmatch(run):
             raise Refused("identity the fixture would refuse")
         if not binary.is_absolute() or binary.is_symlink() or not binary.is_file():
@@ -70,6 +77,7 @@ class DaemonEndpoint:
         self.process: subprocess.Popen | None = None
         self.ready_at: float | None = None
         self.staged = False
+        self.lifetime, self.grace = lifetime, grace
 
     def start(self) -> None:
         try:
@@ -77,6 +85,8 @@ class DaemonEndpoint:
             self.staged = True
             as_root(["/usr/bin/install", "-o", "0", "-g", "0", "-m", "0555", str(self.binary),
                      str(self.stage / "rikurid-e2-fixture")])
+            if fixture_sha256(self.stage / "rikurid-e2-fixture") != fixture_sha256(self.binary):
+                raise Refused("staged fixture differs from the built binary")
             as_root(["/usr/bin/install", "-d", "-o", str(PI_UID), "-g", str(PI_UID), "-m", "0700",
                      str(self.path.parent)])
             self.process = subprocess.Popen(
@@ -87,7 +97,7 @@ class DaemonEndpoint:
                 env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})
             ready, _, _ = select.select([self.process.stdout], [], [], 10)
             line = self.process.stdout.readline(4097) if ready else b""
-            if not line or decode_line(line) != READY:
+            if not line or not exact(decode_line(line), READY):
                 raise Refused("fixture endpoint did not report READY")
             self.ready_at = time.monotonic()
         except (Refused, OSError, ValueError, subprocess.SubprocessError):
@@ -99,15 +109,19 @@ class DaemonEndpoint:
         try:
             if self.process is None:
                 raise Refused("fixture endpoint never started")
-            remaining = LIFETIME + 5 - (time.monotonic() - (self.ready_at or time.monotonic()))
+            remaining = self.lifetime + self.grace - (time.monotonic() - (self.ready_at or time.monotonic()))
             try:
-                output, _ = self.process.communicate(timeout=max(remaining, 1))
+                self.process.wait(timeout=max(remaining, 1))
             except subprocess.TimeoutExpired:
+                self.stop()
                 raise Refused("fixture endpoint outlived its fixed lifetime")
+            # Read through the same buffered reader start() used, so nothing it buffered is lost.
+            output = self.process.stdout.read(8193)
+            self.process.stdout.close()
             lines = output.splitlines(keepends=True)
-            report = decode_line(lines[0]) if len(lines) == 1 else None
+            report = decode_line(lines[0]) if len(lines) == 1 and len(output) <= 8192 else None
             self.report = report
-            if self.process.returncode != 0 or report != COMPLETE:
+            if self.process.returncode != 0 or not exact(report, COMPLETE):
                 self.errors += 1
                 raise Refused("fixture grant incomplete or a request was refused")
             self.receipts = [{"sequence": i + 1, "operation": op, "source": "rikurid-e2-fixture"}
@@ -115,13 +129,21 @@ class DaemonEndpoint:
         finally:
             self.unstage()
 
+    def stop(self) -> None:
+        """Kill an overrunning fixture: the staged copy runs as Pi's UID, possibly under sudo."""
+        as_root(["/usr/bin/pkill", "-KILL", "-f", "--", re.escape(f"{self.stage}/rikurid-e2-fixture --e2-fixture ")])
+        try:
+            self.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
     def close_quietly(self) -> None:
         try:
             if self.process is not None and self.process.poll() is None:
                 try:
-                    self.process.communicate(timeout=LIFETIME + 5)
+                    self.process.wait(timeout=self.lifetime + self.grace)
                 except subprocess.TimeoutExpired:
-                    pass
+                    self.stop()
         finally:
             if self.process is not None and self.process.stdout is not None:
                 self.process.stdout.close()

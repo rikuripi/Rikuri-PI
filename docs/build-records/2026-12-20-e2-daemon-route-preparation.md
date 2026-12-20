@@ -5,7 +5,7 @@
 | Change | Point the contained Pi probe at the real `rikurid` fixture endpoint instead of the controller's Python broker, and prepare one manual hosted run |
 | Date | 2026-12-20 |
 | Author / agent session | Claude Code, project thread "Close out Stage 00 owner decisions" |
-| Branch / base | `claude/project-thread-wy8ll0` / `0c4dba0` |
+| Branch / base | `claude/e2-daemon-route-1797807811` / `0c4dba0` (first pushed by mistake to the merged `claude/project-thread-wy8ll0`; that PR #90 was closed and later merged with no changes) |
 | Stage Gate | Foundation-0 Stage 00, S00.12 / E2 follow-up |
 | Related | [ADR 0016](../architecture/adr/0016-e2-pi-inside-envelope.md) acceptance table row "Pi holds no provider key; model calls only through a `rikurid`-owned endpoint"; [fixture record](2026-12-04-e2-daemon-fixture-preparation.md); [standalone run](2026-12-03-e2-pi-standalone-run.md) |
 | Status | IN PROGRESS |
@@ -46,6 +46,15 @@
 - **Pass:** `E2_FIXTURE_BIN=… python3 -I -B spikes/e2-pi/test_daemon_route.py -v`, 7 tests, as root in a disposable cloud container (Linux 6.18, Python 3.13, Node 22), fixture built with `cargo build -p rikurid --features e2-fixture --bin rikurid-e2-fixture --locked --target-dir target/e2-fixture` on the pinned 1.98.1 toolchain. Includes Pi's own `wire-client.mjs` reading all four fixture replies as UID 65532, and UID 65533 refused with `EACCES` while the fixture counted no refused request. No ResourceWarning with `-W error::ResourceWarning`. No `/run/e2pi-*` or temp directories left.
 - **Pass:** `python3 -I -B spikes/e2-pi/test_e2.py` (15 tests) and `node --test spikes/e2-pi/test-wire.mjs` (2 tests). The route tests fail, not skip, without `E2_FIXTURE_BIN`.
 - **Not yet proven:** the hosted path itself: `sudo -n`, `setpriv` and Docker bind-mounting a socket under `/run` on the GitHub runner, Pi reaching the fixture from inside the container, and the 45-second lifetime being enough. Only the owner-dispatched run can show that.
-- Full gate, verifier and PR CI: below.
+- **Pass:** PR CI `Full gate (Ubuntu)` on `3e40f18` ([job](https://github.com/rikuripi/Rikuri-PI/actions/runs/50692260425/job/156421990827)) and on the owner's update-branch merge `0aa8d70` ([job](https://github.com/rikuripi/Rikuri-PI/actions/runs/50692519799/job/156422801171)). Required CI does not run `spikes/e2-pi` tests, so this is not evidence for the route tests. Local full gate: **Not yet proven** (gitleaks and cargo-deny are not installed in this container; not installed for this task).
+- **Verifier round 1: FAIL**, one Important finding: the fail-closed checks named in "Done when" (leftover files, exact READY, COMPLETE framing, lifetime) had no tests; hand mutants M1 (recursive delete of the stage), M4 (any READY accepted), M6 (last of several lines accepted) and M9 (no lifetime timeout) survived. Nits: loose JSON type comparison; COMPLETE could be lost in the buffered reader; an overrunning fixture was not stopped; the hash covered the workspace binary, not the staged copy; branch name wrong in this record.
+
+### Repair 1 (verifier round 1)
+
+- Red: `FakeFixtureFailClosedTests` committed first, 6 errors. Each first-party stand-in misbehaves one way: READY with `kernel_opened: 0`, COMPLETE with `cleanup_verified: 1`, a trailing second report line, a file planted in the socket directory, a hang past the lifetime, and one well-behaved stand-in. `lifetime` and `grace` became constructor parameters so the hang test takes seconds, not 50.
+- Fix: reports compare with exact JSON types; the COMPLETE line is read through the same buffered reader `start()` used; an overrunning fixture is killed (`pkill -KILL` matching only its own staged path) before the refusal; the staged copy's SHA-256 must equal the built binary's. Branch name corrected above.
+- **Pass:** 13 route tests (`-W error::ResourceWarning`), 15 unit tests. No processes, `/run/e2pi-*` or temp directories left.
+- Mutants re-run, each now killed and restored: M1 (1 failure), M4 (1 failure), M6 (1 failure), M9 (1 failure), loose types (2 failures).
+- Not fixed, recorded: an early container failure can be masked by the endpoint's own refusal while it waits out the fixture lifetime (the run still fails); a fifth request after the grant gets `ECONNREFUSED` and is not counted (the extension cannot form one); `broker_receipts` in the PASS receipt is derived from the fixture's COMPLETE report, labelled by its `source` field.
 
 ## 5. Close Out
