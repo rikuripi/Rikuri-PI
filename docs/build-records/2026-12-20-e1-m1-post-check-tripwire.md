@@ -9,7 +9,7 @@
 | Commits | This branch; the PR records the SHAs |
 | Stage Gate | [Stage 00](../stage-gates/foundation0/00-bootstrap-kernel.md#skipped--deferred), Skipped / Deferred row "E1 M1" |
 | Related ADR / requirement | [ADR 0005](../architecture/adr/0005-e1-transactional-state-evolution-for-kernel-transactions.md); [E1 record](2026-10-09-s00-11-e1-tse-spike.md#skipped--deferred--resequenced), M1 |
-| Status | IN PROGRESS |
+| Status | VERIFIED; AWAITING OWNER MERGE (high-risk) |
 
 ## Task Contract
 
@@ -46,9 +46,15 @@
 - Full gate at `9b1ed1f`, in this cloud container (no live node on this host): **Fail at `dependencies`**, which is not this change: `cargo deny` reports `serde`, `serde_core` and `serde_derive` 1.0.229 in `Cargo.lock` as **yanked** upstream (the same lock is on `main`). Every step before it passed (tools, gate-selftests, guard, format, build, clippy, test, smoke, crash-matrix). The five steps after it were run one by one at the same revision and passed (secrets, ratchet, contracts, crate-policy, scrap). `Full gate (Ubuntu)` on the PR is expected to fail the same way until the lock is updated in its own task.
 - Independent verifier round 1 (at `26b8dab`): **no Critical or Important finding**. Done-when (a)–(d) Pass; red commit rebuilt and seen failing; no test weakened; seam absent from a release binary. Hand mutants: deleting either seal, a seal that always passes, or ignoring the change count are each killed; ignoring the event or record mark survives (those marks are redundant with the change count). `cargo mutants` not installed, so not run (Not yet proven). Verdict NOT YET PROVEN only for Done-when (e), the yanked serde lock.
 - Minor findings: (1) `Window`'s comment claimed "any write" moves a mark, but DDL, `PRAGMA` and REPLACE-removed rows do not move the change count: comment corrected. (2) event and record marks redundant: documented as belt and braces. (3) a future savepoint rolled back after the check would be refused: documented. (4) README said "closed" before the merge: corrected. Documentation only; no code or test change, so no gate rerun is owed for them beyond PR CI.
+- Done-when (e): `main` (with PR #88) merged into this branch at `8acd285`; local `cargo deny check advisories` ok; `Full gate (Ubuntu)` **success** on that head, [run 50684811705](https://github.com/rikuripi/Rikuri-PI/actions/runs/50684811705/job/156398352067). The macOS job is skipped on PRs (self-hosted runner, runs on `main`). Its earlier success at `26b8dab` was a stale-cache false green on the dependency step (see the serde record), not evidence for (e).
 - Yanked serde: fixed in its own routine task, [PR #88](https://github.com/rikuripi/Rikuri-PI/pull/88) ([record](2026-12-20-serde-yanked.md)); this branch picks it up from `main` after it merges.
 
 ## 5. Close Out
+
+- Outcome: E1 M1 closed in code; Stage 00 record row updated, done when this PR merges.
+- Task artifacts: the serde task's scratch worktree removed after its PR merged; gitleaks and cargo-deny installed in this ephemeral container's home only (the README's pinned, checksum-verified binaries); verifier scratch copies removed by the verifier. No other task's files touched.
+- Usage: one cloud session, about one hour; one verifier round; one repair cycle.
+- Next: remaining Stage 00 items need the owner (ADR 0004 acceptance, E2/S00.12 runs, S00.13 on the reference host).
 
 ## Skipped / Deferred / Resequenced — visible, never silent
 
