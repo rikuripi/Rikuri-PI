@@ -29,9 +29,22 @@
 
 ## 2. Build
 
+- `apps/rikurid/src/kernel.rs`: `Window` (three marks) and `seal`. The replay branch seals from the start marks; the normal path closes the window right after the candidate check and seals it as the last step before the closure returns. A moved mark returns `internal` ("write outside the candidate check refused before promotion"), so `Store::write` rolls back. Production cost: one extra `total_changes`, one ledger tail and one `max(rowid)` per command.
+- Test seam: `kernel::plant`, `#[cfg(test)]` only, called at the two places M1 names.
+- Tests: `kernel::window_tests` (three plants × two places, plus a no-plant lifecycle), and `a_replay_reports_no_write` now replays all five consequential commands.
+- Docs: the `rikurid` Module Contract paragraph on the check's window; the Stage 00 record's M1 row.
+
 ## 3. Debug
 
+- Reproduced first: red commit `a659631` (tests and seam only). All six planted writes were committed (evidence log). Fix in its own commit `a523730`.
+- Repair cycle 1 of 2: the full gate's clippy step refused `[(&str, fn(&Tx<'_>)); 3]` (`type_complexity`). Fix `9b1ed1f` names the type (`type Plant`); test code changed only by that rename, no behaviour change.
+
 ## 4. Verify
+
+- Targeted: `cargo test -p rikurid --lib window_tests` 3 passed; `--test crash_point_placement` 2 passed.
+- Workspace `cargo test --workspace --locked`: all suites pass, 0 failed. Crash matrix (`--features crash-injection`): 7 passed.
+- Full gate at `9b1ed1f`, in this cloud container (no live node on this host): **Fail at `dependencies`**, which is not this change: `cargo deny` reports `serde`, `serde_core` and `serde_derive` 1.0.229 in `Cargo.lock` as **yanked** upstream (the same lock is on `main`). Every step before it passed (tools, gate-selftests, guard, format, build, clippy, test, smoke, crash-matrix). The five steps after it were run one by one at the same revision and passed (secrets, ratchet, contracts, crate-policy, scrap). `Full gate (Ubuntu)` on the PR is expected to fail the same way until the lock is updated in its own task.
+- Independent verifier: pending.
 
 ## 5. Close Out
 
@@ -39,8 +52,20 @@
 
 | Item | Disposition | Reason | Impact | Owner | Reactivation |
 |---|---|---|---|---|---|
+| Yanked `serde` 1.0.229 family in `Cargo.lock` | Not in scope; reported to the owner | Found by the gate's `dependencies` step; affects `main` too. A lock update is its own task (precedent: PR #50, PR #64) | `Full gate (Ubuntu)` fails at `dependencies` on any branch until fixed; this PR cannot merge before it | Henry Chen | Separate task: `cargo update -p serde` to 1.0.230 and its family |
 
 ## Evidence log
 
 ```
+# red, a659631: cargo test -p rikurid --lib window_tests
+test kernel::window_tests::no_plant_no_refusal ... ok
+test kernel::window_tests::a_write_while_answering_a_replay_is_refused ... FAILED
+test kernel::window_tests::a_write_after_the_check_is_refused ... FAILED
+  replay:      object write / event append / idempotency record: not refused (ok: true, replayed: true)
+  after check: object write / event append / idempotency record: not refused (ok: true, replayed: false)
+# green, a523730: 3 passed; crash_point_placement 2 passed; workspace 0 failed; crash_matrix 7 passed
+# full gate, 9b1ed1f:
+GATE tools/gate-selftests/guard/format/build/clippy/test/smoke/crash-matrix: PASS
+GATE dependencies: FAIL  error[yanked] serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229 (Cargo.lock, unchanged from main)
+secret-scan: no leaks found; RATCHET 0/0; CONTRACT checked 7; POLICY checked 7; SCRAP clean
 ```
