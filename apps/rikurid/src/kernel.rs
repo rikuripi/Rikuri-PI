@@ -1176,7 +1176,10 @@ mod window_tests {
         .expect("planted record");
     }
 
-    const PLANTS: [(&str, fn(&Tx<'_>)); 3] = [
+    /// A planted defect: one write made through the seam.
+    type Plant = fn(&Tx<'_>);
+
+    const PLANTS: [(&str, Plant); 3] = [
         ("object write", downgrade_task),
         ("event append", append_event),
         ("idempotency record", record_key),
@@ -1210,7 +1213,7 @@ mod window_tests {
     }
 
     /// Runs every plant (none stops the others), then reports them all.
-    fn each_plant(mut case: impl FnMut(&str, fn(&Tx<'_>)) -> Option<String>) {
+    fn each_plant(mut case: impl FnMut(&str, Plant) -> Option<String>) {
         let problems: Vec<String> = PLANTS
             .iter()
             .filter_map(|&(what, f)| case(what, f).map(|p| format!("{what}: {p}")))
