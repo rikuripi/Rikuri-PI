@@ -8,7 +8,7 @@
 | Branch / base | `claude/e2-daemon-route-1797807811` / `0c4dba0` (first pushed by mistake to the merged `claude/project-thread-wy8ll0`; that PR #90 was closed and later merged with no changes) |
 | Stage Gate | Foundation-0 Stage 00, S00.12 / E2 follow-up |
 | Related | [ADR 0016](../architecture/adr/0016-e2-pi-inside-envelope.md) acceptance table row "Pi holds no provider key; model calls only through a `rikurid`-owned endpoint"; [fixture record](2026-12-04-e2-daemon-fixture-preparation.md); [standalone run](2026-12-03-e2-pi-standalone-run.md) |
-| Status | IN PROGRESS |
+| Status | DONE (preparation); hosted run awaits owner merge and dispatch |
 
 ## 1. Plan — Task Contract
 
@@ -51,10 +51,19 @@
 
 ### Repair 1 (verifier round 1)
 
-- Red: `FakeFixtureFailClosedTests` committed first, 6 errors. Each first-party stand-in misbehaves one way: READY with `kernel_opened: 0`, COMPLETE with `cleanup_verified: 1`, a trailing second report line, a file planted in the socket directory, a hang past the lifetime, and one well-behaved stand-in. `lifetime` and `grace` became constructor parameters so the hang test takes seconds, not 50.
+- Red: `FakeFixtureFailClosedTests` committed first (`a49ab0d`), 6 errors, all the same missing `lifetime` parameter. With only that parameter added, 3 fail on behaviour (overrun, loose READY types, loose COMPLETE types); the other 3 are regression guards for behaviour the code already had (leftover file, trailing line, well-behaved stand-in). Each first-party stand-in misbehaves one way: READY with `kernel_opened: 0`, COMPLETE with `cleanup_verified: 1`, a trailing second report line, a file planted in the socket directory, a hang past the lifetime, and one well-behaved stand-in. `lifetime` and `grace` became constructor parameters so the hang test takes seconds, not 50.
 - Fix: reports compare with exact JSON types; the COMPLETE line is read through the same buffered reader `start()` used; an overrunning fixture is killed (`pkill -KILL` matching only its own staged path) before the refusal; the staged copy's SHA-256 must equal the built binary's. Branch name corrected above.
-- **Pass:** 13 route tests (`-W error::ResourceWarning`), 15 unit tests. No processes, `/run/e2pi-*` or temp directories left.
+- **Pass:** 13 route tests, 15 unit tests. Under `-W error::ResourceWarning` the overrun test prints an ignored unclosed-reader warning (the timeout path leaves `stdout` open); it does not fail the run. No processes, `/run/e2pi-*` or temp directories left.
 - Mutants re-run, each now killed and restored: M1 (1 failure), M4 (1 failure), M6 (1 failure), M9 (1 failure), loose types (2 failures).
 - Not fixed, recorded: an early container failure can be masked by the endpoint's own refusal while it waits out the fixture lifetime (the run still fails); a fifth request after the grant gets `ECONNREFUSED` and is not counted (the extension cannot form one); `broker_receipts` in the PASS receipt is derived from the fixture's COMPLETE report, labelled by its `source` field.
 
+- **Verifier follow-up: PASS**, no open Important finding. It confirmed the red state, re-ran M1, M4, M6, M9, a variant of M9 with `stop()` removed, and the loose-type mutant (all killed), and showed live that `stop()`'s `pkill` killed only this endpoint's process with three near-match decoys left running. Nits for the backlog: the ResourceWarning above; `stop()` reports "privileged staging step refused" if the fixture exits between the timeout and the kill (still fails closed); mutants outside round 1's scope survive (dropping `exact()`'s key-set check, the staged-copy hash check, or narrowing of the `pkill` pattern).
+- **Pass:** PR CI `Full gate (Ubuntu)` on `d94a1d8` ([job](https://github.com/rikuripi/Rikuri-PI/actions/runs/50694140614/job/156427917942)).
+
 ## 5. Close Out
+
+**DONE** for preparation: route tests, red-first evidence, one verifier round plus its follow-up, and PR CI all pass. Repair cycles used: 1 of 2. Review rounds used: 1 plus its follow-up. High-risk, so the owner merges. Usage: one builder session and one verifier; cost not metered here.
+
+Not done, and not authorized by this task: the hosted run (the owner dispatches it after merging, with `execute-reviewed-daemon-route`), E2/S00.12 acceptance, moving the Rust adapter item to S04.02 in the plan records, and the keep/drop decision on the spike code including `broker.py`.
+
+**Next:** after the owner's run, record its evidence and the E2 acceptance with the S04.02 move the owner chose.
