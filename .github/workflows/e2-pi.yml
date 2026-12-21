@@ -1,38 +1,66 @@
 {
-  "name": "E2 pinned standalone Pi (manual; separate execution approval)",
+  "name": "E2 contained Pi via the rikurid fixture endpoint (manual; separate execution approval)",
   "on": {
     "workflow_dispatch": {
       "inputs": {
         "authorization": {
-          "description": "Execute the reviewed contained Pi probe only after explicit owner authorization",
+          "description": "Execute the reviewed contained Pi probe against rikurid-e2-fixture only after explicit owner authorization",
           "required": true,
           "type": "choice",
           "default": "DO_NOT_RUN",
-          "options": ["DO_NOT_RUN", "execute-reviewed-standalone"]
+          "options": [
+            "DO_NOT_RUN",
+            "execute-reviewed-daemon-route"
+          ]
         }
       }
     }
   },
-  "permissions": {"contents": "read"},
-  "concurrency": {"group": "e2-pi-standalone", "cancel-in-progress": false},
+  "permissions": {
+    "contents": "read"
+  },
+  "concurrency": {
+    "group": "e2-pi-daemon-route",
+    "cancel-in-progress": false
+  },
   "jobs": {
     "probe": {
-      "name": "Exact-profile admission then contained Pi RPC probe",
-      "if": "${{ github.event_name == 'workflow_dispatch' && github.repository == 'rikuripi/Rikuri-PI' && github.ref == 'refs/heads/main' && github.actor == 'rikuripi' && inputs.authorization == 'execute-reviewed-standalone' }}",
+      "name": "Exact-profile admission then contained Pi RPC probe via rikurid-e2-fixture",
+      "if": "${{ github.event_name == 'workflow_dispatch' && github.repository == 'rikuripi/Rikuri-PI' && github.ref == 'refs/heads/main' && github.actor == 'rikuripi' && inputs.authorization == 'execute-reviewed-daemon-route' }}",
       "runs-on": "ubuntu-24.04",
-      "timeout-minutes": 10,
+      "timeout-minutes": 20,
       "steps": [
         {
           "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-          "with": {"persist-credentials": false}
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Install the pinned Rust toolchain (rust-toolchain.toml)",
+          "run": "rustup toolchain install && rustc --version"
+        },
+        {
+          "name": "Build the feature-gated rikurid E2 fixture (no kernel, no provider)",
+          "run": "cargo build -p rikurid --features e2-fixture --bin rikurid-e2-fixture --locked --target-dir target/e2-fixture"
         },
         {
           "name": "First-party unit fixtures only (not Pi or admission evidence)",
           "run": "python3 -I -B spikes/e2-pi/test_e2.py -v"
         },
         {
+          "name": "Real fixture route tests: UID 65532 gets the grant, other UIDs are refused",
+          "env": {
+            "E2_FIXTURE_BIN": "${{ github.workspace }}/target/e2-fixture/debug/rikurid-e2-fixture"
+          },
+          "run": "python3 -I -B spikes/e2-pi/test_daemon_route.py -v"
+        },
+        {
           "name": "Admit the exact envelope, then execute pinned Pi; refuse any mismatch",
-          "env": {"E2_EXECUTION_AUTHORIZATION": "${{ inputs.authorization }}"},
+          "env": {
+            "E2_EXECUTION_AUTHORIZATION": "${{ inputs.authorization }}",
+            "E2_FIXTURE_BIN": "${{ github.workspace }}/target/e2-fixture/debug/rikurid-e2-fixture"
+          },
           "run": "python3 -I -B spikes/e2-pi/controller.py --run"
         }
       ]

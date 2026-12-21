@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Mapping
 
 WORKFLOW_REF = "rikuripi/Rikuri-PI/.github/workflows/e2-pi.yml@refs/heads/main"
-TASK = "S00.12-E2-standalone"
+TASK = "S00-12-E2-daemon-route"  # Fixture identities allow only [A-Za-z0-9_-].
 
 
 class Refused(Exception):
@@ -23,7 +23,7 @@ def require_context(env: Mapping[str, str]) -> None:
     expected = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Linux",
                 "RUNNER_ARCH": "X64", "GITHUB_REPOSITORY": "rikuripi/Rikuri-PI", "GITHUB_REF": "refs/heads/main",
                 "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_WORKFLOW_REF": WORKFLOW_REF,
-                "GITHUB_ACTOR": "rikuripi", "E2_EXECUTION_AUTHORIZATION": "execute-reviewed-standalone"}
+                "GITHUB_ACTOR": "rikuripi", "E2_EXECUTION_AUTHORIZATION": "execute-reviewed-daemon-route"}
     if any(env.get(k) != v for k, v in expected.items()):
         raise Refused("not the approved E2 manual workflow")
     if not re.fullmatch(r"[0-9a-f]{40}", env.get("GITHUB_SHA", "")) or any(
@@ -86,7 +86,7 @@ def run(env: Mapping[str, str]) -> dict:
     sys.path.insert(0, str(here))
     import artifact
     import runtime_profile as pi_profile
-    from broker import Broker
+    import daemon_endpoint
     from probe import CHECKS
     from rpc import JsonProcess
     sources = {name: here / name for name in pi_profile.FILES}
@@ -94,6 +94,12 @@ def run(env: Mapping[str, str]) -> dict:
         raise Refused("invalid first-party source")
     hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in sources.items()}
     run_id = f"{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}"
+    workspace = Path(env.get("GITHUB_WORKSPACE", ""))
+    fixture = Path(env.get("E2_FIXTURE_BIN", ""))
+    if (not workspace.is_absolute() or fixture != workspace / "target/e2-fixture/debug/rikurid-e2-fixture"
+            or fixture.is_symlink() or not fixture.is_file()):
+        raise Refused("missing the workflow-built rikurid-e2-fixture")
+    fixture_sha256 = daemon_endpoint.fixture_sha256(fixture)
     scratch_root = Path(env["RUNNER_TEMP"])
     if not scratch_root.is_absolute() or not scratch_root.is_dir():
         raise Refused("invalid runner scratch")
@@ -114,7 +120,8 @@ def run(env: Mapping[str, str]) -> dict:
         docker(["pull", "--platform=linux/amd64", pi_profile.IMAGE], 180)
         canary = scratch / "host-canary"
         canary.write_text(uuid.uuid4().hex)
-        broker = Broker(scratch / "model.sock", TASK, run_id, 65532)
+        # The model route is the rikurid-built fixture, run as Pi's UID outside the container.
+        broker = daemon_endpoint.DaemonEndpoint(fixture, TASK, run_id)
         name = "e2-pi-" + uuid.uuid4().hex
         created = False
         wire = None
@@ -147,13 +154,17 @@ def run(env: Mapping[str, str]) -> dict:
             cleanup_resources(wire, docker, name, created, broker)
         if broker.errors or [r["operation"] for r in broker.receipts] != ["tool", "result", "cancel", "cancel_seen"]:
             raise Refused("model grant or cancellation receipt failed")
+        if daemon_endpoint.fixture_sha256(fixture) != fixture_sha256:
+            raise Refused("fixture binary changed during the run")
         if any(hashlib.sha256(sources[n].read_bytes()).hexdigest() != digest for n, digest in hashes.items()):
             raise Refused("read-only experiment source changed")
-        return {"schema": 1, "status": "PASS", "claim": "contained Pi driveability probe only",
+        return {"schema": 1, "status": "PASS", "claim": "contained Pi driveability probe via the rikurid-built fixture endpoint only",
                 "task_id": TASK, "profile_id": pi_profile.PROFILE_ID, "run_id": env["GITHUB_RUN_ID"],
                 "attempt": env["GITHUB_RUN_ATTEMPT"], "revision": env["GITHUB_SHA"],
                 "image": pi_profile.IMAGE, "pi_archive_sha256": artifact.SHA256, "source_sha256": hashes,
                 "admission": admission, "pi": result, "fixture_model_responses": 3, "broker_receipts": broker.receipts,
+                "model_route": "rikurid-e2-fixture", "model_route_report": broker.report,
+                "fixture_sha256": fixture_sha256,
                 "provider_calls": 0, "pi_executed": True, "cleanup_verified": True,
                 "e2_complete": False, "reference_host_admitted": False}
 
