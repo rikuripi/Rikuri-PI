@@ -1048,8 +1048,8 @@ type EdgeKey = (RelationType, Node, Node);
 /// What makes two relations the same edge: the type and its ends, in either
 /// order for a mutual type.
 fn edge_key(kind: RelationType, from: Node, to: Node) -> EdgeKey {
-    if kind.is_mutual() && to < from {
-        (kind, to, from)
+    if kind.is_mutual() {
+        (kind, from.min(to), from.max(to))
     } else {
         (kind, from, to)
     }

@@ -475,6 +475,11 @@ mod tests {
         ] {
             assert!(is_invalid(check_language(bad)), "{bad}");
         }
+        // 35 characters in all is the limit, each subtag being sound
+        let longest = "en-abcdefgh-abcdefgh-abcdefgh-abcde";
+        assert_eq!(longest.len(), 35);
+        assert!(check_language(longest).is_ok());
+        assert!(is_invalid(check_language(&format!("{longest}f"))));
         assert!(is_invalid(check_language(&format!(
             "en-{}",
             "a".repeat(40)
