@@ -65,4 +65,37 @@ Changes to existing tests: none loosened. `crash_matrix.rs`, `t00_09_cli_matches
 
 ## 4. Verify
 
-@@VERIFY@@
+Run in this cloud container, which has no live node. Revision `725e97a` unless stated.
+
+| Done when | Result | Evidence |
+| --- | --- | --- |
+| Each command works through the real binaries; same envelopes as in-process | Pass | `knowledge_subcommands_give_the_same_envelopes` (every subcommand and option through the real `rikuri`); a hand run of the production `rikuri` and `rikurid`, including a daemon restart, health `healthy` |
+| SIGKILL at each crash point of each write | Pass | `s01_14_kill_9_at_every_point_of_every_knowledge_write_then_one_effect`: 10 writes at 4 points, 40 cells; the in-process twin also checks where each point sits |
+| No words in the ledger, an idempotency record or the log | Pass | `the_owners_words_stay_out_of_history`; each crash-matrix cell searches the ledger and the real daemon's log |
+| A write that differs from its spec is refused; drift is found both ways and quarantines | Pass | `src/kernel/knowledge_check_tests.rs` (6 tests); `the_replay_finds_every_kind_of_drift`, `the_replay_finds_events_that_cannot_have_happened` |
+| An older home opens, gains the tables and stays healthy | Pass | `an_older_home_gains_the_tables_and_stays_healthy`; the build at `2fd41b5` and this one, alternating on one home: old, new, old, new, healthy each time |
+| Full gate | Pass | `scripts/quality/full-gate.sh`: PASS, 15 steps |
+| No surviving mutant in a check | Pass after one repair | `cargo mutants` 27.1.0 on the changed lines, whole workspace's tests: 170 mutants, 125 caught, 40 unviable, 5 missed. All 5 were in the candidate check's own preconditions, which had no test. Two tests added; the 17 mutants of that kind rerun: 17 caught |
+| Independent verifier | See below | |
+
+The mutation run used default features: with `crash-injection` on, health is Degraded by design and the parity tests refuse it. The 40 unviable ones replace a function by a `Default` its type does not have.
+
+T01.17 and T01.18 are covered for what exists now (one owner, no sources, nothing derived through the daemon), so neither they nor S01.14 are ticked in the Stage Plan.
+
+### Independent verifier
+
+@@VERIFIER@@
+
+## 5. Close Out
+
+- Usage: one cloud session; one repair cycle (the missing precondition tests).
+- Task artifacts: the scratch homes, the worktree of the earlier build and the mutation output were removed. `gitleaks`, `cargo-deny` and `cargo-mutants` are installed only in this container.
+- Next: the owner's choice on correcting a relation; then the next Stage 01 item the plan allows.
+
+## Skipped / Deferred / Resequenced — visible, never silent
+
+| Item | Disposition | Reason | Impact | Owner | Reactivation |
+|---|---|---|---|---|---|
+| Correcting a relation's strength or period | Waiting for the owner's choice | A product decision (asked 2026-12-22) | A relation can be accepted or rejected, not corrected | OB1 | Their answer; needs a schema version 2 if a second row is kept |
+| Imported and derived relations through the daemon | Deferred | No importer or extractor exists | None yet | S01.03 to S01.05 | With the first importer |
+| Replay cost at scale | Deferred | T01.20 measures it with the E7 harness | Opening and health grow with the store | T01.20 | T01.20 |
