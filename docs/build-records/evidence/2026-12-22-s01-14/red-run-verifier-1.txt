@@ -1,0 +1,13 @@
+# Red run for the first verifier pass's findings, before the fix (cargo test -p rikuri-knowledge --locked --test knowledge_contract)
+test acceptance_needs_a_reviewer_and_a_review_cannot_be_erased ... FAILED
+test an_imported_relation_waits_for_a_person_and_survives_rebuilds ... FAILED
+test every_knowledge_table_names_a_space_and_an_author ... FAILED
+thread 'acceptance_needs_a_reviewer_and_a_review_cannot_be_erased' panicked at crates/rikuri-knowledge/tests/knowledge_contract.rs:2490:9:
+no reviewer: UPDATE rel SET status = 'accepted'
+thread 'an_imported_relation_waits_for_a_person_and_survives_rebuilds' panicked at crates/rikuri-knowledge/tests/knowledge_contract.rs:2437:5:
+  left: Accepted
+ right: Proposed
+thread 'every_knowledge_table_names_a_space_and_an_author' panicked at crates/rikuri-knowledge/tests/knowledge_contract.rs:2509:13:
+concept_alias.created_by
+test result: FAILED. 44 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.20s
+error: test failed, to rerun pass `-p rikuri-knowledge --test knowledge_contract`

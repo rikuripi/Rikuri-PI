@@ -2412,6 +2412,105 @@ fn a_stored_permille_above_1000_is_corrupt() {
     assert!(matches!(r, Err(KnowledgeError::Corrupt(_))), "{r:?}");
 }
 
+// ------------------------------------------------ verifier round 1
+
+/// ADR 0017: received content "cannot raise its own … accepted status".
+#[test]
+fn an_imported_relation_waits_for_a_person_and_survives_rebuilds() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let x = claim(&w, &sa, w.space_a, "x", w.a);
+    let y = claim(&w, &sa, w.space_a, "y", w.a);
+    let imported = relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Contradicts,
+            Node::Claim(x.id),
+            Node::Claim(y.id),
+            RelationOrigin::Imported,
+            w.b,
+        ),
+    )
+    .unwrap();
+    assert_eq!(imported.status, RelationStatus::Proposed);
+    let opposing = || {
+        w.store
+            .read(|tx| rikuri_knowledge::opposing_claims(tx, &sa, x.id))
+            .unwrap()
+            .len()
+    };
+    assert_eq!(opposing(), 0, "an import alone is not an opposing view");
+    // a rebuild removes its own proposals only
+    let r = w
+        .store
+        .write(|tx| {
+            rikuri_knowledge::regenerate_derived(
+                tx,
+                &sa,
+                &w.ids,
+                now(),
+                w.space_a,
+                "extractor-v1",
+                &[],
+            )
+        })
+        .unwrap();
+    assert_eq!(r.removed, 0);
+    let stored = w
+        .store
+        .read(|tx| rikuri_knowledge::get_relation(tx, &sa, imported.id))
+        .unwrap();
+    assert_eq!(stored, Some(imported.clone()));
+    w.store
+        .write(|tx| {
+            rikuri_knowledge::review_relation(
+                tx,
+                &sa,
+                now(),
+                imported.id,
+                ReviewDecision::Accept,
+                w.a,
+            )
+        })
+        .unwrap();
+    assert_eq!(opposing(), 1);
+}
+
+#[test]
+fn acceptance_needs_a_reviewer_and_a_review_cannot_be_erased() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let x = claim(&w, &sa, w.space_a, "x", w.a);
+    let y = claim(&w, &sa, w.space_a, "y", w.a);
+    let guess = relate(&w, &sa, &derived(&w, RelationType::Supports, x.id, y.id)).unwrap();
+    for status in ["accepted", "rejected"] {
+        let sql = format!("UPDATE rel SET status = '{status}'");
+        assert!(raw(&w, &sql).is_err(), "no reviewer: {sql}");
+    }
+    w.store
+        .write(|tx| {
+            rikuri_knowledge::review_relation(tx, &sa, now(), guess.id, ReviewDecision::Reject, w.a)
+        })
+        .unwrap();
+    let erase = "UPDATE rel SET status = 'proposed', reviewed_by = NULL, reviewed_at_ms = NULL";
+    assert!(raw(&w, erase).is_err(), "a rejection must not be undone");
+}
+
+/// Stage Plan S01.14: "every knowledge row carries `space_id` and
+/// `created_by`".
+#[test]
+fn every_knowledge_table_names_a_space_and_an_author() {
+    let w = world().unwrap();
+    for table in ["concept", "concept_alias", "claim", "rel"] {
+        let cols = w.store.read(|tx| columns(tx, table)).unwrap();
+        for needed in ["space_id", "created_by"] {
+            assert!(cols.iter().any(|(c, _)| c == needed), "{table}.{needed}");
+        }
+    }
+}
+
 // ------------------------------------------------ coverage, 2026-12-22
 
 /// Tries to change every column of every knowledge table with an UPDATE. A
