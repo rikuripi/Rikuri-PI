@@ -262,7 +262,7 @@ impl Spec<'_, '_> {
     ) {
         let id = id.into();
         match actual {
-            None => problems.push(format!("{id} is not in the owner's space")),
+            None => problems.push(format!("{id} is not in a space of the owner")),
             Some(actual) => expect(problems, id.to_string(), expected, actual),
         }
     }
@@ -419,7 +419,7 @@ impl Spec<'_, '_> {
                 now.sort();
                 if now != expected {
                     problems.push(format!(
-                        "{id}'s aliases are not the earlier ones and this one"
+                        "the aliases of {id} are not the earlier ones and this one"
                     ));
                 }
                 Self::row(problems, *id, was, concept(*id)?.as_ref());

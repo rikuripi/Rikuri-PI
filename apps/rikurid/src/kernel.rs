@@ -1182,6 +1182,9 @@ pub(crate) mod plant {
 }
 
 #[cfg(test)]
+mod knowledge_check_tests;
+
+#[cfg(test)]
 mod window_tests {
     //! E1 M1 (owned debt, Stage 00 record): a write, an event append or an
     //! idempotency record made after the candidate check, or anything

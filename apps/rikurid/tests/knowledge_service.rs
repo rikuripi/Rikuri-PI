@@ -16,108 +16,116 @@ use rikurid::crash::{CrashPoint, NoCrash, Progress};
 use rikurid::{Idempotency, Kernel, KernelConfig};
 use serde_json::{Value, json};
 
-fn open_with(home: &Path, crash: Box<dyn rikurid::crash::CrashHook>) -> Kernel {
-    Kernel::open(
-        home,
-        KernelConfig {
-            ids: Box::new(SystemIdSource::new()),
-            clock: Box::new(SystemClock),
-            crash,
-            idempotency: Idempotency::Enforced,
-        },
-    )
-    .expect("kernel opens")
-}
+/// Fixtures and helpers. A `cfg(test)` module, so clippy's
+/// allow-unwrap-in-tests applies to them as to the tests themselves.
+#[cfg(test)]
+mod support {
+    use super::*;
 
-struct World {
-    _dir: tempfile::TempDir,
-    k: Kernel,
-    n: std::cell::Cell<u32>,
-}
+    pub fn open_with(home: &Path, crash: Box<dyn rikurid::crash::CrashHook>) -> Kernel {
+        Kernel::open(
+            home,
+            KernelConfig {
+                ids: Box::new(SystemIdSource::new()),
+                clock: Box::new(SystemClock),
+                crash,
+                idempotency: Idempotency::Enforced,
+            },
+        )
+        .expect("kernel opens")
+    }
 
-/// An initialized home, without a knowledge space.
-fn initialized() -> World {
-    let dir = tempfile::tempdir().unwrap();
-    let k = open_with(&dir.path().join("home"), Box::new(NoCrash));
-    ok(k.handle(&Request::new(command::SYSTEM_INIT, json!({}))));
-    World {
-        _dir: dir,
-        k,
-        n: std::cell::Cell::new(0),
+    pub struct World {
+        pub _dir: tempfile::TempDir,
+        pub k: Kernel,
+        pub n: std::cell::Cell<u32>,
     }
-}
 
-/// An initialized home with the owner's space.
-fn world() -> World {
-    let w = initialized();
-    w.done(command::SPACE_CREATE, json!({"name": "Personal"}));
-    w
-}
+    /// An initialized home, without a knowledge space.
+    pub fn initialized() -> World {
+        let dir = tempfile::tempdir().unwrap();
+        let k = open_with(&dir.path().join("home"), Box::new(NoCrash));
+        ok(k.handle(&Request::new(command::SYSTEM_INIT, json!({}))));
+        World {
+            _dir: dir,
+            k,
+            n: std::cell::Cell::new(0),
+        }
+    }
 
-fn ok(r: Response) -> Value {
-    assert!(r.error.is_none(), "refused: {r:?}");
-    r.result.unwrap_or(Value::Null)
-}
+    /// An initialized home with the owner's space.
+    pub fn world() -> World {
+        let w = initialized();
+        w.done(command::SPACE_CREATE, json!({"name": "Personal"}));
+        w
+    }
 
-fn code(r: &Response) -> &'static str {
-    r.error.as_ref().map_or("ok", |e| e.code.as_str())
-}
+    pub fn ok(r: Response) -> Value {
+        assert!(r.error.is_none(), "refused: {r:?}");
+        r.result.unwrap_or(Value::Null)
+    }
 
-impl World {
-    fn write(&self, cmd: &str, params: Value) -> Response {
-        self.n.set(self.n.get() + 1);
-        let key = format!("knowledge-{:06}", self.n.get());
-        self.k
-            .handle(&Request::new(cmd, params).with_idempotency_key(&key))
+    pub fn code(r: &Response) -> &'static str {
+        r.error.as_ref().map_or("ok", |e| e.code.as_str())
     }
-    fn done(&self, cmd: &str, params: Value) -> Value {
-        ok(self.write(cmd, params))
-    }
-    fn read(&self, cmd: &str, params: Value) -> Value {
-        ok(self.k.handle(&Request::new(cmd, params)))
-    }
-    fn concept(&self, label: &str) -> Value {
-        self.done(command::CONCEPT_CREATE, json!({"label": label}))["concept_id"].clone()
-    }
-    fn claim(&self, text: &str, about: &[&Value]) -> Value {
-        self.done(
-            command::CLAIM_CREATE,
-            json!({"text": text, "claim_type": "fact", "subjects": about}),
-        )["claim_id"]
-            .clone()
-    }
-    fn relation(&self, kind: &str, from: &Value, to: &Value) -> Value {
-        self.done(
-            command::RELATION_CREATE,
-            json!({"relation_type": kind, "from": from, "to": to}),
-        )["relation_id"]
-            .clone()
-    }
-    /// The first column of `sql`, as text.
-    fn rows(&self, sql: &str) -> Vec<String> {
-        self.k
-            .store()
-            .read(|tx| -> Result<Vec<String>, StorageError> {
-                let mut st = tx.prepare(sql)?;
-                let rows = st.query_map([], |r| r.get::<_, String>(0))?;
-                Ok(rows.collect::<Result<_, _>>()?)
-            })
-            .unwrap()
-    }
-    fn clean(&self) {
-        let problems = self.k.check_consistency().problems;
-        assert!(problems.is_empty(), "{problems:?}");
-    }
-}
 
-fn names(v: &Value, list: &str, field: &str) -> Vec<String> {
-    v[list]
-        .as_array()
-        .unwrap_or(&vec![])
-        .iter()
-        .map(|r| r[field].as_str().unwrap_or_default().to_owned())
-        .collect()
+    impl World {
+        pub fn write(&self, cmd: &str, params: Value) -> Response {
+            self.n.set(self.n.get() + 1);
+            let key = format!("knowledge-{:06}", self.n.get());
+            self.k
+                .handle(&Request::new(cmd, params).with_idempotency_key(&key))
+        }
+        pub fn done(&self, cmd: &str, params: Value) -> Value {
+            ok(self.write(cmd, params))
+        }
+        pub fn read(&self, cmd: &str, params: Value) -> Value {
+            ok(self.k.handle(&Request::new(cmd, params)))
+        }
+        pub fn concept(&self, label: &str) -> Value {
+            self.done(command::CONCEPT_CREATE, json!({"label": label}))["concept_id"].clone()
+        }
+        pub fn claim(&self, text: &str, about: &[&Value]) -> Value {
+            self.done(
+                command::CLAIM_CREATE,
+                json!({"text": text, "claim_type": "fact", "subjects": about}),
+            )["claim_id"]
+                .clone()
+        }
+        pub fn relation(&self, kind: &str, from: &Value, to: &Value) -> Value {
+            self.done(
+                command::RELATION_CREATE,
+                json!({"relation_type": kind, "from": from, "to": to}),
+            )["relation_id"]
+                .clone()
+        }
+        /// The first column of `sql`, as text.
+        pub fn rows(&self, sql: &str) -> Vec<String> {
+            self.k
+                .store()
+                .read(|tx| -> Result<Vec<String>, StorageError> {
+                    let mut st = tx.prepare(sql)?;
+                    let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+                    Ok(rows.collect::<Result<_, _>>()?)
+                })
+                .unwrap()
+        }
+        pub fn clean(&self) {
+            let problems = self.k.check_consistency().problems;
+            assert!(problems.is_empty(), "{problems:?}");
+        }
+    }
+
+    pub fn names(v: &Value, list: &str, field: &str) -> Vec<String> {
+        v[list]
+            .as_array()
+            .unwrap_or(&vec![])
+            .iter()
+            .map(|r| r[field].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
 }
+use support::*;
 
 #[test]
 fn concepts_are_found_by_any_name_and_merges_are_reversible() {

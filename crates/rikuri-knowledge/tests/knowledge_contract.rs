@@ -2134,6 +2134,74 @@ fn a_long_chain_of_merges_still_resolves() {
     );
 }
 
+/// The kernel's replay reads every row of every space, each with what it
+/// needs to compare: a concept's aliases and the status a merge set aside.
+#[test]
+fn an_audit_reads_every_row_of_every_space() {
+    use rikuri_knowledge::AuditRow;
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let kept = concept(&w, &sa, w.space_a, "kept", w.a);
+    let theirs = concept(&w, &sb, w.space_b, "theirs", w.b);
+    let dup = w
+        .store
+        .write(|tx| {
+            let new = NewConcept {
+                status: ConceptStatus::Candidate,
+                ..new_concept(w.space_a, "dup", w.a)
+            };
+            let dup = rikuri_knowledge::create_concept(tx, &sa, &w.ids, now(), &new)?;
+            for alias in ["one", "two"] {
+                rikuri_knowledge::add_alias(tx, &sa, now(), kept.id, alias, "en", w.a)?;
+            }
+            rikuri_knowledge::merge_concepts(tx, &sa, dup.id, kept.id)?;
+            Ok::<_, KnowledgeError>(dup.id)
+        })
+        .unwrap();
+    let audit = || {
+        w.store.read(|tx| {
+            let mut rows = vec![];
+            rikuri_knowledge::audit(tx, |r| rows.push(r)).map(|()| rows)
+        })
+    };
+    let rows = audit().unwrap();
+    let spaces = rows.iter().filter(|r| matches!(r, AuditRow::Space(_)));
+    assert_eq!(spaces.count(), 2);
+    let mut concepts: Vec<_> = rows
+        .iter()
+        .filter_map(|r| match r {
+            AuditRow::Concept { concept, aliases } => {
+                Some((concept.id, *aliases, concept.status_before_merge))
+            }
+            _ => None,
+        })
+        .collect();
+    concepts.sort();
+    let mut expected = vec![
+        (kept.id, 2, None),
+        (theirs.id, 0, None),
+        (dup, 0, Some(ConceptStatus::Candidate)),
+    ];
+    expected.sort();
+    assert_eq!(concepts, expected);
+
+    // a merge pointer without the status it set aside is not trusted
+    w.store
+        .write(|tx| -> Result<(), rikuri_storage::StorageError> {
+            Ok(tx.execute_batch(
+                "PRAGMA ignore_check_constraints = ON;
+                 UPDATE concept SET premerge_status = NULL WHERE label = 'dup';
+                 PRAGMA ignore_check_constraints = OFF;",
+            )?)
+        })
+        .unwrap();
+    assert!(matches!(audit(), Err(KnowledgeError::Corrupt(_))));
+    let undo = w
+        .store
+        .write(|tx| rikuri_knowledge::unmerge_concept(tx, &sa, dup));
+    assert!(matches!(undo, Err(KnowledgeError::Corrupt(_))), "{undo:?}");
+}
+
 #[test]
 fn a_merge_loop_in_a_damaged_store_is_corrupt_not_endless() {
     let w = world().unwrap();
