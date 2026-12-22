@@ -242,6 +242,16 @@ mod support {
         insert_sql("claim", &cols)
     }
 
+    /// A table's columns: name and declared type.
+    pub fn columns(
+        tx: &rikuri_storage::Tx<'_>,
+        table: &str,
+    ) -> Result<Vec<(String, String)>, KnowledgeError> {
+        let mut stmt = tx.prepare("SELECT name, type FROM pragma_table_info(?1) ORDER BY cid")?;
+        let rows = stmt.query_map([table], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     fn merge_columns(cols: &mut Vec<(String, String)>, set: &[(&str, String)]) {
         for (name, value) in set {
             match cols.iter_mut().find(|(c, _)| c == name) {
@@ -2065,6 +2075,315 @@ fn the_author_of_a_row_is_recorded_and_returned() {
         .unwrap()
         .unwrap();
     assert_eq!(back, c);
+}
+
+// ------------------------------------------------ defects found 2026-12-22
+
+#[test]
+fn a_long_chain_of_merges_still_resolves() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    // each concept is merged into the next one: every step is allowed, so
+    // the chain can grow without limit
+    let chain: Vec<ConceptId> = (0..80)
+        .map(|i| concept(&w, &sa, w.space_a, &format!("c{i}"), w.a).id)
+        .collect();
+    for pair in chain.windows(2) {
+        w.store
+            .write(|tx| rikuri_knowledge::merge_concepts(tx, &sa, pair[0], pair[1]))
+            .unwrap();
+    }
+    let survivor = w
+        .store
+        .read(|tx| rikuri_knowledge::resolve_concept(tx, &sa, chain[0]))
+        .unwrap();
+    assert_eq!(survivor, chain.last().copied());
+    let found = w
+        .store
+        .read(|tx| rikuri_knowledge::find_concepts(tx, &sa, "c0", 10))
+        .unwrap();
+    assert_eq!(
+        found.iter().map(|c| Some(c.id)).collect::<Vec<_>>(),
+        vec![chain.last().copied()]
+    );
+}
+
+#[test]
+fn a_merge_loop_in_a_damaged_store_is_corrupt_not_endless() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let x = concept(&w, &sa, w.space_a, "x", w.a);
+    let y = concept(&w, &sa, w.space_a, "y", w.a);
+    for (from, into) in [(x.id, y.id), (y.id, x.id)] {
+        raw(
+            &w,
+            &format!(
+                "UPDATE concept SET status = 'merged', merged_into = '{into}', \
+                 premerge_status = 'accepted' WHERE concept_id = '{from}'"
+            ),
+        )
+        .unwrap();
+    }
+    let r = w
+        .store
+        .read(|tx| rikuri_knowledge::resolve_concept(tx, &sa, x.id));
+    assert!(matches!(r, Err(KnowledgeError::Corrupt(_))), "{r:?}");
+}
+
+#[test]
+fn relations_follow_a_merge_like_claims_do() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let c: Vec<ConceptId> = ["main", "dup", "older dup", "other"]
+        .iter()
+        .map(|l| concept(&w, &sa, w.space_a, l, w.a).id)
+        .collect();
+    let (main, dup, older, other) = (c[0], c[1], c[2], c[3]);
+    let uses = |from: ConceptId, to: ConceptId| {
+        relate(
+            &w,
+            &sa,
+            &new_rel(
+                w.space_a,
+                RelationType::Uses,
+                Node::Concept(from),
+                Node::Concept(to),
+                RelationOrigin::Human,
+                w.a,
+            ),
+        )
+        .unwrap()
+        .id
+    };
+    let r1 = uses(older, other);
+    let r2 = uses(other, dup);
+    let r3 = uses(main, other);
+    // both ends inside the merged group: listed once, not twice
+    let r4 = uses(main, dup);
+    let of = |id: ConceptId, limit: u32| {
+        w.store
+            .read(|tx| rikuri_knowledge::relations_of(tx, &sa, Node::Concept(id), limit))
+            .unwrap()
+            .iter()
+            .map(|r| r.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of(main, 10), vec![r3, r4]);
+    let merge = |from: ConceptId, into: ConceptId| {
+        w.store
+            .write(|tx| rikuri_knowledge::merge_concepts(tx, &sa, from, into))
+            .unwrap();
+    };
+    merge(older, dup);
+    merge(dup, main);
+    // asked about the survivor or a merged concept, the answer is the same
+    assert_eq!(of(main, 10), vec![r1, r2, r3, r4]);
+    assert_eq!(of(older, 10), vec![r1, r2, r3, r4]);
+    assert_eq!(of(main, 2), vec![r1, r2]);
+    // the rows keep the ends they were written with
+    let row = w
+        .store
+        .read(|tx| rikuri_knowledge::get_relation(tx, &sa, r1))
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.from, Node::Concept(older));
+    // undoing the merge undoes the redirect
+    w.store
+        .write(|tx| rikuri_knowledge::unmerge_concept(tx, &sa, dup))
+        .unwrap();
+    assert_eq!(of(main, 10), vec![r3, r4]);
+    assert_eq!(of(dup, 10), vec![r1, r2, r4]);
+}
+
+/// Every table, copied onto itself with one value changed: `INSERT OR
+/// REPLACE` deletes the old row and writes a new one, so an UPDATE trigger
+/// alone does not protect it.
+#[test]
+fn rows_cannot_be_rewritten_by_replace_either() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let c = concept(&w, &sa, w.space_a, "c", w.a);
+    let k = w
+        .store
+        .write(|tx| {
+            rikuri_knowledge::create_claim(
+                tx,
+                &sa,
+                &w.ids,
+                now(),
+                &new_claim(w.space_a, "original", &[c.id], w.a),
+            )
+        })
+        .unwrap();
+    let k2 = claim(&w, &sa, w.space_a, "k2", w.a);
+    w.store
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "alias", "en"))
+        .unwrap();
+    relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Uses,
+            Node::Claim(k.id),
+            Node::Claim(k2.id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    )
+    .unwrap();
+    // an owner whose space holds nothing: no foreign key protects that row
+    let lone = ActorId::generate(&w.ids).unwrap();
+    w.store
+        .write(|tx| rikuri_knowledge::create_personal_space(tx, &w.ids, now(), lone, "empty"))
+        .unwrap();
+    // (table, the columns to change, their new values)
+    let cases: Vec<(&str, Vec<(&str, String)>)> = vec![
+        ("space", vec![("name", "'forged'".into())]),
+        ("space", vec![("space_id", "space_id || 'X'".into())]),
+        ("concept", vec![("created_by", format!("'{}'", w.b))]),
+        ("concept_alias", vec![("created_at_ms", "5".into())]),
+        ("claim", vec![("text", "'forged'".into())]),
+        ("claim_subject", vec![]),
+        ("rel", vec![("created_by", format!("'{}'", w.b))]),
+        // a new ID on an edge that exists
+        ("rel", vec![("rel_id", "rel_id || 'X'".into())]),
+    ];
+    let dump = |table: &str| {
+        w.store
+            .read(|tx| -> Result<Vec<String>, KnowledgeError> {
+                let cols = columns(tx, table)?;
+                let list: Vec<String> = cols.iter().map(|c| format!("quote({})", c.0)).collect();
+                let mut stmt = tx.prepare(&format!(
+                    "SELECT {} FROM {table} ORDER BY 1",
+                    list.join(" || '|' || ")
+                ))?;
+                let rows = stmt.query_map([], |r| r.get(0))?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            })
+            .unwrap()
+    };
+    for (table, change) in &cases {
+        let before = dump(table);
+        let cols = w.store.read(|tx| columns(tx, table)).unwrap();
+        let values: Vec<String> = cols
+            .iter()
+            .map(|(name, _)| {
+                change
+                    .iter()
+                    .find(|(c, _)| c == name)
+                    .map_or_else(|| name.clone(), |(_, v)| v.clone())
+            })
+            .collect();
+        let sql = format!(
+            "INSERT OR REPLACE INTO {table} SELECT {} FROM {table} ORDER BY rowid DESC LIMIT 1",
+            values.join(", ")
+        );
+        assert!(raw(&w, &sql).is_err(), "must be refused: {sql}");
+        assert_eq!(dump(table), before, "{sql}");
+    }
+    assert_eq!(count(&w, "rel"), 1);
+}
+
+#[test]
+fn a_mutual_relation_is_one_edge_in_either_direction() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let x = claim(&w, &sa, w.space_a, "x", w.a);
+    let y = claim(&w, &sa, w.space_a, "y", w.a);
+    let regen = |props: &[NewRelation<'_>]| {
+        w.store
+            .write(|tx| {
+                rikuri_knowledge::regenerate_derived(
+                    tx,
+                    &sa,
+                    &w.ids,
+                    now(),
+                    w.space_a,
+                    "extractor-v1",
+                    props,
+                )
+            })
+            .unwrap()
+    };
+    for kind in [RelationType::Contradicts, RelationType::RelatedTo] {
+        let forward = derived(&w, kind, x.id, y.id);
+        let backward = derived(&w, kind, y.id, x.id);
+        // both directions in one run are one proposal
+        let r = regen(&[forward.clone(), backward.clone()]);
+        assert_eq!((r.inserted, r.kept), (1, 0), "{kind}");
+        // turning it round neither adds a row nor drops the old one
+        let r = regen(std::slice::from_ref(&backward));
+        assert_eq!((r.inserted, r.kept, r.removed), (0, 1, 0), "{kind}");
+        let row = w
+            .store
+            .read(|tx| rikuri_knowledge::relations_of(tx, &sa, Node::Claim(x.id), 10))
+            .unwrap()
+            .into_iter()
+            .find(|r| r.kind == kind)
+            .unwrap();
+        w.store
+            .write(|tx| {
+                rikuri_knowledge::review_relation(
+                    tx,
+                    &sa,
+                    now(),
+                    row.id,
+                    ReviewDecision::Reject,
+                    w.a,
+                )
+            })
+            .unwrap();
+        // a rejected edge does not come back the other way round
+        let r = regen(std::slice::from_ref(&backward));
+        assert_eq!((r.inserted, r.kept, r.removed), (0, 1, 0), "{kind}");
+        assert!(
+            matches!(
+                relate(&w, &sa, &backward),
+                Err(KnowledgeError::AlreadyExists(_))
+            ),
+            "{kind}"
+        );
+        // and the schema holds the same rule for raw SQL
+        let sql = rel_insert(
+            &w,
+            "rel_BACK",
+            y.id,
+            x.id,
+            &[("rel_type", format!("'{kind}'"))],
+        );
+        assert!(raw(&w, &sql).is_err(), "{sql}");
+        // start clean for the next kind
+        assert_eq!(regen(&[]).removed, 0);
+    }
+    // a directed relation still has two directions
+    for (from, to) in [(x.id, y.id), (y.id, x.id)] {
+        relate(&w, &sa, &derived(&w, RelationType::Supports, from, to)).unwrap();
+    }
+}
+
+#[test]
+fn a_stored_permille_above_1000_is_corrupt() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let k = claim(&w, &sa, w.space_a, "k", w.a);
+    w.store
+        .write(|tx| -> Result<(), KnowledgeError> {
+            tx.execute_batch(
+                "PRAGMA ignore_check_constraints = ON; DROP TRIGGER claim_content_immutable;",
+            )?;
+            tx.execute(
+                "UPDATE claim SET confidence_permille = 1001, confidence_by = asserted_by",
+                [],
+            )?;
+            tx.execute_batch("PRAGMA ignore_check_constraints = OFF;")?;
+            Ok(())
+        })
+        .unwrap();
+    let r = w
+        .store
+        .read(|tx| rikuri_knowledge::get_claim(tx, &sa, k.id));
+    assert!(matches!(r, Err(KnowledgeError::Corrupt(_))), "{r:?}");
 }
 
 // ------------------------------------------------ property: isolation
