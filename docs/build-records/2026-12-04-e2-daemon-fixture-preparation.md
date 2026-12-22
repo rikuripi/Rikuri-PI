@@ -5,7 +5,7 @@
 | Date | 2026-12-04 |
 | Branch / base | `feat/e2-daemon-fixture` / `428cc7a80d185d6dadd32bf11cdf3f493f936323` |
 | Item / risk | S00.12 E2 bounded follow-up / high-risk authority-boundary preparation |
-| Status | NEEDS_OWNER_DECISION — review repair tested; mandatory mutation-tool environment unavailable |
+| Status | CLOSED by the owner (2026-12-22) with a known gap: the full mutation run was never completed ([decision](#owner-decision-2026-12-22)) |
 
 ## 1. Plan — Task Contract
 
@@ -58,3 +58,10 @@ The first bullets below describe initial frozen-code checks at `0301fb9`/`933a21
 **NEEDS_OWNER_DECISION**, not ready to merge: the working first-party artifact and review repair are tested, but mandatory full mutation verification and the independent correction follow-up are not complete. Do not treat a green ordinary CI check or hand-picked mutations as permission to merge. Proposed next task: prepare an approved, pinned isolated mutation-verification environment (or use an owner-supplied approved one), run the required scope, then consume the one follow-up review on this PR.
 
 E2/S00.12 remains open; feature fixture ownership does not establish production policy/budget service, actual Pi routing or the Stage 04 adapter contract. No new Pi run, deployment or tooling/isolation waiver is authorized. Revert this preparation PR to remove the feature/tests and restore the narrow documentation references; no deployed runtime changes.
+
+### Owner decision, 2026-12-22
+
+The owner agreed (project thread "Wrap up Stage 00", "Ok" to the proposal) to close this record with the gap noted, because the endpoint is a test-only fixture and E2 has since been [accepted](2026-12-22-e2-acceptance.md). The text above is kept as history.
+
+- **Still not proven:** full changed-line mutation coverage of the fixture. The evidence is the eight hand-picked mutants above.
+- **What this does not do:** it does not waive mutation testing for any other change, and it does not promote the fixture. If its code is ever reused for the production endpoint (Stage 04), that change needs its own mutation run and review.

@@ -1,5 +1,7 @@
 # S00.13 runbook: Ubuntu sandbox backend admission probe (rootless Podman, OpenShell)
 
+> **PAUSED at step 3, December 22, 2026. Do not install OpenShell 0.1.12.** Two critical advisories cover it (GHSA-g344-x5pr-jph6, GHSA-3wpq-8cfx-pc7f), fixed in 0.1.13, which ships no `.deb` and no Podman driver. Steps 1 and 2 were reported passing on the reference machine. The pinned version and hashes below must be updated before this resumes.
+
 | Field | Value |
 | --- | --- |
 | Item | Stage Plan S00.13, Foundation-0 Stage 00 |

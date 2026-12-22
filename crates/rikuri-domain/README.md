@@ -82,7 +82,7 @@ last_attempt / last_success / last_error / consecutive_failures / work_completed
 - [x] seams with deterministic fixtures: `IdSource`, `Clock` and `CrashHook` are implemented by `rikuri-testkit` (S00.08), whose own suite pins them (including ADR 0001's ID properties for `FixtureIds`). Domain keeps three local fixtures: `tests/id_properties.rs` injects arbitrary ULIDs from proptest, which `FixtureIds` does not produce; the unit-test fixtures in `src/id.rs` and `src/deletion.rs` cannot use the kit, because a crate's own unit tests would compile a second copy of domain through it (integration tests would not)
 - [x] the crash vocabulary: `Progress`'s text form (the stop marker contract) and the crash points' wire names — `tests/crash_progress.rs`
 - [x] invariant/property tests (`tests/id_properties.rs`)
-- [ ] replay/golden fixtures — N/A until events exist (S00.06)
+- [ ] replay/golden fixtures — N/A: no nondeterministic path; event replay is tested through `rikurid` (T00.12)
 - [x] integration/smoke — through its real callers `rikuri-storage`, `rikuri-ledger` and `rikurid` (S00.05–S00.07, PR #20: T00.09 and the smoke)
 
 ## Documentation / help entry points

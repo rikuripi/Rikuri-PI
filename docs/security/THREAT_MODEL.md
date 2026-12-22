@@ -82,6 +82,8 @@ Existing AISecurity detectors, policy vocabulary, audit and vault components are
 
 Managed retention and forgetting cover admitted Rikuri-controlled stores and restore paths. They cannot revoke already disclosed external copies or guarantee erasure of unmanaged originals/exports. Encryption at rest does not prevent an authorized running process from reading exposed plaintext. State these limits before users entrust sensitive material.
 
+Stage 00 evidence, reconciled December 22, 2026. **Corruption:** kill -9 at the Stage 00 crash points leaves no change or the whole change, with no duplicate effect (W1, [run 37885121628](https://github.com/rikuripi/Rikuri-PI/actions/runs/37885121628)); backup, restore and forget are not built. **Harness with host authority:** Pi ran inside the admitted profile with its model route served only by a `rikurid` test endpoint and no provider key (E2, [run 50975041771](https://github.com/rikuripi/Rikuri-PI/actions/runs/50975041771)); the production endpoint and adapter are Stage 04. **Backend approval channel, container-engine access and backend assurance:** Not yet proven; they wait for S00.13. Every other row waits for the stage it names.
+
 ## 7. Maintaining trust
 
 Before enabling a sensitive feature, link its assets, permissions, platform/configuration, observed boundary/failure/recovery evidence and remaining limits. Explain data access and destinations in ordinary language, with a usable stop/revoke path. Security health must reflect actual required protection; a live daemon alone is insufficient.
