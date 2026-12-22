@@ -2,8 +2,9 @@
 //! every row is the one its events say, and every row an event created is
 //! there. Problems name IDs and fields, never the owner's words.
 //!
-//! What the ledger does not record (a label, a claim's text, a relation's
-//! strength) cannot be compared; the schema makes those columns immutable.
+//! What the ledger does not record (a name, label, alias or claim's text, a
+//! relation's strength) cannot be compared. The schema refuses an update of
+//! those columns, but not a row deleted and written again with other words.
 
 use std::collections::BTreeMap;
 
@@ -36,7 +37,8 @@ enum Now {
         status: ConceptStatus,
         merged_into: Option<ConceptId>,
         status_before_merge: Option<ConceptStatus>,
-        aliases: u64,
+        /// When and by whom each was added, sorted.
+        aliases: Vec<(Timestamp, ActorId)>,
     },
     Claim {
         superseded_by: Option<AnyId>,
@@ -84,7 +86,7 @@ impl KnowledgeHistory {
                     status: text("status")?.parse().ok()?,
                     merged_into: None,
                     status_before_merge: None,
-                    aliases: 0,
+                    aliases: vec![],
                 },
             )),
             "claim.created" => Some((
@@ -137,14 +139,18 @@ impl KnowledgeHistory {
                     status,
                     merged_into: None,
                     status_before_merge,
-                    aliases,
+                    mut aliases,
                 },
-            ) => Now::Concept {
-                status,
-                merged_into: None,
-                status_before_merge,
-                aliases: aliases + 1,
-            },
+            ) => {
+                aliases.push((e.recorded_at, e.actor_id));
+                aliases.sort();
+                Now::Concept {
+                    status,
+                    merged_into: None,
+                    status_before_merge,
+                    aliases,
+                }
+            }
             (
                 "concept.merged",
                 Now::Concept {

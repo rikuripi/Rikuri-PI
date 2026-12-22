@@ -18,7 +18,7 @@ The concept layer of Rikuri's knowledge: spaces that own knowledge, concepts wit
 - Regeneration of derived relations by extractor (`regenerate_derived`): new edges proposed, existing edges in any state left alone, a rejected edge never reproposed, unreviewed rows of the same extractor that are no longer proposed removed, human, imported and reviewed rows never touched.
 - Lookups by label, concept, claim and edge use an index beyond the space (query-plan test), so their cost follows the answer and not the size of the space.
 - Privacy inheritance: a claim is at least as private as its subject concepts and a relation at least as private as its ends (PRD SEC-023); the class and an optional deletion unit are columns of every concept, claim and relation. Aliases and claim subjects follow the row they belong to.
-- An integrity read for the kernel (`audit`): every row of every space, decoded, with each concept's alias count. It is the one read that takes no scope, because `rikurid`'s replay must also see rows no scope reaches. Its rows are never returned to a caller.
+- An integrity read for the kernel (`audit`): every row of every space, decoded, with when and by whom each of a concept's aliases was added. It is the one read that takes no scope, because `rikurid`'s replay must also see rows no scope reaches. Its rows are never returned to a caller.
 - Input rules: bounded labels, aliases, names, claim text and tags; language tags; permille range; period order.
 
 ## Must not own

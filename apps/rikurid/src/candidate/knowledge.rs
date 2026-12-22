@@ -267,8 +267,9 @@ impl Spec<'_, '_> {
         }
     }
 
-    /// A new row's deletion unit must be its own: present, and no other
-    /// object's or named row's, so forgetting it forgets nothing else.
+    /// A new row's deletion unit must be its own: present, and not that of
+    /// an object or of a row the command names. A unit shared with any other
+    /// knowledge row is not looked for (no index; Build Record, Deferred).
     fn own_unit(
         &self,
         id: impl Into<AnyId>,

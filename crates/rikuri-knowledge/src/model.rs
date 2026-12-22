@@ -239,8 +239,8 @@ pub enum AuditRow {
     Space(Space),
     Concept {
         concept: Concept,
-        /// How many aliases it has.
-        aliases: u64,
+        /// When and by whom each of its aliases was added, sorted.
+        aliases: Vec<(Timestamp, ActorId)>,
     },
     Claim(Claim),
     Relation(Relation),

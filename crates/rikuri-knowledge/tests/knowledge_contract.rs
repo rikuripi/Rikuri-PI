@@ -2171,16 +2171,16 @@ fn an_audit_reads_every_row_of_every_space() {
         .iter()
         .filter_map(|r| match r {
             AuditRow::Concept { concept, aliases } => {
-                Some((concept.id, *aliases, concept.status_before_merge))
+                Some((concept.id, aliases.clone(), concept.status_before_merge))
             }
             _ => None,
         })
         .collect();
     concepts.sort();
     let mut expected = vec![
-        (kept.id, 2, None),
-        (theirs.id, 0, None),
-        (dup, 0, Some(ConceptStatus::Candidate)),
+        (kept.id, vec![(now(), w.a); 2], None),
+        (theirs.id, vec![], None),
+        (dup, vec![], Some(ConceptStatus::Candidate)),
     ];
     expected.sort();
     assert_eq!(concepts, expected);

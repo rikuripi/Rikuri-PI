@@ -1405,16 +1405,20 @@ pub fn audit(tx: &Tx<'_>, mut f: impl FnMut(AuditRow)) -> Result<(), KnowledgeEr
             created_at: Timestamp(at),
         }));
     }
-    let mut stmt = tx.prepare(&format!(
-        "SELECT {CONCEPT_COLS}, (SELECT count(*) FROM concept_alias a
-             WHERE a.concept_id = concept.concept_id) FROM concept"
-    ))?;
-    for raw in stmt.query_map([], |r| Ok((read_concept(r)?, r.get::<_, i64>(11)?)))? {
-        let (raw, aliases) = raw?;
-        f(AuditRow::Concept {
-            concept: decode_concept(raw)?,
-            aliases: u64::try_from(aliases).unwrap_or(0),
-        });
+    let mut added =
+        tx.prepare("SELECT created_at_ms, created_by FROM concept_alias WHERE concept_id = ?1")?;
+    let mut stmt = tx.prepare(&format!("SELECT {CONCEPT_COLS} FROM concept"))?;
+    for raw in stmt.query_map([], read_concept)? {
+        let concept = decode_concept(raw?)?;
+        let mut aliases = vec![];
+        for alias in added.query_map(params![concept.id.to_string()], |r| {
+            Ok((r.get(0)?, r.get::<_, String>(1)?))
+        })? {
+            let (at, by) = alias?;
+            aliases.push((Timestamp(at), parse("alias author", &by)?));
+        }
+        aliases.sort();
+        f(AuditRow::Concept { concept, aliases });
     }
     let mut stmt = tx.prepare(&format!("SELECT {CLAIM_COLS} FROM claim"))?;
     for raw in stmt.query_map([], read_claim)? {
