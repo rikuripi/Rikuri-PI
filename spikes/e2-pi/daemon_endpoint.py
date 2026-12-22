@@ -26,6 +26,9 @@ COMPLETE = {"schema": 1, "status": "COMPLETE", "mode": "e2-fixture", "model_resp
 LIFETIME = 45  # The fixture's own fixed serving lifetime, seconds after READY.
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SETPRIV = "/usr/bin/setpriv"
+# Root-owned, on the root filesystem. Not /run: Ubuntu mounts it noexec, and run 50964638864
+# failed there with "setpriv: failed to execute ...: Permission denied".
+STAGE_PARENT = Path("/var/lib/rikuri-e2-pi")
 
 
 class Refused(RuntimeError):
@@ -62,13 +65,14 @@ def decode_line(line: bytes) -> dict:
 class DaemonEndpoint:
     """Same surface as broker.Broker: path, start(), close(), receipts, errors."""
 
-    def __init__(self, binary: Path, task: str, run: str, stage_parent: Path = Path("/run"),
+    def __init__(self, binary: Path, task: str, run: str, stage_parent: Path = STAGE_PARENT,
                  lifetime: float = LIFETIME, grace: float = 5):
         if not ID.fullmatch(task) or not ID.fullmatch(run):
             raise Refused("identity the fixture would refuse")
         if not binary.is_absolute() or binary.is_symlink() or not binary.is_file():
             raise Refused("invalid fixture binary")
         self.binary, self.task, self.run = binary, task, run
+        self.stage_parent = stage_parent
         self.stage = stage_parent / f"e2pi-{uuid.uuid4().hex}"
         self.path = self.stage / "sock" / "model.sock"
         self.receipts: list[dict] = []
@@ -81,6 +85,15 @@ class DaemonEndpoint:
         self.stderr_tail = ""
 
     def start(self) -> None:
+        if not self.stage_parent.is_absolute():
+            raise Refused("staging location must be absolute")
+        if not self.stage_parent.exists():
+            as_root(["/usr/bin/install", "-d", "-o", "0", "-g", "0", "-m", "0755", str(self.stage_parent)])
+        parent = self.stage_parent.lstat()
+        if self.stage_parent.is_symlink() or not self.stage_parent.is_dir() or parent.st_mode & 0o022:
+            raise Refused("staging location must be a real directory writable only by its owner")
+        if os.statvfs(self.stage_parent).f_flag & os.ST_NOEXEC:
+            raise Refused("staging location is mounted noexec; the fixture could not be executed there")
         try:
             as_root(["/usr/bin/install", "-d", "-o", "0", "-g", "0", "-m", "0755", str(self.stage)])
             self.staged = True

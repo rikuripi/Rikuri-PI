@@ -30,6 +30,14 @@
 
 ## 3. Build
 
+- Red first (`test(e2): red tests…` commit): the real-fixture route tests now stage at the endpoint's own default location (`STAGE_PARENT`) instead of a test directory, and assert that location allows programs and is not `/run`; a new test mounts a real `noexec` tmpfs and requires a refusal that names `noexec` with nothing staged. Before the fix: 7 errors (`STAGE_PARENT` missing) and the `noexec` test failing with only "fixture endpoint start refused; no fallback".
+- Fix in `daemon_endpoint.py`: `STAGE_PARENT = /var/lib/rikuri-e2-pi` (root filesystem), created root-owned `0755` if missing; before staging, refuse a parent that is a symlink, not a directory, group/world-writable, or mounted `noexec`, with a reason that names it. The parent directory is left in place (empty); each run's `e2pi-<uuid>` stage below it is removed as before.
+- Test change with reason: `DaemonRouteTests` no longer stage under a temporary directory, so the hosted route tests now exercise the exact location the controller uses. Their leftover check compares the `e2pi-*` entries before and after.
+
 ## 4. Verify
+
+- **Pass:** `test_daemon_route.py` 19 tests with the real fixture (root, disposable container), `test_e2.py` 15, `test-wire.mjs` 2, `git diff --check`. No mounts, processes, stages or temp directories left.
+- Hand mutants, each killed and restored: default location back to `/run` (1 failure); `noexec` check removed (1 failure).
+- **Not yet proven locally:** that `/var/lib` on the hosted runner allows programs. The workflow's route-test step checks it on the runner before the probe step runs.
 
 ## 5. Close Out
