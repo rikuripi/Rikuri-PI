@@ -9,7 +9,7 @@
 | Commits | This branch; the PR records the SHAs |
 | Stage Gate | [Stage 00](../stage-gates/foundation0/00-bootstrap-kernel.md#skipped--deferred), Skipped / Deferred row "E1 M1" |
 | Related ADR / requirement | [ADR 0005](../architecture/adr/0005-e1-transactional-state-evolution-for-kernel-transactions.md); [E1 record](2026-10-09-s00-11-e1-tse-spike.md#skipped--deferred--resequenced), M1 |
-| Status | VERIFIED; AWAITING OWNER MERGE (high-risk) |
+| Status | COMPLETE — verified; merged in PR #87 (`6d2ff09`), 2026-12-20 |
 
 ## Task Contract
 

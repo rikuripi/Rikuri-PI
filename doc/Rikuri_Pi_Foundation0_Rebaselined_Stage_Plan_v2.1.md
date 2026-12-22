@@ -94,7 +94,7 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 - [x] S00.09 Module Contracts for the four crates that exist (domain, storage, ledger, testkit)
 - [x] S00.10 ADR 0001–0004 (ID format, SQLite current-state model, ledger + idempotency, threat-model assumptions)
 - [x] S00.11 E1 spike: simplest implementation of the Transactional State Evolution invariant for kernel transactions (see Experiment register); later components extend the crash matrix
-- [x] S00.12 E2 spike: Pi headless driveability, 2 days, throwaway branch. Also decide harness placement: Pi runs inside the envelope, or its built-in file/shell tools and extension loading are disabled and proven disabled; Pi's model provider is a `rikurid`-owned endpoint and Pi holds no provider key (Architecture §13.1)
+- [x] S00.12 E2 spike: Pi headless driveability, 2 days, throwaway branch. Also decide harness placement: Pi runs inside the envelope, or its built-in file/shell tools and extension loading are disabled and proven disabled; Pi's model provider is a `rikurid`-owned endpoint and Pi holds no provider key (Architecture §13.1) *December 22, 2026 (owner): accepted; the no-Pi-types / Rust adapter item moved to S04.02.*
 - [ ] S00.13 Time-box the initial Ubuntu backend admission probe to one day on the exact reference installation: evaluate pinned OpenShell first under default host protections; record versions/images, required privileges/services, filesystem/network evidence, license/advisories, operational cost and remaining qualification work. Record `proposal_approval_mode` pinned to manual at gateway scope and whether the worker's `policy.local` proposal route can be blocked; the account running the backend controller (dedicated service account or rootless engine) and proof that the accounts for `rikurid`/Pi/model servers are outside root-equivalent groups (`docker`, `lxd`); and the supervisor's reach to host loopback services. If incomplete, leave admission open and re-estimate. A native Linux/bubblewrap alternative needs an explicit decision and equivalent evidence; never weaken host-wide security or fall back to unrestricted execution. The September 28 host smoke test is input, not completion of this item.
 
 **Adopt (do not build)**
@@ -121,7 +121,7 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 - [x] T00.10 Smoke checks a content marker in `state.show`, not just process liveness
 - [x] T00.11 Module Contract check: every crate in `crates/` has a contract file with owns/must-not-own/health
 
-- [x] T00.12 CLI task → repository → ledger preserves stable task/run/event IDs, typed outcome and verification links across crash/replay; missing required references fail validation. Sensitive payloads remain deletion-governed references.
+- [x] T00.12 CLI task → repository → ledger preserves stable task/run/event IDs, typed outcome and verification links across crash/replay; missing required references fail validation. Sensitive payloads remain deletion-governed references. *December 22, 2026: the deletion-governed part is only partly proven until forget exists (Stage 01).*
 
 **Stage 00 exit decision**: W1 green, Bootstrap green, E1/E2 and the Ubuntu sandbox admission probe recorded with outcomes, current macOS core suite green, four Module Contracts, and baseline scope ADR plus ADR 0001–0004 accepted.
 

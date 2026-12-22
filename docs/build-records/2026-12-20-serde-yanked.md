@@ -8,7 +8,7 @@
 | Branch | `claude/serde-yanked-1220` |
 | Base | `c52c9fe` (`main`) |
 | Related failure | Full gate `dependencies` step on PR #87 (and on `main`): `error[yanked]` for the three crates |
-| Status | LOCALLY VERIFIED; PR CI pending |
+| Status | COMPLETE — merged in PR #88 (`28fb5ea`), 2026-12-20 |
 
 ## Task Contract
 
