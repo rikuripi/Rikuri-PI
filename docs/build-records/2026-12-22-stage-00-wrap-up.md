@@ -32,7 +32,6 @@
 | S00.13 result, and the threat-model rows that depend on it | An OpenShell release with the fixes, a `.deb` and the Podman driver |
 | Current macOS core suite | The owner's Mac online with the runner user logged in |
 | Demo and receipt | The owner runs or watches `scripts/demo/stage-00.sh` |
-| [E2 daemon fixture record](2026-12-04-e2-daemon-fixture-preparation.md) still `NEEDS_OWNER_DECISION` (mutation run not possible then) | Owner: accept as settled by E2's acceptance, or ask for the run |
 | Flaky guard test (closure row 8) | Owner: a control change that starts in rikurinode's shared copy |
 | Merged branches and E2 spike code | Owner: keep or delete |
 | Small `rikuri-domain` follow-ups still listed in the gate record (first seen October 6) | A later `rikuri-domain` change; none blocks the stage |
@@ -49,6 +48,8 @@ N/A.
 - Full gate at `321a303`: `RESULT: PASS (15 steps)`, exit 0, in the session container; CI [run 51143768978](https://github.com/rikuripi/Rikuri-PI/actions/runs/51143768978) success on the same commit.
 - Verifier, one pass at `321a303`: **PASS**, no Important finding, five nits and three smaller ones. It checked 24 cited runs against GitHub and broke the demo six ways; each exited 1 with the right message. Not proven by it: the demo on macOS (read only), `shellcheck` (not installed), and the OpenShell advisory details.
 - Nits fixed afterwards, documentation only: runbook pause warning, macOS queue wording, caveats on S00.12 and T00.12, two stale record statuses, two contract boxes, the `smoke.sh` line. Links, anchors and `git diff --check` rerun; CI runs the full gate on the new head.
+
+- Added 2026-12-22 on the owner's "Ok": the [E2 daemon fixture record](2026-12-04-e2-daemon-fixture-preparation.md#owner-decision-2026-12-22) is closed with its mutation gap noted. Documentation only.
 
 ## 5. Close Out
 
