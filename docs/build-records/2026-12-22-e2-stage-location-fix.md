@@ -8,7 +8,7 @@
 | Branch / base | `claude/e2-stage-exec-1797911010` / `8a6e2e7` |
 | Stage Gate | Foundation-0 Stage 00, S00.12 / E2 follow-up |
 | Related | [Run record](2026-12-22-e2-daemon-route-run.md) (previous task, BLOCKED with both repairs used); [preparation record](2026-12-20-e2-daemon-route-preparation.md) |
-| Status | IN PROGRESS |
+| Status | BLOCKED (fix merged and proven on the runner; the run then stopped at a separate, out-of-scope defect) |
 
 ## 1. Plan — Task Contract
 
@@ -41,3 +41,15 @@
 - **Not yet proven locally:** that `/var/lib` on the hosted runner allows programs. The workflow's route-test step checks it on the runner before the probe step runs.
 
 ## 5. Close Out
+
+- **Merged:** [PR #93](https://github.com/rikuripi/Rikuri-PI/pull/93), `8d0aa67`, `Full gate (Ubuntu)` green, verifier PASS (nits only: parent owner not checked, symlink and relative-path refusals untested, `/var/lib/rikuri-e2-pi` left in place by design).
+- **The one approved run:** [run 50966603004](https://github.com/rikuripi/Rikuri-PI/actions/runs/50966603004), job `157341667154`, revision `8d0aa673`, 2026-12-22 03:50:17–03:51:07 UTC. Steps 1–6 passed, including the route tests on the runner at the real staging location. The probe step failed:
+
+  ```
+  {"reason": "incomplete exact-profile admission", "schema": 1, "stage": "admission", "status": "REFUSED"}
+  ```
+
+- **What this proves:** the endpoint now starts on the hosted runner (the run got past `endpoint_start`, which run 2 did not). This task's fix works.
+- **Cause of the new stop (read from the code, not from runner output):** `worker.py` (line 83) and `probe.py` (line 57) still require `E2_TASK_ID == "S00.12-E2-standalone"`, the old standalone task id. The controller now sends `S00-12-E2-daemon-route` (PR #91 changed it because fixture identities allow only `[A-Za-z0-9_-]`). The worker therefore refuses at its first check and never prints the admission record, so the controller reports "incomplete exact-profile admission". No test compared the worker's and probe's task id with the controller's. Pi never started.
+- **Out of scope here:** this task's contract excluded the worker and probe, and its one run is used. Repair cycles used: 0 of 2. Fixing it needs the owner's approval of a new small task and a further run.
+- **Leftover:** none on the runner (ephemeral). Locally, the empty `/var/lib/rikuri-e2-pi` from tests in this disposable container, removed with the container.
