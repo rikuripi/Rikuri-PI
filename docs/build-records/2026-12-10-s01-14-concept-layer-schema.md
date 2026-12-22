@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.14, **built ahead of Stage 01 by owner decision**. Stage 00 is not closed; nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0017](../architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) (accepted), ADR 0001, ADR 0002; PRD KNOW-012, KNOW-013; Stage Plan S01.14, T01.17, T01.18 |
 | Risk tier | **High-risk**: canonical state, a new migration, private-data boundary (scope isolation), a schema that data will depend on |
-| Status | IN PROGRESS |
+| Status | COMPLETE for this slice, waiting for the owner's merge ([PR 99](https://github.com/rikuripi/Rikuri-PI/pull/99)) |
 
 ## 1. Plan — Task Contract
 
@@ -73,12 +73,28 @@ Found with these, no wrong answer involved: `find_edge`, `relations_of`, `opposi
 
 - **Targeted tests:** `cargo test -p rikuri-knowledge --locked`: 55 passed (7 unit, 47 contract, 1 store health), 0 failed.
 - **T01.17, reduced:** Pass. **T01.18, reduced:** Pass, now with the rebuild rule as a property (`a_rebuild_never_changes_a_row_or_loses_a_decision`), as the Stage Plan words it. Both items stay unticked in the Stage Plan: sources, citations and the service are not built.
-- **Schema mutants** ([list](evidence/2026-12-22-s01-14/schema-mutants.txt)): each of the 109 rules in the migration removed alone. The first run left 9. Six were test gaps, now closed; three are second guards for a rule the schema also holds elsewhere.
+- **Schema mutants** ([list](evidence/2026-12-22-s01-14/schema-mutants.txt)): each of the 109 rules in the migration removed alone (111 after the verifier's fixes; the changed rules were run again, all caught). The first run left 9. Six were test gaps, now closed; three are second guards for a rule the schema also holds elsewhere.
 - **Rust mutants** ([list](evidence/2026-12-22-s01-14/rust-mutants.txt)): 221 on the changed lines, 7 missed, all closed.
 - **December 10 survivors, triaged:** of the nine in `evidence/2026-12-10-s01-14/mutants.txt`, the four schema ones were real gaps, now caught. The scope ones (find by label, find by alias, opposing), the human-proposal one and the delete one are second guards: a later check in the same call refuses the same row.
 - **Changes to existing test code, with reasons:** in `the_schema_refuses_each_malformed_row_and_accepts_the_control` the control relation now has its own type. Before, every malformed relation reused the control's edge and was refused as a duplicate, so five CHECKs were untested. This makes the test stricter. In `model::tests`, two assertions were added. Nothing was loosened.
-- **Full gate:** `scripts/quality/full-gate.sh` at `288ce66`, in this cloud container (no live node on this host): `RESULT: PASS (15 steps)`, exit 0.
+- **Full gate:** `scripts/quality/full-gate.sh` at `288ce66`, in this cloud container (no live node on this host): `RESULT: PASS (15 steps)`, exit 0. Again at `1031a6c`, after the verifier's fixes: `RESULT: PASS (15 steps)`, exit 0. CI `Full gate (Ubuntu)` at `1031a6c`: [success](https://github.com/rikuripi/Rikuri-PI/actions/runs/51161400156/job/158009310703).
 - **Independent verifier, round 1** at `ada5088`: **FAIL**, two Important findings (defects 6 and 7). Its other results: gate 15 of 15, red commit seen failing on the same five tests, no test weakened, 217 Rust mutants with none missed (178 caught, 39 unviable). Nits: Done-when wording, README columns, the wording of defect 3 and the ADR registry note are fixed; correcting a derived relation's strength and the missing actor on accept, merge and supersede are listed as known limits in the README.
 - **Test changes for the fix, with reasons:** `add_alias` calls name an author; three malformed-row cases start as proposals, so each still breaks exactly one rule.
-- **Independent verifier, round 2:** (pending)
+- **Independent verifier, round 2** at `1031a6c`: **PASS**, no Important finding open. Both corrections exercised through the public API, the red commit seen failing, gate 15 of 15, 216 Rust mutants with none missed (177 caught, 39 unviable).
 - **Not yet proven:** scale (T01.20); behaviour through `rikurid`, with ledger events and crash points; forgetting and restore.
+
+## 5. Close Out
+
+- **Outcome:** the concept layer's shape exists, scoped and with authors, before any importer writes data. Nothing calls it yet.
+- **Limits used:** one repair cycle of two, two review rounds of two.
+- **Owner confirms by merging:** `contradicts` and `related_to` are one edge in either direction; labels and relation ends never change after creation.
+- **Artifacts:** scratch clones and mutation output were outside the repository and are removed. The branch `feat/s01-14-concept-layer-schema` is contained in this one and is left for the owner.
+- **Next, not started:** the Knowledge Service slice of S01.14 (`rikurid` commands, ledger events, CLI), after this merges. It decides how a person corrects a derived relation.
+
+## Skipped / Deferred / Resequenced — visible, never silent
+
+| Item | Disposition | Reason | Owner | Reactivation |
+| --- | --- | --- | --- | --- |
+| Service, CLI, ledger events, crash points | Deferred | Later slice of S01.14 (Task Contract, "Not included") | Henry Chen | After this merges |
+| T01.17 and T01.18 in full | Open, unticked | Need sources and the service | Henry Chen | S01.02 and the service slice |
+| Scale record at 1M spans, 5M relations | Deferred | T01.20, with the E7 harness | Henry Chen | E7 |
