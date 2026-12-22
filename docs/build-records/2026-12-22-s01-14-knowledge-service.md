@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.14. Stage 00 is still open; nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0017](../architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md), ADR 0003, ADR 0005; PRD KNOW-012, KNOW-013; Stage Plan S01.14 ("Created through the Knowledge Service and CLI"), T01.17, T01.18 |
 | Risk tier | **High-risk**: canonical state, a migration that existing homes receive, private data |
-| Status | IN PROGRESS |
+| Status | DONE, waiting for the owner's merge |
 
 ## 1. Plan — Task Contract
 
@@ -65,7 +65,7 @@ Changes to existing tests: none loosened. `crash_matrix.rs`, `t00_09_cli_matches
 
 ## 4. Verify
 
-Run in this cloud container, which has no live node. Revision `725e97a` unless stated.
+Run in this cloud container, which has no live node. Revision `725e97a` unless stated; the gate and the mutation run were repeated on the final code, `a501847` (round 2, below).
 
 | Done when | Result | Evidence |
 | --- | --- | --- |
@@ -76,7 +76,8 @@ Run in this cloud container, which has no live node. Revision `725e97a` unless s
 | An older home opens, gains the tables and stays healthy | Pass | `an_older_home_gains_the_tables_and_stays_healthy`; the build at `2fd41b5` and this one, alternating on one home: old, new, old, new, healthy each time |
 | Full gate | Pass | `scripts/quality/full-gate.sh`: PASS, 15 steps |
 | No surviving mutant in a check | Pass after one repair | `cargo mutants` 27.1.0 on the changed lines, whole workspace's tests: 170 mutants, 125 caught, 40 unviable, 5 missed. All 5 were in the candidate check's own preconditions, which had no test. Two tests added; the 17 mutants of that kind rerun: 17 caught |
-| Independent verifier | See below | |
+| Independent verifier | Pass in round 2 | Below |
+| `Full gate (Ubuntu)` on the pull request | Not yet proven when this was written | The pull request's checks |
 
 The mutation run used default features: with `crash-injection` on, health is Degraded by design and the parity tests refuse it. The 40 unviable ones replace a function by a `Default` its type does not have.
 
@@ -86,7 +87,7 @@ T01.17 and T01.18 are covered for what exists now (one owner, no sources, nothin
 
 Round 1, at `07e1181`: **FAIL**, one Important finding (I1, above); every other "Done when" passed, with its own gate run (15 steps, PASS), its own mutation run (170: 130 caught, 40 unviable, 0 missed) and its own run of the real binaries. Four nits: (1) a deletion unit shared with a row the command does not name is not detected: comment corrected, deferred below; (2) "the schema makes those columns immutable" overstated: corrected here and in the README; (3) and (4) deferred below.
 
-Round 2 (corrections only): @@ROUND2@@
+Round 2 (corrections only): at `a501847`, **PASS**. I1 found and quarantined in all three forms through the real daemon; no false alarm on a concept with several aliases; full gate PASS (15 steps); mutation run on the final code: 168 mutants, 128 caught, 40 unviable, 0 missed. No Important finding is open.
 
 ## 5. Close Out
 
