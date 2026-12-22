@@ -9,7 +9,7 @@
 | Commits | 586d878 (workspace + first crate), f56532b (gates), 62272c4 (secret-scan scope fix), 5908a8c (drill evidence); merges 56d3d95 and 7b80a59 bring in the kickoff branch and `main`. Review defects: [separate record](2026-10-05-s00-gate-review-fixes.md) |
 | Stage Gate | [Stage 00](../stage-gates/foundation0/00-bootstrap-kernel.md), Bootstrap gate |
 | Related ADR / requirement | S00.01, S00.02, S00.03, T00.01, T00.02, T00.03, T00.11; Engineering Standard Phase 0; Test Strategy §3.3 |
-| Status | IN PROGRESS |
+| Status | COMPLETE (closed out 2026-12-22) — `smoke.sh`, the last open item, arrived with S00.07 |
 
 **Risk note (protected paths, REVIEW.md):** this change creates `deny.toml`, `.gitleaks.toml`, `scripts/quality/*` and `.github/workflows/ci.yml`, and edits `AGENTS.md`, all protected. These files *are* the gate: a weak gate passes bad work silently. The risks are a step that cannot fail (mitigated by the drills below), a tool version that drifts between local and CI (mitigated by pinned versions checked by the gate itself), and an allowlist that hides a real secret (none added beyond `target/`).
 
@@ -37,7 +37,7 @@
 - [x] `scripts/quality/full-gate.sh` (12 steps after the Debug fix, stops at the first failure, prints `RESULT: PASS|FAIL (<step>)`), `secret-scan.sh` (HEAD-history scan shared with its self-test), `tests/secret-scan-scope.sh` (the gate's regression test), `ratchet.sh` + `ratchet-baseline.json` (ignored tests, lint suppressions, TODO-class markers; rises fail), `module-contracts.sh` (T00.11), `scrap-sweep.sh` (fails on tracked backup/editor files, `dbg!`, reasonless `#[ignore]`, conflict markers; lists untracked files and stashes), `hooks/pre-commit` (staged secret scan; fmt and `cargo check` when Rust changes).
 - [x] `.github/workflows/ci.yml`: "Full gate (Ubuntu)" on PRs and pushes to `main`; "macOS core (build · unit · contract)" on pushes to `main` only (owner decision 2026-10-05). `permissions: contents: read`; checkout without persisted credentials.
 - [x] README > Running the full gate; AGENTS.md repository-maturity paragraphs updated.
-- [ ] `scripts/quality/smoke.sh` — see Deferred: it needs `rikurid`.
+- [x] `scripts/quality/smoke.sh` — deferred here because it needed `rikurid`; delivered with S00.07 as a gate step ([record](2026-10-08-s00-07-rikurid.md)).
 - [x] Security question: touches no auth/money/execution/private-data path. The gate itself protects against secrets entering history (allowed: ordinary commits pass; denied: planted key fails, T00.02).
 
 ## 3. Debug — secret scan read every ref, not the change under test

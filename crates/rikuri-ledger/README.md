@@ -74,8 +74,8 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 - [x] `after` lists exactly the events after a sequence number, oldest first (all of them for none, nothing after the newest) — `after_lists_the_events_appended_since_a_sequence_number` (E1)
 - [x] `record_mark` and `records_after` list exactly the idempotency records written after a mark, oldest first, with their command and response — `records_after_lists_the_records_written_since_a_mark` (E1)
 - [x] `task_counts` counts one task's events by type and nothing else's — `task_counts_count_one_tasks_events_by_type`; migration 2 upgrades a version-1 store and the count is answered from the covering index (`EXPLAIN QUERY PLAN`) — `migration_2_adds_the_task_type_index_and_upgrades_a_version_1_store` (E1)
-- [ ] replay/golden fixtures — T00.12 through `rikurid`
-- [ ] integration/smoke — through `rikurid` (S00.07)
+- [x] replay/golden fixtures — T00.12 through `rikurid`: `apps/rikurid/tests/crash_matrix.rs`
+- [x] integration/smoke — through `rikurid` (S00.07): `scripts/quality/smoke.sh`
 
 ## Documentation / help entry points
 
