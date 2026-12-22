@@ -46,3 +46,23 @@
 - **Language defaults to `und`** (undetermined), rather than claiming English.
 - **The replay reads every knowledge row**, at open and on `system.health`, as it already does for tasks and events. This is linear in the size of the store and is measured under T01.20, not here.
 
+## 2. Build
+
+- `rikuri-knowledge`: rows serialize; a merged concept carries `status_before_merge`, and a row where it and the merge pointer disagree is corrupt; `audit` reads every row of every space for the replay. No schema change.
+- `rikuri-api`: eighteen command names, their parameters, and which ten write.
+- `rikurid`: registers the migration, so a home gains the tables the next time the daemon opens it. `src/kernel/knowledge.rs` parses requests, carries out writes and answers reads. `src/candidate/knowledge.rs` checks each write before its commit. `src/health/knowledge.rs` replays the knowledge events against the rows.
+- `rikuri-cli`: the matching subcommands.
+- A `#[cfg(test)]` seam (`kernel::plant`, extended) lets a test make the plan carry out a different write or change what it planned.
+- `apps/rikurid/src/kernel.rs` was already over the 1200 lines that need a reason and grew with the dispatch and the seam; the new commands are in a file of their own, and its tests stay inline as before.
+
+**Migration and rollback.** The migration only adds tables. To revert, revert the merge commit. The earlier build then opens an upgraded home, ignores the knowledge tables and their events, stays healthy and keeps working; the later build picks the knowledge up again. Tried with both real builds on one home (section 4). **Schema version 1 is final once this merges**: a later change, including any that correcting a relation needs, is a new migration.
+
+## 3. Debug
+
+No production defect was found by the new tests. Two refusal messages held an apostrophe that the bounded error text escapes; both were reworded.
+
+Changes to existing tests: none loosened. `crash_matrix.rs`, `t00_09_cli_matches_in_process.rs` and `knowledge_contract.rs` gained tests; the inline list of consequential commands in `rikuri-api` gained the ten writes.
+
+## 4. Verify
+
+@@VERIFY@@

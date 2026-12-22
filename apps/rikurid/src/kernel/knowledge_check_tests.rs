@@ -656,3 +656,107 @@ fn a_wrong_space_is_refused() {
     }
     honest(&k, &req);
 }
+
+/// The check judges for itself whether the command was allowed. Here the
+/// library's own refusal is bypassed: each request is one it would refuse,
+/// and the plan does something harmless instead.
+#[test]
+fn a_command_the_earlier_rows_do_not_allow_is_refused() {
+    let w = world();
+    let [x, y, z] = &w.claims;
+    ok(w.k.handle(&keyed(
+        command::CLAIM_SUPERSEDE,
+        json!({"old_claim_id": x, "new_claim_id": y}),
+    )));
+    let merge = |from, into| (command::CONCEPT_MERGE, json!({"from": from, "into": into}));
+    let supersede = |old: &Value, new: &Value| {
+        (
+            command::CLAIM_SUPERSEDE,
+            json!({"old_claim_id": old, "new_claim_id": new}),
+        )
+    };
+    for (i, ((cmd, params), reason)) in [
+        (merge(w.accepted, w.accepted), "cannot be merged into"),
+        (merge(w.merged, w.candidate), "cannot be merged into"),
+        (merge(w.candidate, w.merged), "cannot be merged into"),
+        (supersede(y, y), "cannot be superseded by"),
+        (supersede(x, z), "cannot be superseded by"),
+        (supersede(z, x), "cannot be superseded by"),
+        (
+            (command::CONCEPT_ACCEPT, json!({"concept_id": w.accepted})),
+            "was accepted but was accepted",
+        ),
+        (
+            (
+                command::CONCEPT_ALIAS,
+                json!({"concept_id": w.merged, "alias": "a"}),
+            ),
+            "is merged but got an alias",
+        ),
+        (
+            (
+                command::RELATION_REVIEW,
+                json!({"relation_id": w.relation, "decision": "accept"}),
+            ),
+            "was already accepted",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let req =
+            Request::new(cmd, params.clone()).with_idempotency_key(&format!("not-allowed-{i:02}"));
+        plant::swap(Write::AddAlias {
+            concept: w.accepted,
+            alias: "harmless".into(),
+            language: "und".into(),
+        });
+        refused(&w.k, &req, &format!("{cmd} {params}"), reason);
+    }
+}
+
+/// A request about a row that is not there, answered by writing one about
+/// rows that are.
+#[test]
+fn a_write_about_a_missing_row_is_refused() {
+    let w = world();
+    let nobody = ConceptId::generate(&SystemIdSource::new()).expect("an ID");
+    let link = |from, to| {
+        keyed(
+            command::RELATION_CREATE,
+            json!({"relation_type": "uses", "from": from, "to": to}),
+        )
+    };
+    let relation = Write::CreateRelation {
+        kind: RelationType::Uses,
+        from: Node::Concept(w.accepted),
+        to: Node::Concept(w.candidate),
+        strength: None,
+        valid_from: None,
+        valid_to: None,
+        privacy: None,
+    };
+    let claim = Write::CreateClaim {
+        text: "t".into(),
+        claim_type: ClaimType::Fact,
+        subjects: vec![w.accepted],
+        confidence: None,
+        valid_from: None,
+        valid_to: None,
+        observed_at: None,
+        privacy: None,
+    };
+    let about = keyed(
+        command::CLAIM_CREATE,
+        json!({"text": "t", "claim_type": "fact", "subjects": [w.accepted, nobody]}),
+    );
+    for (req, did) in [
+        (link(w.accepted, nobody), &relation),
+        (link(nobody, w.candidate), &relation),
+        (about, &claim),
+    ] {
+        plant::swap(did.clone());
+        let what = format!("{} {}", req.command, req.params);
+        refused(&w.k, &req, &what, "rows it could have written");
+    }
+}
