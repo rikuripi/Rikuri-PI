@@ -9,7 +9,7 @@
 | Commits | `298e9d6` on the original branch, replayed as `9de5061`; defect fixes `ab41b21` and the following commit ([defect record](2026-10-08-storage-ledger-verifier-defects.md)) |
 | Stage Gate | [Stage 00](../stage-gates/foundation0/00-bootstrap-kernel.md) |
 | Related ADR / requirement | S00.06, T00.05, S00.10 ([ADR 0003](../architecture/adr/0003-ledger-and-idempotency.md), Accepted 2026-10-08); Architecture §8, §41.1; PRD CORE-002, CORE-004, CORE-007 |
-| Status | IN PROGRESS |
+| Status | COMPLETE (2026-10-09; status line corrected 2026-12-22) — `rikurid` appends through it (S00.07, PR #20); crash matrix PR #21 |
 
 ## 1. Plan
 
@@ -37,7 +37,7 @@ Building the ledger exposed that `AnyId` could not be deserialized from runtime 
 
 - [x] T00.05 contract suite: 9 tests including the property.
 - [x] Regression guard: five mutants, each failing (evidence log).
-- [ ] T00.06/T00.07/T00.12 through `rikurid` (S00.07–S00.08).
+- [x] T00.06/T00.07/T00.12 through `rikurid` (S00.07–S00.08): Pass 2026-10-09 ([crash matrix record](2026-10-08-stage-00-crash-matrix.md)).
 
 ## 5. Close Out
 

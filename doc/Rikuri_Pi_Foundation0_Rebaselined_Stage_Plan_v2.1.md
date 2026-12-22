@@ -50,7 +50,7 @@ Thirteen rows: Bootstrap, W1, F1–F10, and an added F4-lite policy checkpoint. 
 
 | Gate | What it proves | Owner stage | Target | Status | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| Bootstrap | CI blocks bad work; secret scan works; clean checkout runs full gate | 00 | Oct 2026 | NOT STARTED |  |
+| Bootstrap | CI blocks bad work; secret scan works; clean checkout runs full gate | 00 | Oct 2026 | COMPLETE (2026-12-22, on evidence from October 5–7) | T00.01: planted failing test turns CI red ([run 37397240985](https://github.com/rikuripi/Rikuri-PI/actions/runs/37397240985)) and blocks the merge ([run 37548496990](https://github.com/rikuripi/Rikuri-PI/actions/runs/37548496990), PR #10), green once removed ([run 37548667310](https://github.com/rikuripi/Rikuri-PI/actions/runs/37548667310)). T00.02: planted key blocks CI without being printed ([run 37397273842](https://github.com/rikuripi/Rikuri-PI/actions/runs/37397273842)). T00.03: clean Ubuntu checkout runs the full gate from the README alone; macOS core suite [run 37567919632](https://github.com/rikuripi/Rikuri-PI/actions/runs/37567919632). [Bootstrap record](../docs/build-records/2026-10-05-s00-bootstrap-ci-quality-gates.md#evidence-log), [wrap-up record](../docs/build-records/2026-12-22-stage-00-wrap-up.md) |
 | W1 Kernel crash/continuity | kill -9 at every Stage 00 transaction point → rollback or deterministic recovery, no duplicate effects; full cross-component matrix closes at release | 00 | mid-Nov 2026 | COMPLETE for Stage 00 points 1, 2, 3, 6 (2026-10-09); release matrix open | CI [run 37885121628](https://github.com/rikuripi/Rikuri-PI/actions/runs/37885121628) (`GATE crash-matrix: PASS`, T00.06–T00.08, T00.12), [crash matrix record](../docs/build-records/2026-10-08-stage-00-crash-matrix.md). macOS: [run 37899229122](https://github.com/rikuripi/Rikuri-PI/actions/runs/37899229122) on `main` (crash matrix 6 passed). Placement pinned (each point sees its Test Strategy §5 progress): [run 37957881673](https://github.com/rikuripi/Rikuri-PI/actions/runs/37957881673), PR #22, [placement record](../docs/build-records/2026-10-09-w1-crash-point-placement.md). Pending: points 4, 5, 7, 8 with their systems; all eight at release |
 | F2 Real imports + provenance + idempotency | real ChatGPT export imported twice → same object count; provenance survives search | 01 | mid-Jan 2027 | NOT STARTED |  |
 | F6 Rebuild + backup/wipe/restore + forget | indexes rebuild from canonical; forgotten object cannot materialize after restore | 01 | mid-Jan 2027 | NOT STARTED |  |
@@ -83,18 +83,18 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 
 **Build**
 
-- [ ] S00.01 Rust workspace, lockfiles, `deny.toml`, protected-main Git workflow
-- [ ] S00.02 CI: Ubuntu format → build → clippy → unit/contract → secret scan → ratchet; macOS platform-neutral core build/unit/contract checks; no `continue-on-error` on required gates
-- [ ] S00.03 Small, reviewable `scripts/quality/full-gate.sh`, `smoke.sh`, `scrap-sweep.sh`; scripts validate real behavior and remain scripts, not products
-- [ ] S00.04 `rikuri-domain`: stable IDs, privacy/risk enums, provenance, instruction authority, deletion unit, project-trust state, schema versions
-- [ ] S00.05 `rikuri-storage`: SQLite bootstrap, migrations, `Repository<T>` trait with optimistic versioning
-- [ ] S00.06 `rikuri-ledger`: append-only referenced-content events, idempotency rows, replay helpers
-- [ ] S00.07 `rikurid` + `rikuri-cli`: `init`, dummy task, `state.show`, `ledger.tail`, `system.health`; versioned JSON envelope with typed errors and documented exit codes
-- [ ] S00.08 `rikuri-testkit`: `FakeModelAdapter`, `FakeTool`, `CrashInjector`, `FixtureClock`, `FixtureIds`. *October 5, 2026 (owner): `FakeModelAdapter` → S02.07 and `FakeTool` → S04.01, built with the interfaces they fake; see the [Stage 00 record](../docs/stage-gates/foundation0/00-bootstrap-kernel.md#skipped--deferred).*
-- [ ] S00.09 Module Contracts for the four crates that exist (domain, storage, ledger, testkit)
-- [ ] S00.10 ADR 0001–0004 (ID format, SQLite current-state model, ledger + idempotency, threat-model assumptions)
-- [ ] S00.11 E1 spike: simplest implementation of the Transactional State Evolution invariant for kernel transactions (see Experiment register); later components extend the crash matrix
-- [ ] S00.12 E2 spike: Pi headless driveability, 2 days, throwaway branch. Also decide harness placement: Pi runs inside the envelope, or its built-in file/shell tools and extension loading are disabled and proven disabled; Pi's model provider is a `rikurid`-owned endpoint and Pi holds no provider key (Architecture §13.1)
+- [x] S00.01 Rust workspace, lockfiles, `deny.toml`, protected-main Git workflow
+- [x] S00.02 CI: Ubuntu format → build → clippy → unit/contract → secret scan → ratchet; macOS platform-neutral core build/unit/contract checks; no `continue-on-error` on required gates
+- [x] S00.03 Small, reviewable `scripts/quality/full-gate.sh`, `smoke.sh`, `scrap-sweep.sh`; scripts validate real behavior and remain scripts, not products
+- [x] S00.04 `rikuri-domain`: stable IDs, privacy/risk enums, provenance, instruction authority, deletion unit, project-trust state, schema versions
+- [x] S00.05 `rikuri-storage`: SQLite bootstrap, migrations, `Repository<T>` trait with optimistic versioning
+- [x] S00.06 `rikuri-ledger`: append-only referenced-content events, idempotency rows, replay helpers
+- [x] S00.07 `rikurid` + `rikuri-cli`: `init`, dummy task, `state.show`, `ledger.tail`, `system.health`; versioned JSON envelope with typed errors and documented exit codes
+- [x] S00.08 `rikuri-testkit`: `FakeModelAdapter`, `FakeTool`, `CrashInjector`, `FixtureClock`, `FixtureIds`. *October 5, 2026 (owner): `FakeModelAdapter` → S02.07 and `FakeTool` → S04.01, built with the interfaces they fake; see the [Stage 00 record](../docs/stage-gates/foundation0/00-bootstrap-kernel.md#skipped--deferred).*
+- [x] S00.09 Module Contracts for the four crates that exist (domain, storage, ledger, testkit)
+- [x] S00.10 ADR 0001–0004 (ID format, SQLite current-state model, ledger + idempotency, threat-model assumptions)
+- [x] S00.11 E1 spike: simplest implementation of the Transactional State Evolution invariant for kernel transactions (see Experiment register); later components extend the crash matrix
+- [x] S00.12 E2 spike: Pi headless driveability, 2 days, throwaway branch. Also decide harness placement: Pi runs inside the envelope, or its built-in file/shell tools and extension loading are disabled and proven disabled; Pi's model provider is a `rikurid`-owned endpoint and Pi holds no provider key (Architecture §13.1) *December 22, 2026 (owner): accepted; the no-Pi-types / Rust adapter item moved to S04.02.*
 - [ ] S00.13 Time-box the initial Ubuntu backend admission probe to one day on the exact reference installation: evaluate pinned OpenShell first under default host protections; record versions/images, required privileges/services, filesystem/network evidence, license/advisories, operational cost and remaining qualification work. Record `proposal_approval_mode` pinned to manual at gateway scope and whether the worker's `policy.local` proposal route can be blocked; the account running the backend controller (dedicated service account or rootless engine) and proof that the accounts for `rikurid`/Pi/model servers are outside root-equivalent groups (`docker`, `lxd`); and the supervisor's reach to host loopback services. If incomplete, leave admission open and re-estimate. A native Linux/bubblewrap alternative needs an explicit decision and equivalent evidence; never weaken host-wide security or fall back to unrestricted execution. The September 28 host smoke test is input, not completion of this item.
 
 **Adopt (do not build)**
@@ -109,19 +109,19 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 
 **Tests — complete when all green**
 
-- [ ] T00.01 Red-test drill: planted failing test blocks CI; removed → green
-- [ ] T00.02 Secret drill: planted key fixture blocks CI without printing the key
-- [ ] T00.03 Clean Ubuntu checkout runs `full-gate.sh` from README alone; platform-neutral core suite passes on macOS CI
-- [ ] T00.04 Repository contract suite: versioned put/get, transaction rollback, migration compatibility
-- [ ] T00.05 Ledger contract suite: append, query, idempotency reject on replay
-- [ ] T00.06 Property: no duplicate consequential effect across randomized command sequences with injected crashes
-- [ ] T00.07 Kernel crash matrix points 1–3 and 6 (before transaction, after state write before event, after commit, after idempotency before UI response): rollback or deterministic recovery (**W1**). Tool, budget, and backup crash points run when those systems exist, and all eight rerun at release.
-- [ ] T00.08 Controlled regression: idempotency disabled → W1 fails (proves the gate bites)
-- [ ] T00.09 CLI → kernel → repository → ledger exercised as one real path; CLI and in-process adapters pass the same JSON/error contract
-- [ ] T00.10 Smoke checks a content marker in `state.show`, not just process liveness
-- [ ] T00.11 Module Contract check: every crate in `crates/` has a contract file with owns/must-not-own/health
+- [x] T00.01 Red-test drill: planted failing test blocks CI; removed → green
+- [x] T00.02 Secret drill: planted key fixture blocks CI without printing the key
+- [x] T00.03 Clean Ubuntu checkout runs `full-gate.sh` from README alone; platform-neutral core suite passes on macOS CI
+- [x] T00.04 Repository contract suite: versioned put/get, transaction rollback, migration compatibility
+- [x] T00.05 Ledger contract suite: append, query, idempotency reject on replay
+- [x] T00.06 Property: no duplicate consequential effect across randomized command sequences with injected crashes
+- [x] T00.07 Kernel crash matrix points 1–3 and 6 (before transaction, after state write before event, after commit, after idempotency before UI response): rollback or deterministic recovery (**W1**). Tool, budget, and backup crash points run when those systems exist, and all eight rerun at release.
+- [x] T00.08 Controlled regression: idempotency disabled → W1 fails (proves the gate bites)
+- [x] T00.09 CLI → kernel → repository → ledger exercised as one real path; CLI and in-process adapters pass the same JSON/error contract
+- [x] T00.10 Smoke checks a content marker in `state.show`, not just process liveness
+- [x] T00.11 Module Contract check: every crate in `crates/` has a contract file with owns/must-not-own/health
 
-- [ ] T00.12 CLI task → repository → ledger preserves stable task/run/event IDs, typed outcome and verification links across crash/replay; missing required references fail validation. Sensitive payloads remain deletion-governed references.
+- [x] T00.12 CLI task → repository → ledger preserves stable task/run/event IDs, typed outcome and verification links across crash/replay; missing required references fail validation. Sensitive payloads remain deletion-governed references. *December 22, 2026: the deletion-governed part is only partly proven until forget exists (Stage 01).*
 
 **Stage 00 exit decision**: W1 green, Bootstrap green, E1/E2 and the Ubuntu sandbox admission probe recorded with outcomes, current macOS core suite green, four Module Contracts, and baseline scope ADR plus ADR 0001–0004 accepted.
 

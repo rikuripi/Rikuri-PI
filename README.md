@@ -1,6 +1,6 @@
 # Rikuri Pi
 
-Rikuri Pi is a planned Personal Intelligence Platform. This repository contains the project planning baseline, Git hygiene, the AI-session guard described in AGENTS.md, and the start of Foundation-0 Stage 00: a Rust workspace with its first library crates (`rikuri-domain`, `rikuri-storage`, `rikuri-ledger`, `rikuri-api`), the daemon `rikurid` and its CLI `rikuri` (S00.07, in progress), and the repository's full quality gate. No Foundation-0 acceptance gate has passed yet.
+Rikuri Pi is a planned Personal Intelligence Platform. This repository contains the project planning baseline, Git hygiene, the AI-session guard described in AGENTS.md, and most of Foundation-0 Stage 00: a Rust workspace with its first library crates (`rikuri-domain`, `rikuri-storage`, `rikuri-ledger`, `rikuri-api`, and the test kit `rikuri-testkit`), the daemon `rikurid` and its CLI `rikuri`, and the repository's full quality gate. The Bootstrap gate and the Stage 00 part of the W1 crash gate have passed; Stage 00 itself is still open ([gate record](docs/stage-gates/foundation0/00-bootstrap-kernel.md)). To see it work, run `scripts/demo/stage-00.sh` after the setup in [Running the full gate](#running-the-full-gate).
 
 For repository work, follow [AGENTS.md](AGENTS.md), which adapts the build procedure to Rikuri Pi’s SDLC and current repository maturity.
 
