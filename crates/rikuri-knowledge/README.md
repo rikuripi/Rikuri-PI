@@ -52,7 +52,7 @@ Trusted kernel code inside `rikurid`. Inputs are untrusted text: labels and clai
 ## Known limits
 
 - A rejection belongs to the two concepts named in the row. If one of them is later merged, a rebuild that names the survivor instead proposes a new edge for review. Nothing is accepted without a person.
-- One edge has one row, so a person who disagrees with a derived relation's strength or period can reject it but not add a corrected version beside it. How a person corrects one is the owner's open choice (asked 2026-12-22). Once `rikurid` registers this migration, homes hold schema version 1, so any schema change is a new migration.
+- One edge has one row, so a person who disagrees with a derived relation's strength or period can reject it but not add a corrected version beside it. The owner chose (2026-12-22) that the guess stays, rejected, with the person's version beside it; that is the next change. Once `rikurid` registers this migration, homes hold schema version 1, so any schema change is a new migration.
 - Accepting or merging a concept and superseding a claim do not record who did it here; `rikurid`'s ledger event does.
 - The `supersedes` relation is a statement; only `supersede_claim` makes a claim superseded.
 

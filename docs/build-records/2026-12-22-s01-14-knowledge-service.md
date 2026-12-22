@@ -20,7 +20,7 @@
    - `rikurid`: registers the `knowledge` migration; the commands `space.create`, `concept.create`, `concept.accept`, `concept.alias`, `concept.merge`, `concept.unmerge`, `claim.create`, `claim.supersede`, `relation.create`, `relation.review`; the reads `space.show`, `concept.show`, `concept.find`, `concept.list`, `claim.show`, `claim.list`, `relation.show`, `relation.list`; one ledger event per command; each command's candidate spec; the knowledge tables in the ledger-consistency replay.
    - `rikuri-knowledge`: only what the service needs to check itself (rows serialize, the status before a merge is readable, an integrity read for the replay).
    - `rikuri-cli`: the matching subcommands.
-   - Not included: correcting a relation's strength or dates (the owner's open choice, asked 2026-12-22); storing imported or derived relations and `regenerate_derived` through the daemon (no importer or extractor exists yet); claims asserted by another person (there is no registry of other actors); sources, spans and evidence relations (S01.02); grants (S01.15); forgetting (S01.10, S01.11); search (S01.07).
+   - Not included: correcting a relation's strength or dates (asked 2026-12-22; the owner chose the same day, and it is the next change); storing imported or derived relations and `regenerate_derived` through the daemon (no importer or extractor exists yet); claims asserted by another person (there is no registry of other actors); sources, spans and evidence relations (S01.02); grants (S01.15); forgetting (S01.10, S01.11); search (S01.07).
 3. **Done when:**
    - Each command works through the real `rikuri` binary and a real daemon, and the CLI and in-process adapters give byte-identical envelopes.
    - Killing the real daemon with SIGKILL at each Stage 00 crash point of each new command leaves no change or the whole change, and the retry gives one effect.
@@ -59,7 +59,7 @@
 
 ## 3. Debug
 
-No production defect was found by the new tests. Two refusal messages held an apostrophe that the bounded error text escapes; both were reworded.
+The new tests found no production defect. The independent verifier found one (I1): the replay compared how many aliases a concept has, not when and by whom each was added, so a replaced alias left health green. Red: `7b3292d`, `the_replay_finds_every_kind_of_drift` fails with no problem reported. Fixed in `97d4903`: `audit` returns each alias's time and author, and the replay compares them with the `concept.alias_added` events. Two refusal messages held an apostrophe that the bounded error text escapes; both were reworded.
 
 Changes to existing tests: none loosened. `crash_matrix.rs`, `t00_09_cli_matches_in_process.rs` and `knowledge_contract.rs` gained tests; the inline list of consequential commands in `rikuri-api` gained the ten writes.
 
@@ -84,18 +84,23 @@ T01.17 and T01.18 are covered for what exists now (one owner, no sources, nothin
 
 ### Independent verifier
 
-@@VERIFIER@@
+Round 1, at `07e1181`: **FAIL**, one Important finding (I1, above); every other "Done when" passed, with its own gate run (15 steps, PASS), its own mutation run (170: 130 caught, 40 unviable, 0 missed) and its own run of the real binaries. Four nits: (1) a deletion unit shared with a row the command does not name is not detected: comment corrected, deferred below; (2) "the schema makes those columns immutable" overstated: corrected here and in the README; (3) and (4) deferred below.
+
+Round 2 (corrections only): @@ROUND2@@
 
 ## 5. Close Out
 
-- Usage: one cloud session; one repair cycle (the missing precondition tests).
+- Usage: one cloud session; two repair cycles (the missing precondition tests; I1).
 - Task artifacts: the scratch homes, the worktree of the earlier build and the mutation output were removed. `gitleaks`, `cargo-deny` and `cargo-mutants` are installed only in this container.
-- Next: the owner's choice on correcting a relation; then the next Stage 01 item the plan allows.
+- Next: correcting a relation, as the owner chose; then the next Stage 01 item the plan allows.
 
 ## Skipped / Deferred / Resequenced — visible, never silent
 
 | Item | Disposition | Reason | Impact | Owner | Reactivation |
 |---|---|---|---|---|---|
-| Correcting a relation's strength or period | Waiting for the owner's choice | A product decision (asked 2026-12-22) | A relation can be accepted or rejected, not corrected | OB1 | Their answer; needs a schema version 2 if a second row is kept |
+| Correcting a relation's strength or period | Decided by the owner 2026-12-22, next change | "Cross out, write beside it": the guess stays, rejected, and the person's version is stored beside it | Until then a relation can be accepted or rejected, not corrected | S01.14, next slice | After this merges; needs schema version 2, since one edge has one row today |
+| A deletion unit shared between knowledge rows is not detected | Deferred (verifier nit) | Needs an index or a scan; only a kernel defect could cause it | Forgetting one row could forget another | S01.14, next slice, or S01.10 | With schema version 2 |
+| Privacy of a claim about a concept merged into a stricter one | Deferred (verifier nit) | Inheritance looks at the concept named, not the one it was merged into; same rule as the first slice | Such a claim can be less private than the merged idea | Owner's backlog | Before forgetting or sharing is built |
+| The idempotency record's request hash is unsalted | Deferred (verifier nit; predates this change) | A short label could be guessed from its hash, even after it is forgotten | Weakens a future forget | S01.10, S01.11 | With forgetting |
 | Imported and derived relations through the daemon | Deferred | No importer or extractor exists | None yet | S01.03 to S01.05 | With the first importer |
 | Replay cost at scale | Deferred | T01.20 measures it with the E7 harness | Opening and health grow with the store | T01.20 | T01.20 |
