@@ -1,0 +1,141 @@
+# Schema mutants, 2026-12-22: each CHECK, foreign key, unique index, trigger, trigger column and
+# trigger condition of the knowledge migration removed alone; `cargo test --test knowledge_contract`.
+# 109 mutants, 106 caught. The first run left 9; 6 were test gaps and are closed (Build Record, section 4).
+# The 3 left are second guards for a rule another part of the schema also holds, so removing one alone
+# changes nothing: rel's space key (its ends' composite keys require the same, existing space) and the
+# two unique indexes (the no_replace triggers refuse the insert first; the indexes also serve lookups).
+CAUGHT | drop trigger space_immutable | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | drop trigger space_no_replace | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | space_no_replace: EXISTS #1 off | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | space_no_replace: EXISTS #2 off | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | drop trigger concept_identity_immutable | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | concept_identity_immutable: concept_id may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | concept_identity_immutable: space_id may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | concept_identity_immutable: label may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | concept_identity_immutable: language may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | concept_identity_immutable: created_by may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | concept_identity_immutable: created_at_ms may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | concept_identity_immutable: privacy_class may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | concept_identity_immutable: deletion_unit_id may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | drop trigger concept_no_replace | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | concept_no_replace: EXISTS #1 off | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | drop trigger concept_alias_immutable | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | drop trigger concept_alias_no_replace | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | concept_alias_no_replace: EXISTS #1 off | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | drop trigger claim_content_immutable | a_stored_permille_above_1000_is_corrupt, every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | claim_content_immutable: claim_id may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | claim_content_immutable: space_id may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | claim_content_immutable: text may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | claim_content_immutable: claim_type may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | claim_content_immutable: asserted_by may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | claim_content_immutable: created_by may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | claim_content_immutable: origin_node may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | claim_content_immutable: confidence_permille may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | claim_content_immutable: confidence_by may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | claim_content_immutable: valid_from_ms may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | claim_content_immutable: valid_to_ms may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | claim_content_immutable: observed_at_ms may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | claim_content_immutable: recorded_at_ms may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | claim_content_immutable: privacy_class may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | claim_content_immutable: deletion_unit_id may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | drop trigger claim_no_replace | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | claim_no_replace: EXISTS #1 off | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | drop trigger claim_subject_immutable | every_column_is_immutable_except_the_named_ones
+CAUGHT | drop trigger claim_subject_no_replace | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | claim_subject_no_replace: EXISTS #1 off | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | drop trigger rel_edge_immutable | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql, rows_whose_columns_disagree_are_reported_as_corrupt
+CAUGHT | rel_edge_immutable: rel_id may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | rel_edge_immutable: space_id may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | rel_edge_immutable: rel_type may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | rel_edge_immutable: from_concept_id may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | rel_edge_immutable: from_claim_id may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | rel_edge_immutable: to_concept_id may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | rel_edge_immutable: to_claim_id may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | rel_edge_immutable: strength_permille may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | rel_edge_immutable: origin may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | rel_edge_immutable: asserted_by may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | rel_edge_immutable: created_by may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | rel_edge_immutable: derived_by may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | rel_edge_immutable: valid_from_ms may change | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | rel_edge_immutable: valid_to_ms may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | rel_edge_immutable: created_at_ms may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | rel_edge_immutable: privacy_class may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | rel_edge_immutable: deletion_unit_id may change | every_column_is_immutable_except_the_named_ones
+CAUGHT | space: CHECK (kind = 'personal') | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | space: CHECK (length(name) BETWEEN 1 AND 200) | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept: CHECK (length(label) BETWEEN 1 AND 200) | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept: CHECK (length(language) BETWEEN 2 AND 35) | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept: CHECK (status IN ('candidate', 'accepted', 'merged', 'deprecated')) | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept: CHECK (premerge_status IN ('candidate', 'accepted', 'deprecated')) | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept: CHECK (privacy_class IN ('normal', 'private', 'local_only', 'secret')) | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept: CHECK ((status = 'merged') = (merged_into IS NOT NULL)) | the_schema_holds_every_limit_and_value_list, the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | concept: CHECK ((merged_into IS NULL) = (premerge_status IS NULL)) | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept: CHECK (merged_into IS NULL OR merged_into <> concept_id) | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept_alias: CHECK (length(alias) BETWEEN 1 AND 200) | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept_alias: CHECK (length(language) BETWEEN 2 AND 35) | the_schema_holds_every_limit_and_value_list
+CAUGHT | claim: CHECK (length(text) BETWEEN 1 AND 4000) | the_schema_holds_every_limit_and_value_list, the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | claim: CHECK (claim_type IN ('fact', 'hypothesis', 'definition', 'result', 'position', 'question')) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | claim: CHECK (origin_node IS NULL OR length(origin_node) BETWEEN 1 AND 100) | the_schema_holds_every_limit_and_value_list
+CAUGHT | claim: CHECK (status IN ('active', 'superseded')) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | claim: CHECK (confidence_permille IS NULL OR confidence_permille BETWEEN 0 AND 1000) | the_schema_holds_every_limit_and_value_list
+CAUGHT | claim: CHECK (privacy_class IN ('normal', 'private', 'local_only', 'secret')) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | claim: CHECK ((status = 'superseded') = (superseded_by IS NOT NULL)) | the_schema_holds_every_limit_and_value_list, the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | claim: CHECK (superseded_by IS NULL OR superseded_by <> claim_id) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | claim: CHECK (valid_from_ms IS NULL OR valid_to_ms IS NULL OR valid_from_ms <= valid_to_ms) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | claim: CHECK ((confidence_permille IS NULL) = (confidence_by IS NULL)) | the_schema_holds_every_limit_and_value_list, the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (rel_type IN ( 'supports', 'contradicts', 'qualifies', 'supersedes', 'cites', 'derived_from', 'instance_ | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (strength_permille IS NULL OR strength_permille BETWEEN 0 AND 1000) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK (origin IN ('human', 'imported', 'derived')) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (status IN ('proposed', 'accepted', 'rejected')) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK (derived_by IS NULL OR length(derived_by) BETWEEN 1 AND 100) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK (privacy_class IN ('normal', 'private', 'local_only', 'secret')) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK ((from_concept_id IS NULL) <> (from_claim_id IS NULL)) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK ((to_concept_id IS NULL) <> (to_claim_id IS NULL)) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK (from_concept_id IS NULL OR from_concept_id IS NOT to_concept_id) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK (from_claim_id IS NULL OR from_claim_id IS NOT to_claim_id) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK ((origin = 'derived') = (derived_by IS NOT NULL)) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (origin = 'derived' OR status <> 'proposed') | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (status <> 'proposed' OR reviewed_by IS NULL) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK ((reviewed_by IS NULL) = (reviewed_at_ms IS NULL)) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK (valid_from_ms IS NULL OR valid_to_ms IS NULL OR valid_from_ms <= valid_to_ms) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (rel_type NOT IN ('supports', 'contradicts', 'qualifies', 'supersedes') OR (from_claim_id IS NOT NULL AN | the_schema_holds_every_limit_and_value_list, the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | concept: FK merged_into | merge_rules_refuse_the_unsafe_cases, the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | concept_alias: FK concept_id | the_schema_holds_every_limit_and_value_list
+CAUGHT | claim: FK superseded_by | the_schema_holds_every_limit_and_value_list
+CAUGHT | claim_subject: FK claim_id | the_schema_holds_every_limit_and_value_list
+CAUGHT | claim_subject: FK concept_id | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: FK from_concept_id | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: FK from_claim_id | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: FK to_concept_id | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: FK to_claim_id | a_relation_cannot_join_two_spaces, the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | concept: FK space | the_schema_holds_every_limit_and_value_list
+CAUGHT | claim: FK space | the_schema_refuses_each_malformed_row_and_accepts_the_control
+SURVIVED | rel: FK space
+SURVIVED | not unique: space_one_personal_per_owner
+SURVIVED | not unique: rel_one_edge
+
+# After the first verifier pass's fix: every alias rule, every CHECK on rel and the new review trigger again (111 mutants in all now).
+CAUGHT | concept_alias: CHECK (length(alias) BETWEEN 1 AND 200) | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept_alias: CHECK (length(language) BETWEEN 2 AND 35) | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept_alias: FK concept_id | the_schema_holds_every_limit_and_value_list
+CAUGHT | concept_alias_no_replace: EXISTS #1 off | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | drop trigger concept_alias_immutable | every_column_is_immutable_except_the_named_ones, identity_and_content_columns_cannot_be_changed_even_with_raw_sql
+CAUGHT | drop trigger concept_alias_no_replace | rows_cannot_be_rewritten_by_replace_either
+CAUGHT | drop trigger rel_review_kept | acceptance_needs_a_reviewer_and_a_review_cannot_be_erased
+CAUGHT | rel: CHECK ((from_concept_id IS NULL) <> (from_claim_id IS NULL)) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK ((origin = 'derived') = (derived_by IS NOT NULL)) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK ((reviewed_by IS NULL) = (reviewed_at_ms IS NULL)) | the_schema_holds_every_limit_and_value_list, the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK ((to_concept_id IS NULL) <> (to_claim_id IS NULL)) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK (derived_by IS NULL OR length(derived_by) BETWEEN 1 AND 100) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK (from_claim_id IS NULL OR from_claim_id IS NOT to_claim_id) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (from_concept_id IS NULL OR from_concept_id IS NOT to_concept_id) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK (origin <> 'human' OR status <> 'proposed') | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (origin = 'human' OR status = 'proposed' OR reviewed_by IS NOT NULL) | acceptance_needs_a_reviewer_and_a_review_cannot_be_erased
+CAUGHT | rel: CHECK (origin IN ('human', 'imported', 'derived')) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (privacy_class IN ('normal', 'private', 'local_only', 'secret')) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK (rel_type IN ( 'supports', 'contradicts', 'qualifies', 'supersedes', 'cites', 'derived_from', 'instance_ | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (rel_type NOT IN ('supports', 'contradicts', 'qualifies', 'supersedes') OR (from_claim_id IS NOT NULL AN | the_schema_holds_every_limit_and_value_list, the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (status <> 'proposed' OR reviewed_by IS NULL) | the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (status IN ('proposed', 'accepted', 'rejected')) | the_schema_holds_every_limit_and_value_list
+CAUGHT | rel: CHECK (strength_permille IS NULL OR strength_permille BETWEEN 0 AND 1000) | the_schema_holds_every_limit_and_value_list, the_schema_refuses_each_malformed_row_and_accepts_the_control
+CAUGHT | rel: CHECK (valid_from_ms IS NULL OR valid_to_ms IS NULL OR valid_from_ms <= valid_to_ms) | the_schema_refuses_each_malformed_row_and_accepts_the_control

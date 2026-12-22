@@ -1,0 +1,257 @@
+//! Knowledge spaces, concepts, claims and typed relations (Stage Plan
+//! S01.14, [ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md)).
+//!
+//! Every row belongs to a space and names its author (a claim's subject links
+//! are written with the claim and share its author). Every read and write
+//! takes a [`SpaceScope`], applied before any ranking, counting or limit, so
+//! one person's query cannot see, count or cite another space's rows. See
+//! `README.md` for the Module Contract.
+
+mod error;
+mod model;
+mod ops;
+mod scope;
+
+pub use error::KnowledgeError;
+pub use model::*;
+pub use ops::*;
+pub use scope::SpaceScope;
+
+use rikuri_storage::{Migration, Migrations};
+
+/// The knowledge tables. Registered with `Store::open`.
+///
+/// Same-space integrity is enforced by the schema, not only by the code:
+/// every reference between two knowledge rows is a composite foreign key
+/// `(id, space_id)`, so a row can never point into another space. Identity
+/// columns are immutable (triggers), so no write, including raw SQL on the
+/// store's connection, can move a row to another space or another author.
+/// `INSERT OR REPLACE` deletes the old row without an UPDATE, so each table
+/// also refuses an insert that would collide with a row it already holds.
+pub const MIGRATIONS: Migrations = Migrations {
+    component: "knowledge",
+    list: &[Migration {
+        version: 1,
+        name: "spaces, concepts, claims and relations",
+        sql: "
+CREATE TABLE space (
+    space_id       TEXT    PRIMARY KEY NOT NULL,
+    owner_actor_id TEXT    NOT NULL,
+    kind           TEXT    NOT NULL CHECK (kind = 'personal'),
+    name           TEXT    NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
+    created_at_ms  INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX space_one_personal_per_owner ON space (owner_actor_id) WHERE kind = 'personal';
+CREATE TRIGGER space_immutable BEFORE UPDATE ON space
+    BEGIN SELECT RAISE(ABORT, 'spaces are immutable'); END;
+CREATE TRIGGER space_no_replace BEFORE INSERT ON space
+    WHEN EXISTS (SELECT 1 FROM space WHERE space_id = NEW.space_id)
+      OR EXISTS (SELECT 1 FROM space WHERE owner_actor_id = NEW.owner_actor_id AND kind = 'personal')
+    BEGIN SELECT RAISE(ABORT, 'this space already exists'); END;
+
+CREATE TABLE concept (
+    concept_id       TEXT    PRIMARY KEY NOT NULL,
+    space_id         TEXT    NOT NULL REFERENCES space (space_id),
+    label            TEXT    NOT NULL CHECK (length(label) BETWEEN 1 AND 200),
+    language         TEXT    NOT NULL CHECK (length(language) BETWEEN 2 AND 35),
+    status           TEXT    NOT NULL CHECK (status IN ('candidate', 'accepted', 'merged', 'deprecated')),
+    merged_into      TEXT,
+    premerge_status  TEXT    CHECK (premerge_status IN ('candidate', 'accepted', 'deprecated')),
+    created_by       TEXT    NOT NULL,
+    created_at_ms    INTEGER NOT NULL,
+    privacy_class    TEXT    NOT NULL CHECK (privacy_class IN ('normal', 'private', 'local_only', 'secret')),
+    deletion_unit_id TEXT,
+    UNIQUE (concept_id, space_id),
+    FOREIGN KEY (merged_into, space_id) REFERENCES concept (concept_id, space_id),
+    CHECK ((status = 'merged') = (merged_into IS NOT NULL)),
+    CHECK ((merged_into IS NULL) = (premerge_status IS NULL)),
+    CHECK (merged_into IS NULL OR merged_into <> concept_id)
+) STRICT;
+CREATE INDEX concept_by_space ON concept (space_id, concept_id);
+CREATE INDEX concept_by_label ON concept (space_id, label);
+CREATE INDEX concept_merged_into ON concept (space_id, merged_into);
+CREATE TRIGGER concept_identity_immutable BEFORE UPDATE ON concept
+    WHEN NEW.concept_id IS NOT OLD.concept_id
+      OR NEW.space_id IS NOT OLD.space_id
+      OR NEW.label IS NOT OLD.label
+      OR NEW.language IS NOT OLD.language
+      OR NEW.created_by IS NOT OLD.created_by
+      OR NEW.created_at_ms IS NOT OLD.created_at_ms
+      OR NEW.privacy_class IS NOT OLD.privacy_class
+      OR NEW.deletion_unit_id IS NOT OLD.deletion_unit_id
+    BEGIN SELECT RAISE(ABORT, 'concept identity, label and classification are immutable'); END;
+CREATE TRIGGER concept_no_replace BEFORE INSERT ON concept
+    WHEN EXISTS (SELECT 1 FROM concept WHERE concept_id = NEW.concept_id)
+    BEGIN SELECT RAISE(ABORT, 'this concept already exists'); END;
+
+CREATE TABLE concept_alias (
+    concept_id    TEXT    NOT NULL,
+    space_id      TEXT    NOT NULL,
+    alias         TEXT    NOT NULL CHECK (length(alias) BETWEEN 1 AND 200),
+    language      TEXT    NOT NULL CHECK (length(language) BETWEEN 2 AND 35),
+    created_by    TEXT    NOT NULL,
+    created_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (concept_id, alias, language),
+    FOREIGN KEY (concept_id, space_id) REFERENCES concept (concept_id, space_id)
+) STRICT;
+CREATE INDEX concept_alias_lookup ON concept_alias (space_id, alias);
+CREATE TRIGGER concept_alias_immutable BEFORE UPDATE ON concept_alias
+    BEGIN SELECT RAISE(ABORT, 'aliases are immutable'); END;
+CREATE TRIGGER concept_alias_no_replace BEFORE INSERT ON concept_alias
+    WHEN EXISTS (SELECT 1 FROM concept_alias
+                 WHERE concept_id = NEW.concept_id AND alias = NEW.alias AND language = NEW.language)
+    BEGIN SELECT RAISE(ABORT, 'this alias already exists'); END;
+
+CREATE TABLE claim (
+    claim_id            TEXT    PRIMARY KEY NOT NULL,
+    space_id            TEXT    NOT NULL REFERENCES space (space_id),
+    text                TEXT    NOT NULL CHECK (length(text) BETWEEN 1 AND 4000),
+    claim_type          TEXT    NOT NULL CHECK (claim_type IN ('fact', 'hypothesis', 'definition', 'result', 'position', 'question')),
+    asserted_by         TEXT    NOT NULL,
+    created_by          TEXT    NOT NULL,
+    origin_node         TEXT    CHECK (origin_node IS NULL OR length(origin_node) BETWEEN 1 AND 100),
+    status              TEXT    NOT NULL CHECK (status IN ('active', 'superseded')),
+    superseded_by       TEXT,
+    confidence_permille INTEGER CHECK (confidence_permille IS NULL OR confidence_permille BETWEEN 0 AND 1000),
+    confidence_by       TEXT,
+    valid_from_ms       INTEGER,
+    valid_to_ms         INTEGER,
+    observed_at_ms      INTEGER NOT NULL,
+    recorded_at_ms      INTEGER NOT NULL,
+    privacy_class       TEXT    NOT NULL CHECK (privacy_class IN ('normal', 'private', 'local_only', 'secret')),
+    deletion_unit_id    TEXT,
+    UNIQUE (claim_id, space_id),
+    FOREIGN KEY (superseded_by, space_id) REFERENCES claim (claim_id, space_id),
+    CHECK ((status = 'superseded') = (superseded_by IS NOT NULL)),
+    CHECK (superseded_by IS NULL OR superseded_by <> claim_id),
+    CHECK (valid_from_ms IS NULL OR valid_to_ms IS NULL OR valid_from_ms <= valid_to_ms),
+    CHECK ((confidence_permille IS NULL) = (confidence_by IS NULL))
+) STRICT;
+CREATE INDEX claim_by_space ON claim (space_id, claim_id);
+CREATE TRIGGER claim_content_immutable BEFORE UPDATE ON claim
+    WHEN NEW.claim_id IS NOT OLD.claim_id
+      OR NEW.space_id IS NOT OLD.space_id
+      OR NEW.text IS NOT OLD.text
+      OR NEW.claim_type IS NOT OLD.claim_type
+      OR NEW.asserted_by IS NOT OLD.asserted_by
+      OR NEW.created_by IS NOT OLD.created_by
+      OR NEW.origin_node IS NOT OLD.origin_node
+      OR NEW.confidence_permille IS NOT OLD.confidence_permille
+      OR NEW.confidence_by IS NOT OLD.confidence_by
+      OR NEW.valid_from_ms IS NOT OLD.valid_from_ms
+      OR NEW.valid_to_ms IS NOT OLD.valid_to_ms
+      OR NEW.observed_at_ms IS NOT OLD.observed_at_ms
+      OR NEW.recorded_at_ms IS NOT OLD.recorded_at_ms
+      OR NEW.privacy_class IS NOT OLD.privacy_class
+      OR NEW.deletion_unit_id IS NOT OLD.deletion_unit_id
+    BEGIN SELECT RAISE(ABORT, 'a claim never changes; only its supersession pointer can be set'); END;
+CREATE TRIGGER claim_no_replace BEFORE INSERT ON claim
+    WHEN EXISTS (SELECT 1 FROM claim WHERE claim_id = NEW.claim_id)
+    BEGIN SELECT RAISE(ABORT, 'this claim already exists'); END;
+
+CREATE TABLE claim_subject (
+    claim_id   TEXT NOT NULL,
+    concept_id TEXT NOT NULL,
+    space_id   TEXT NOT NULL,
+    PRIMARY KEY (claim_id, concept_id),
+    FOREIGN KEY (claim_id, space_id) REFERENCES claim (claim_id, space_id),
+    FOREIGN KEY (concept_id, space_id) REFERENCES concept (concept_id, space_id)
+) STRICT;
+CREATE INDEX claim_subject_by_concept ON claim_subject (space_id, concept_id, claim_id);
+CREATE TRIGGER claim_subject_immutable BEFORE UPDATE ON claim_subject
+    BEGIN SELECT RAISE(ABORT, 'claim subjects are immutable'); END;
+CREATE TRIGGER claim_subject_no_replace BEFORE INSERT ON claim_subject
+    WHEN EXISTS (SELECT 1 FROM claim_subject
+                 WHERE claim_id = NEW.claim_id AND concept_id = NEW.concept_id)
+    BEGIN SELECT RAISE(ABORT, 'this claim subject already exists'); END;
+
+CREATE TABLE rel (
+    rel_id            TEXT    PRIMARY KEY NOT NULL,
+    space_id          TEXT    NOT NULL REFERENCES space (space_id),
+    rel_type          TEXT    NOT NULL CHECK (rel_type IN (
+        'supports', 'contradicts', 'qualifies', 'supersedes', 'cites', 'derived_from',
+        'instance_of', 'part_of', 'broader_than', 'related_to', 'uses', 'depends_on',
+        'applies_to', 'decided_in')),
+    from_concept_id   TEXT,
+    from_claim_id     TEXT,
+    to_concept_id     TEXT,
+    to_claim_id       TEXT,
+    strength_permille INTEGER CHECK (strength_permille IS NULL OR strength_permille BETWEEN 0 AND 1000),
+    origin            TEXT    NOT NULL CHECK (origin IN ('human', 'imported', 'derived')),
+    status            TEXT    NOT NULL CHECK (status IN ('proposed', 'accepted', 'rejected')),
+    asserted_by       TEXT    NOT NULL,
+    created_by        TEXT    NOT NULL,
+    derived_by        TEXT    CHECK (derived_by IS NULL OR length(derived_by) BETWEEN 1 AND 100),
+    reviewed_by       TEXT,
+    reviewed_at_ms    INTEGER,
+    valid_from_ms     INTEGER,
+    valid_to_ms       INTEGER,
+    created_at_ms     INTEGER NOT NULL,
+    privacy_class     TEXT    NOT NULL CHECK (privacy_class IN ('normal', 'private', 'local_only', 'secret')),
+    deletion_unit_id  TEXT,
+    FOREIGN KEY (from_concept_id, space_id) REFERENCES concept (concept_id, space_id),
+    FOREIGN KEY (from_claim_id, space_id)   REFERENCES claim (claim_id, space_id),
+    FOREIGN KEY (to_concept_id, space_id)   REFERENCES concept (concept_id, space_id),
+    FOREIGN KEY (to_claim_id, space_id)     REFERENCES claim (claim_id, space_id),
+    CHECK ((from_concept_id IS NULL) <> (from_claim_id IS NULL)),
+    CHECK ((to_concept_id IS NULL) <> (to_claim_id IS NULL)),
+    CHECK (from_concept_id IS NULL OR from_concept_id IS NOT to_concept_id),
+    CHECK (from_claim_id IS NULL OR from_claim_id IS NOT to_claim_id),
+    CHECK ((origin = 'derived') = (derived_by IS NOT NULL)),
+    CHECK (origin <> 'human' OR status <> 'proposed'),
+    CHECK (origin = 'human' OR status = 'proposed' OR reviewed_by IS NOT NULL),
+    CHECK (status <> 'proposed' OR reviewed_by IS NULL),
+    CHECK ((reviewed_by IS NULL) = (reviewed_at_ms IS NULL)),
+    CHECK (valid_from_ms IS NULL OR valid_to_ms IS NULL OR valid_from_ms <= valid_to_ms),
+    CHECK (rel_type NOT IN ('supports', 'contradicts', 'qualifies', 'supersedes')
+           OR (from_claim_id IS NOT NULL AND to_claim_id IS NOT NULL))
+) STRICT;
+CREATE UNIQUE INDEX rel_one_edge ON rel (
+    space_id, rel_type,
+    COALESCE(from_concept_id, ''), COALESCE(from_claim_id, ''),
+    COALESCE(to_concept_id, ''), COALESCE(to_claim_id, ''));
+CREATE INDEX rel_from_claim   ON rel (space_id, from_claim_id, rel_type)   WHERE from_claim_id IS NOT NULL;
+CREATE INDEX rel_to_claim     ON rel (space_id, to_claim_id, rel_type)     WHERE to_claim_id IS NOT NULL;
+CREATE INDEX rel_from_concept ON rel (space_id, from_concept_id, rel_type) WHERE from_concept_id IS NOT NULL;
+CREATE INDEX rel_to_concept   ON rel (space_id, to_concept_id, rel_type)   WHERE to_concept_id IS NOT NULL;
+CREATE INDEX rel_derived_unreviewed ON rel (space_id, derived_by) WHERE origin = 'derived' AND status = 'proposed';
+CREATE TRIGGER rel_edge_immutable BEFORE UPDATE ON rel
+    WHEN NEW.rel_id IS NOT OLD.rel_id
+      OR NEW.space_id IS NOT OLD.space_id
+      OR NEW.rel_type IS NOT OLD.rel_type
+      OR NEW.from_concept_id IS NOT OLD.from_concept_id
+      OR NEW.from_claim_id IS NOT OLD.from_claim_id
+      OR NEW.to_concept_id IS NOT OLD.to_concept_id
+      OR NEW.to_claim_id IS NOT OLD.to_claim_id
+      OR NEW.strength_permille IS NOT OLD.strength_permille
+      OR NEW.origin IS NOT OLD.origin
+      OR NEW.asserted_by IS NOT OLD.asserted_by
+      OR NEW.created_by IS NOT OLD.created_by
+      OR NEW.derived_by IS NOT OLD.derived_by
+      OR NEW.valid_from_ms IS NOT OLD.valid_from_ms
+      OR NEW.valid_to_ms IS NOT OLD.valid_to_ms
+      OR NEW.created_at_ms IS NOT OLD.created_at_ms
+      OR NEW.privacy_class IS NOT OLD.privacy_class
+      OR NEW.deletion_unit_id IS NOT OLD.deletion_unit_id
+    BEGIN SELECT RAISE(ABORT, 'a relation never changes; only its review can be set'); END;
+CREATE TRIGGER rel_review_kept BEFORE UPDATE ON rel
+    WHEN OLD.reviewed_by IS NOT NULL AND NEW.reviewed_by IS NULL
+    BEGIN SELECT RAISE(ABORT, 'a review can be changed, not erased'); END;
+-- One edge once; a mutual relation (RelationType::is_mutual) is the same edge
+-- in either direction. The COALESCE terms match rel_one_edge, so it is used.
+CREATE TRIGGER rel_no_replace BEFORE INSERT ON rel
+    WHEN EXISTS (SELECT 1 FROM rel WHERE rel_id = NEW.rel_id)
+      OR EXISTS (SELECT 1 FROM rel WHERE space_id = NEW.space_id AND rel_type = NEW.rel_type
+          AND COALESCE(from_concept_id, '') = COALESCE(NEW.from_concept_id, '')
+          AND COALESCE(from_claim_id, '') = COALESCE(NEW.from_claim_id, '')
+          AND COALESCE(to_concept_id, '') = COALESCE(NEW.to_concept_id, '')
+          AND COALESCE(to_claim_id, '') = COALESCE(NEW.to_claim_id, ''))
+      OR (NEW.rel_type IN ('contradicts', 'related_to') AND EXISTS (SELECT 1 FROM rel WHERE space_id = NEW.space_id AND rel_type = NEW.rel_type
+          AND COALESCE(from_concept_id, '') = COALESCE(NEW.to_concept_id, '')
+          AND COALESCE(from_claim_id, '') = COALESCE(NEW.to_claim_id, '')
+          AND COALESCE(to_concept_id, '') = COALESCE(NEW.from_concept_id, '')
+          AND COALESCE(to_claim_id, '') = COALESCE(NEW.from_claim_id, '')))
+    BEGIN SELECT RAISE(ABORT, 'this relation already exists'); END;
+",
+    }],
+};

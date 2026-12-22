@@ -563,6 +563,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikuri-knowledge"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "rikuri-domain",
+ "rikuri-storage",
+ "rikuri-testkit",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "rikuri-ledger"
 version = "0.1.0"
 dependencies = [

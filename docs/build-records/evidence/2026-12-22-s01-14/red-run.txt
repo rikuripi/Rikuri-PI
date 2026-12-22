@@ -1,0 +1,15 @@
+# 2026-12-22 red run: five defects in the first slice, before the fix
+# cargo test -p rikuri-knowledge --locked --test knowledge_contract
+test a_mutual_relation_is_one_edge_in_either_direction ... FAILED
+test a_stored_permille_above_1000_is_corrupt ... FAILED
+test a_long_chain_of_merges_still_resolves ... FAILED
+test relations_follow_a_merge_like_claims_do ... FAILED
+test rows_cannot_be_rewritten_by_replace_either ... FAILED
+thread 'a_mutual_relation_is_one_edge_in_either_direction' panicked at crates/rikuri-knowledge/tests/knowledge_contract.rs:2314:9:
+thread 'a_stored_permille_above_1000_is_corrupt' panicked at crates/rikuri-knowledge/tests/knowledge_contract.rs:2386:5:
+thread 'a_long_chain_of_merges_still_resolves' panicked at crates/rikuri-knowledge/tests/knowledge_contract.rs:2099:10:
+called `Result::unwrap()` on an `Err` value: Corrupt("a merge chain is too long or loops")
+thread 'relations_follow_a_merge_like_claims_do' panicked at crates/rikuri-knowledge/tests/knowledge_contract.rs:2180:5:
+thread 'rows_cannot_be_rewritten_by_replace_either' panicked at crates/rikuri-knowledge/tests/knowledge_contract.rs:2282:9:
+must be refused: INSERT OR REPLACE INTO space SELECT space_id, owner_actor_id, kind, 'forged', created_at_ms FROM space ORDER BY rowid DESC LIMIT 1
+test result: FAILED. 35 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s

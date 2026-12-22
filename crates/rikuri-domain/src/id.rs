@@ -190,6 +190,14 @@ define_ids! {
     SecurityDecisionId => "secdec",
     /// A recorded cost or budget entry.
     CostRecordId => "cost",
+    /// A knowledge space: the owner and privacy boundary of knowledge rows (ADR 0017).
+    SpaceId => "space",
+    /// A concept: one idea, with aliases, inside one space (ADR 0017).
+    ConceptId => "concept",
+    /// A claim: one statement with an author and a validity period (ADR 0017).
+    ClaimId => "claim",
+    /// A typed relation between two knowledge objects of one space (ADR 0017).
+    RelationId => "rel",
 }
 
 /// An ID of any registered kind, for fields such as an event's subject list
@@ -277,6 +285,30 @@ mod tests {
         assert!(text.starts_with("task_"));
         assert_eq!(text.len(), "task_".len() + 26);
         assert_eq!(text.parse::<TaskId>().unwrap(), id);
+    }
+
+    #[test]
+    fn knowledge_kinds_have_their_registered_prefixes_and_do_not_cross() {
+        let src = Fixed(7);
+        let space = SpaceId::generate(&src).unwrap().to_string();
+        let concept = ConceptId::generate(&src).unwrap().to_string();
+        let claim = ClaimId::generate(&src).unwrap().to_string();
+        let rel = RelationId::generate(&src).unwrap().to_string();
+        assert!(space.starts_with("space_"));
+        assert!(concept.starts_with("concept_"));
+        assert!(claim.starts_with("claim_"));
+        assert!(rel.starts_with("rel_"));
+        for p in ["space", "concept", "claim", "rel"] {
+            assert!(PREFIXES.contains(&p), "{p} is not registered");
+        }
+        // one kind's text never parses as another kind
+        assert!(space.parse::<ConceptId>().is_err());
+        assert!(concept.parse::<ClaimId>().is_err());
+        assert!(claim.parse::<RelationId>().is_err());
+        assert!(rel.parse::<SpaceId>().is_err());
+        // and each parses as itself, also through AnyId
+        assert_eq!(space.parse::<AnyId>().unwrap().prefix(), "space");
+        assert_eq!(rel.parse::<AnyId>().unwrap().prefix(), "rel");
     }
 
     #[test]

@@ -45,6 +45,8 @@ None yet. Not proven. Acceptance evidence is listed under Follow-up tests. The s
 
 Added to the ID prefix registry, additive per ADR 0001: `space`, `concept`, `claim`, `rel`, `grant`. `source`, `span`, `actor` and `content` already exist. Each new kind is a typed table plus an `objects` registry row so privacy class, deletion unit and versioning stay uniform.
 
+**Clarification, 2026-12-22 (owner confirmed 2026-12-10):** concepts, claims and relations have no `objects` registry row. Their typed tables carry `privacy_class` and `deletion_unit_id` themselves, so each fact has one authority ([Build Record](../../build-records/2026-12-10-s01-14-concept-layer-schema.md)).
+
 ### 2. Knowledge space (the ownership and privacy boundary)
 
 A **space** is the unit that owns knowledge and carries its privacy boundary.

@@ -1,0 +1,12 @@
+# cargo-mutants 27.1.0 on this change's Rust diff against main (0b503d0), package tests, 2026-12-22
+# First run, at a927c18: 221 mutants, 175 caught, 39 unviable (no Default for the type), 7 missed:
+crates/rikuri-knowledge/src/error.rs:55:9: replace <impl StoreFailure for KnowledgeError>::store_failure -> Option<String> with None
+crates/rikuri-knowledge/src/error.rs:55:9: replace <impl StoreFailure for KnowledgeError>::store_failure -> Option<String> with Some("xyzzy".into())
+crates/rikuri-knowledge/src/error.rs:55:9: replace <impl StoreFailure for KnowledgeError>::store_failure -> Option<String> with Some(String::new())
+crates/rikuri-knowledge/src/model.rs:343:20: replace > with == in check_language
+crates/rikuri-knowledge/src/model.rs:343:20: replace > with >= in check_language
+crates/rikuri-knowledge/src/ops.rs:1051:31: replace < with <= in edge_key
+crates/rikuri-knowledge/src/ops.rs:1051:31: replace < with > in edge_key
+# After the tests for store_failure and the 35-character limit, and edge_key written without a comparison
+# (its two mutants changed nothing), the same three functions again:
+caught 13, missed 0, unviable 1

@@ -1,0 +1,99 @@
+# rikuri-knowledge — Module Contract
+
+Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templates_v1.1.md#template-c--module-contract). Stage Plan item S01.14 (first slice), built ahead of Stage 01 by owner decision on 2026-12-10.
+
+## Purpose
+
+The concept layer of Rikuri's knowledge: spaces that own knowledge, concepts with aliases, claims with an author and a validity period, and typed relations with stance, all readable only through a scope ([ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md)). This slice is the library and schema. Sources, spans, search, grants, the CLI and the kernel commands that call it come in later slices.
+
+## Owns
+
+- The `knowledge` migration component and its tables: `space`, `concept`, `concept_alias`, `claim`, `claim_subject`, `rel`.
+- Same-space integrity in the schema: every reference between two knowledge rows is a composite foreign key `(id, space_id)`, so no row can point into another space, even through raw SQL.
+- Immutability in the schema (triggers): a space never changes; a concept keeps its ID, space, label, language, author, creation time and classification; a claim never changes except its supersession pointer; a relation never changes except its review. Identity, `space_id` and `created_by` cannot be rewritten by an UPDATE or a REPLACE on the store's connection. Deleting a row is not refused: forgetting (S01.10) and regeneration need it.
+- `SpaceScope`, built only from stored ownership (`SpaceScope::for_owner`), and its use on every read and write, applied before ranking, counting and limits. A space outside the scope gets the same `NotFound` as a missing one.
+- Concepts: creation as candidate or accepted, aliases, exact label and alias lookup, reversible merge of any length (`merge_concepts`, `unmerge_concept`, `resolve_concept`), acceptance of a candidate.
+- Claims: creation with author, recorder, optional origin node, confidence (permille) with its holder, validity period, observation and recording times, subjects; supersession with the old claim left readable; `claims_about` that includes claims about concepts merged into the subject.
+- Relations: creation with the starting vocabulary, stance only between claims in this slice, one edge once (in either direction for the mutual types `contradicts` and `related_to`), a person's own rows accepted at once, imported and derived rows proposed until a person reviews them; review (accept or reject, changeable, never erased); `relations_of`, which for a concept includes relations of concepts merged into it; `opposing_claims` (accepted `contradicts` only, both directions, with the relation).
+- Regeneration of derived relations by extractor (`regenerate_derived`): new edges proposed, existing edges in any state left alone, a rejected edge never reproposed, unreviewed rows of the same extractor that are no longer proposed removed, human, imported and reviewed rows never touched.
+- Lookups by label, concept, claim and edge use an index beyond the space (query-plan test), so their cost follows the answer and not the size of the space.
+- Privacy inheritance: a claim is at least as private as its subject concepts and a relation at least as private as its ends (PRD SEC-023); the class and an optional deletion unit are columns of every concept, claim and relation. Aliases and claim subjects follow the row they belong to.
+- Input rules: bounded labels, aliases, names, claim text and tags; language tags; permille range; period order.
+
+## Must not own
+
+- The transaction boundary: every call runs inside the caller's `Store::write` or `Store::read`, so a refused or failed operation leaves nothing behind.
+- Who the caller is. The kernel authenticates the principal and builds the scope; this crate never accepts a scope built from caller-supplied space IDs.
+- Ledger events, idempotency keys and CLI commands for these operations (the Knowledge Service slice, in `rikurid`).
+- Sources, spans, content, search and embeddings (S01.01–S01.09), grants and sharing (S01.15, Stage 6), forgetting (S01.10–S01.11), concept domain tags, model-driven proposals.
+- Cross-space matching of any kind. Concepts are per space; there is no global concept table.
+
+## Trust level / boundary
+
+Trusted kernel code inside `rikurid`. Inputs are untrusted text: labels and claim text are validated for length and control characters and never interpreted. Stored rows are decoded defensively; a row that fails to decode is reported as `Corrupt` and counts against store health.
+
+## Canonical data touched
+
+`space`, `concept`, `concept_alias`, `claim`, `claim_subject`, `rel`. The `objects` registry is not used: concepts, claims and relations carry `privacy_class` and `deletion_unit_id` themselves, so there is one authority for each fact (owner confirmed, 2026-12-10).
+
+## Public contracts / interfaces
+
+`MIGRATIONS`; `SpaceScope`; `KnowledgeError` (implements `rikuri_storage::StoreFailure`: storage failures, ID-source failures and corrupt rows count against the store's health, refusals do not); wire enums `ConceptStatus`, `ClaimType`, `ClaimStatus`, `RelationType`, `RelationOrigin`, `RelationStatus`, `ReviewDecision`; `Node`; rows `Space`, `Concept`, `Alias`, `Claim`, `Relation`, `Opposing`, `Regeneration`; inputs `NewConcept`, `NewClaim`, `NewRelation`; operations `create_personal_space`, `get_space`, `create_concept`, `get_concept`, `list_concepts`, `accept_concept`, `add_alias`, `aliases`, `find_concepts`, `merge_concepts`, `unmerge_concept`, `resolve_concept`, `create_claim`, `get_claim`, `list_claims`, `claims_about`, `supersede_claim`, `add_relation`, `get_relation`, `relations_of`, `review_relation`, `opposing_claims`, `regenerate_derived`; limits `MAX_LABEL_CHARS`, `MAX_CLAIM_CHARS`, `MAX_SPACE_NAME_CHARS`, `MAX_TAG_CHARS`, `MAX_PERMILLE`.
+
+## Allowed dependencies
+
+`rikuri-domain`, `rikuri-storage`, `serde`, `thiserror`. Test-only: `rikuri-testkit`, `proptest`, `tempfile`, `serde_json`.
+
+## Forbidden dependencies
+
+`rikurid`, `rikuri-ledger`, any network, async, model or provider crate.
+
+## Known limits
+
+- A rejection belongs to the two concepts named in the row. If one of them is later merged, a rebuild that names the survivor instead proposes a new edge for review. Nothing is accepted without a person.
+- One edge has one row, so a person who disagrees with a derived relation's strength or period can reject it but not add a corrected version beside it. Correction needs a decision in the Knowledge Service slice.
+- Accepting or merging a concept and superseding a claim do not record who did it here; the ledger event will (Knowledge Service slice).
+- The `supersedes` relation is a statement; only `supersede_claim` makes a claim superseded.
+
+## Failure and degraded behavior
+
+Typed `KnowledgeError`: `Invalid`, `NotFound` (missing or out of scope, indistinguishable), `Conflict`, `AlreadyExists`, `Unsupported` (relation types that need sources), `Corrupt`, `Storage`, `Ids`. A refused operation writes nothing: validation runs before any write, and the caller's transaction rolls back on an error. Text quoted in an error is bounded.
+
+## Health / last-success signal
+
+N/A as a library (no state of its own between calls). `rikurid` reports the store's transaction evidence; a corrupt knowledge row surfaces as `Corrupt` and counts against store health.
+
+```text
+state / last_attempt / last_success / last_error / consecutive_failures / work_completed:
+  reported through the store's health (Store::health) once the Knowledge Service calls this crate
+```
+
+## Architecture / ADR links
+
+- Invariants: Architecture §4 invariants 2–4, §8, §21–23; PRD KNOW-012, KNOW-013, SEC-023.
+- ADRs: [ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md); ADR 0001 (IDs), ADR 0002 (store).
+
+## Threat / control links
+
+- Threat: one person's query sees, counts or cites another's knowledge. Control: scope applied inside every query before ranking and limits; foreign and missing look alike; no cross-space foreign keys. Tests: `reads_never_cross_spaces_even_with_the_same_label_and_a_huge_limit`, `a_space_outside_the_scope_looks_exactly_like_a_missing_one`, `relations_claims_and_opposition_are_scoped_too`, `a_relation_cannot_join_two_spaces`, property `each_scope_sees_exactly_its_own_rows`.
+- Threat: a caller forges a scope over someone else's space. Control: `SpaceScope` has no public constructor from space IDs. Test: `a_scope_covers_only_the_spaces_the_owner_owns`.
+- Threat: a rebuild or a write rewrites authorship, identity, claim text or a relation's edge. Control: immutability triggers. Tests: `every_column_is_immutable_except_the_named_ones`, `rows_cannot_be_rewritten_by_replace_either`.
+- Threat: received content raises its own standing. Control: only a person's own relation starts accepted; the schema refuses an imported or derived relation that leaves `proposed` without a reviewer. Tests: `an_imported_relation_waits_for_a_person_and_survives_rebuilds`, `acceptance_needs_a_reviewer_and_a_review_cannot_be_erased`.
+- Threat: a model's guess or a rebuild overwrites or resurrects a human decision. Control: review state and regeneration rules. Tests: `regeneration_keeps_human_decisions_and_never_reproposes_a_rejection`, `a_rebuild_removes_only_its_own_extractors_unreviewed_rows`, `a_mutual_relation_is_one_edge_in_either_direction`, property `a_rebuild_never_changes_a_row_or_loses_a_decision`, `only_accepted_contradictions_count_as_opposition`.
+- Threat: derived knowledge is less private than its sources. Control: privacy inheritance checks. Test: `a_relation_is_at_least_as_private_as_its_endpoints`.
+- Threat: a merge or a supersession destroys history. Control: rows are never deleted by either; both are reversible or readable. Tests: `merge_is_reversible_redirects_and_deletes_nothing`, `relations_follow_a_merge_like_claims_do`, `a_long_chain_of_merges_still_resolves`, `supersession_keeps_the_old_claim_readable_with_its_period`.
+- Threat: a corrupt or hand-edited row is trusted. Control: defensive decode. Test: `a_corrupt_row_is_reported_as_corrupt_not_trusted`.
+
+## Required tests
+
+- [x] unit (input rules, wire names) — `model::tests`
+- [x] shared contract suite — `tests/knowledge_contract.rs` (T01.17 and T01.18, reduced to this slice)
+- [x] invariant/property — `each_scope_sees_exactly_its_own_rows`, `a_rebuild_never_changes_a_row_or_loses_a_decision`
+- [x] schema refusal of rows the API never writes — `the_schema_refuses_each_malformed_row_and_accepts_the_control`, `the_schema_holds_every_limit_and_value_list`
+- [ ] scale record at 1M spans and 5M relations — T01.20, with the E7 harness
+- [ ] through `rikurid` and the CLI, with ledger events — the Knowledge Service slice
+- [ ] sources, spans and evidence relations — S01.02
+
+## Documentation / help entry points
+
+[ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md); [Build Record](../../docs/build-records/2026-12-10-s01-14-concept-layer-schema.md).
