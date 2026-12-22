@@ -1650,7 +1650,10 @@ fn the_schema_refuses_each_malformed_row_and_accepts_the_control() {
     let q = |s: &str| format!("'{s}'");
 
     // controls: the base rows are sound, so each refusal below is its one defect
-    raw(&w, &rel_insert(&w, "rel_RAWOK", k.id, k2.id, &[])).unwrap();
+    // (the control relation has a type of its own: on the same edge, every
+    // malformed relation below would be refused as a duplicate instead)
+    let uses = [("rel_type", q("uses"))];
+    raw(&w, &rel_insert(&w, "rel_RAWOK", k.id, k2.id, &uses)).unwrap();
     raw(&w, &claim_insert(&w, "claim_RAWOK", &[])).unwrap();
     raw(
         &w,
@@ -1663,7 +1666,7 @@ fn the_schema_refuses_each_malformed_row_and_accepts_the_control() {
 
     let rel = |id: &str, set: &[(&str, String)]| rel_insert(&w, id, k.id, k2.id, set);
     let refused: Vec<(&str, String)> = vec![
-        ("the same edge twice", rel("rel_D1", &[])),
+        ("the same edge twice", rel("rel_D1", &uses)),
         ("a proposed human row", rel("rel_P1", &[("status", q("proposed"))])),
         (
             "a derived row without its tag",
@@ -2260,6 +2263,10 @@ fn rows_cannot_be_rewritten_by_replace_either() {
     let cases: Vec<(&str, Vec<(&str, String)>)> = vec![
         ("space", vec![("name", "'forged'".into())]),
         ("space", vec![("space_id", "space_id || 'X'".into())]),
+        (
+            "space",
+            vec![("owner_actor_id", "owner_actor_id || 'X'".into())],
+        ),
         ("concept", vec![("created_by", format!("'{}'", w.b))]),
         ("concept_alias", vec![("created_at_ms", "5".into())]),
         ("claim", vec![("text", "'forged'".into())]),

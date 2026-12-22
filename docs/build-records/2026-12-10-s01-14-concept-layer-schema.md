@@ -4,8 +4,8 @@
 | --- | --- |
 | Change | New crate `rikuri-knowledge`: spaces, concepts with aliases and reversible merge, claims with supersession, typed relations with stance, scope-first reads. Four new ID prefixes in `rikuri-domain` |
 | Date | 2026-12-10 |
-| Author / agent session | Hermes agent (Claude), owner's desktop chat session |
-| Branch | `feat/s01-14-concept-layer-schema` |
+| Author / agent session | Hermes agent (Claude), owner's desktop chat session (first version, December 10); Claude Code project session "Build the Stage 01 knowledge schema" (finish, December 22) |
+| Branch | `feat/s01-14-concept-layer-schema` to `1c2dd37`, then `claude/project-thread-mnmx2i`, which contains it and `main` at `0b503d0` |
 | Base | `8088793` (main at start) |
 | Stage Gate | Foundation-0 Stage 01, S01.14, **built ahead of Stage 01 by owner decision**. Stage 00 is not closed; nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0017](../architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) (accepted), ADR 0001, ADR 0002; PRD KNOW-012, KNOW-013; Stage Plan S01.14, T01.17, T01.18 |
@@ -23,7 +23,7 @@
    - T01.17 (reduced to this slice): a query in one space never returns, counts or cites another space's concepts, claims or relations, including when the limit exceeds the scope's content and when the same label exists in both spaces; a space outside the scope is indistinguishable from a missing one.
    - T01.18 (reduced): merge is reversible, redirects references and deletes no row; regenerating derived relations keeps human-reviewed and rejected rows; supersession keeps the old claim readable with its validity period; `contradicts` lookup returns both sides with authors; identity columns (ID, `space_id`, `created_by`) cannot be changed by any write, including raw SQL.
    - Failing tests committed first (a stub that compiles and refuses everything), then the implementation; targeted tests, `scripts/quality/full-gate.sh`, hand mutants recorded with the test that kills each, CI's changed-line mutation run green, one independent verifier pass with no Important finding.
-4. **Authority:** Owner, 2026-12-10, Hermes chat: "Start the S01.14 schema in parallel while I handle S00.13", "prepare checklist and start the schema work", and "Whatever schema works best, we'll do that." Tools: Rust toolchain on the agent server, `scripts/quality`, GitHub through the task's own PR. No new third-party dependency. **The owner merges this change** (high-risk), and it does not merge before the owner decides how it is sequenced against Stage 00.
+4. **Authority:** Owner, 2026-12-10, Hermes chat: "Start the S01.14 schema in parallel while I handle S00.13", "prepare checklist and start the schema work", and "Whatever schema works best, we'll do that." Tools: Rust toolchain on the agent server, `scripts/quality`, GitHub through the task's own PR. No new third-party dependency. **The owner merges this change** (high-risk), and it does not merge before the owner decides how it is sequenced against Stage 00. Owner, 2026-12-22, decision card: "Wrap up Stage 00 and start Stage 01", in parallel, with Stage 00 left open and this schema merged by the owner. That settles the sequencing.
 5. **Limits:** One task. At most two repair cycles and two review rounds. No time or cost budget is configured; usage is reported at the end.
 
 ### Design decisions (owner confirmed 2026-12-10 unless marked)
@@ -35,14 +35,31 @@
 - Claim text, relation endpoints and type, and concept label are immutable after creation (trigger-enforced); a change is a new row or an alias. ADR 0017 says supersession never edits old text; this extends it to labels. (agent choice; needs confirmation at review)
 - The migration pins `space.kind = 'personal'` (one per owner, as Foundation-0 requires). A later project-space kind is a table rebuild migration. (agent choice)
 
+- `contradicts` and `related_to` are **mutual**: A–B and B–A are one edge with one review. Otherwise a contradiction the owner rejected could come back written the other way round, against ADR 0017 §5. (agent choice, 2026-12-22; needs confirmation at review)
+- `relations_of` a concept answers for its whole merge, as `claims_about` does (ADR 0017 §3, "references are redirected at read time"). Rows keep the ends they were written with. (agent choice, 2026-12-22)
+
 ## 2. Build
 
-(filled in as the work proceeds)
+- `rikuri-domain`: four ID prefixes, additive.
+- `rikuri-knowledge`: migration `knowledge` v1, model and wire enums, `SpaceScope`, operations, Module Contract README. No production caller yet: `rikurid` does not register the migration, so no existing database changes when this merges. Until it does, v1 can still be edited in place; after that, a change is a new migration.
+- December 22: `main` merged in without conflicts; the five fixes and the coverage in section 3 and 4.
 
 ## 3. Debug
 
-(red evidence and repairs)
+The first version was built test-first (red run: `evidence/2026-12-10-s01-14/red-run.txt`). Reading it against ADR 0017 on December 22 found five defects its tests did not. Each was reproduced by a failing test in its own commit, then fixed in the next ([red run](evidence/2026-12-22-s01-14/red-run.txt)).
+
+| # | Defect | Consequence | Fix |
+| --- | --- | --- | --- |
+| 1 | `resolve_concept` gave up after 64 merges, although every merge in a longer chain is allowed | A valid concept read as `Corrupt`, which also counts against store health | Follow the chain to its end; only a loop is corrupt |
+| 2 | `relations_of` ignored merges | After a merge, the merged concept's relations vanished from the survivor | Read the whole merge |
+| 3 | `INSERT OR REPLACE` passed every immutability trigger | Raw SQL could forge a claim's text or author, or turn a rejected relation back into a proposal. "Done when" says no write can | A `BEFORE INSERT` guard on each of the six tables, as the ledger has |
+| 4 | A rejected `contradicts` or `related_to` could be proposed again with its ends swapped; both directions could also be stored, listing one opponent twice | A human rejection did not hold | One edge in either direction, in the code and in the schema |
+| 5 | A stored confidence or strength from 1001 to 65535 was accepted on read | A damaged row was trusted | `Corrupt` |
+
+Class: a rule stated in the ADR or the Module Contract with no test that breaks it. Siblings were swept with a test that tries every column of every table, one that tries every limit and value list, and a mutation of every schema rule (section 4).
+
+Found with these, no wrong answer involved: `find_edge`, `relations_of`, `opposing_claims`, `claims_about` and `find_concepts` narrowed by space only and then read every row in it. At the planned 5 million relations each lookup would read them all. They now use the existing indexes; the unit test `query_plans::lookups_use_an_index_beyond_the_space` fails if one stops. This is not the T01.20 scale record, which is still owed.
 
 ## 4. Verify
 
-(commands, revisions, results)
+(in progress)
