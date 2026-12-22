@@ -22,7 +22,7 @@
 3. **Done when:**
    - T01.17 (reduced to this slice): a query in one space never returns, counts or cites another space's concepts, claims or relations, including when the limit exceeds the scope's content and when the same label exists in both spaces; a space outside the scope is indistinguishable from a missing one.
    - T01.18 (reduced): merge is reversible, redirects references and deletes no row; regenerating derived relations keeps human-reviewed and rejected rows; supersession keeps the old claim readable with its validity period; `contradicts` lookup returns both sides with authors; identity columns (ID, `space_id`, `created_by`) cannot be changed by any write, including raw SQL.
-   - Failing tests committed first (a stub that compiles and refuses everything), then the implementation; targeted tests, `scripts/quality/full-gate.sh`, hand mutants recorded with the test that kills each, CI's changed-line mutation run green, one independent verifier pass with no Important finding.
+   - Failing tests committed first (a stub that compiles and refuses everything), then the implementation; targeted tests, `scripts/quality/full-gate.sh`, hand mutants recorded with the test that kills each, the changed-line mutation run green (the verifier runs it; wording corrected 2026-12-22, there is no such CI job), one independent verifier pass with no Important finding.
 4. **Authority:** Owner, 2026-12-10, Hermes chat: "Start the S01.14 schema in parallel while I handle S00.13", "prepare checklist and start the schema work", and "Whatever schema works best, we'll do that." Tools: Rust toolchain on the agent server, `scripts/quality`, GitHub through the task's own PR. No new third-party dependency. **The owner merges this change** (high-risk), and it does not merge before the owner decides how it is sequenced against Stage 00. Owner, 2026-12-22, decision card: "Wrap up Stage 00 and start Stage 01", in parallel, with Stage 00 left open and this schema merged by the owner. That settles the sequencing.
 5. **Limits:** One task. At most two repair cycles and two review rounds. No time or cost budget is configured; usage is reported at the end.
 
@@ -38,6 +38,8 @@
 - `contradicts` and `related_to` are **mutual**: A–B and B–A are one edge with one review. Otherwise a contradiction the owner rejected could come back written the other way round, against ADR 0017 §5. (agent choice, 2026-12-22; needs confirmation at review)
 - `relations_of` a concept answers for its whole merge, as `claims_about` does (ADR 0017 §3, "references are redirected at read time"). Rows keep the ends they were written with. (agent choice, 2026-12-22)
 
+- An **imported** relation waits for a person's review, like a derived one, but a rebuild never removes it. This follows ADR 0017; the first version differed without saying so. (2026-12-22)
+
 ## 2. Build
 
 - `rikuri-domain`: four ID prefixes, additive.
@@ -52,9 +54,16 @@ The first version was built test-first (red run: `evidence/2026-12-10-s01-14/red
 | --- | --- | --- | --- |
 | 1 | `resolve_concept` gave up after 64 merges, although every merge in a longer chain is allowed | A valid concept read as `Corrupt`, which also counts against store health | Follow the chain to its end; only a loop is corrupt |
 | 2 | `relations_of` ignored merges | After a merge, the merged concept's relations vanished from the survivor | Read the whole merge |
-| 3 | `INSERT OR REPLACE` passed every immutability trigger | Raw SQL could forge a claim's text or author, or turn a rejected relation back into a proposal. "Done when" says no write can | A `BEFORE INSERT` guard on each of the six tables, as the ledger has |
+| 3 | `INSERT OR REPLACE` passed every immutability trigger | Raw SQL could forge a claim's text or author, or replace a rejected relation with a proposal. "Done when" says no write can | A `BEFORE INSERT` guard on each of the six tables, as the ledger has |
 | 4 | A rejected `contradicts` or `related_to` could be proposed again with its ends swapped; both directions could also be stored, listing one opponent twice | A human rejection did not hold | One edge in either direction, in the code and in the schema |
 | 5 | A stored confidence or strength from 1001 to 65535 was accepted on read | A damaged row was trusted | `Corrupt` |
+
+The first verifier pass (section 4) found two more, also fixed test-first ([red run](evidence/2026-12-22-s01-14/red-run-verifier-1.txt)). This is repair cycle 1 of 2.
+
+| # | Defect | Consequence | Fix |
+| --- | --- | --- | --- |
+| 6 | An imported relation was stored as accepted, and the schema refused any other status | Received content would count as an established opposing view with no person involved, against ADR 0017 "Security / privacy impact" | Imported relations are proposals. The schema refuses an imported or derived relation that leaves `proposed` without a reviewer, and refuses erasing a review |
+| 7 | An alias recorded no author | Against S01.14 "every knowledge row carries `space_id` and `created_by`"; the author could not be recovered later | `concept_alias.created_by`; `add_alias` takes the actor |
 
 Class: a rule stated in the ADR or the Module Contract with no test that breaks it. Siblings were swept with a test that tries every column of every table, one that tries every limit and value list, and a mutation of every schema rule (section 4).
 
@@ -62,12 +71,14 @@ Found with these, no wrong answer involved: `find_edge`, `relations_of`, `opposi
 
 ## 4. Verify
 
-- **Targeted tests:** `cargo test -p rikuri-knowledge --locked`: 52 passed (7 unit, 44 contract, 1 store health), 0 failed.
+- **Targeted tests:** `cargo test -p rikuri-knowledge --locked`: 55 passed (7 unit, 47 contract, 1 store health), 0 failed.
 - **T01.17, reduced:** Pass. **T01.18, reduced:** Pass, now with the rebuild rule as a property (`a_rebuild_never_changes_a_row_or_loses_a_decision`), as the Stage Plan words it. Both items stay unticked in the Stage Plan: sources, citations and the service are not built.
 - **Schema mutants** ([list](evidence/2026-12-22-s01-14/schema-mutants.txt)): each of the 109 rules in the migration removed alone. The first run left 9. Six were test gaps, now closed; three are second guards for a rule the schema also holds elsewhere.
 - **Rust mutants** ([list](evidence/2026-12-22-s01-14/rust-mutants.txt)): 221 on the changed lines, 7 missed, all closed.
 - **December 10 survivors, triaged:** of the nine in `evidence/2026-12-10-s01-14/mutants.txt`, the four schema ones were real gaps, now caught. The scope ones (find by label, find by alias, opposing), the human-proposal one and the delete one are second guards: a later check in the same call refuses the same row.
 - **Changes to existing test code, with reasons:** in `the_schema_refuses_each_malformed_row_and_accepts_the_control` the control relation now has its own type. Before, every malformed relation reused the control's edge and was refused as a duplicate, so five CHECKs were untested. This makes the test stricter. In `model::tests`, two assertions were added. Nothing was loosened.
 - **Full gate:** `scripts/quality/full-gate.sh` at `288ce66`, in this cloud container (no live node on this host): `RESULT: PASS (15 steps)`, exit 0.
-- **Independent verifier:** (pending)
+- **Independent verifier, round 1** at `ada5088`: **FAIL**, two Important findings (defects 6 and 7). Its other results: gate 15 of 15, red commit seen failing on the same five tests, no test weakened, 217 Rust mutants with none missed (178 caught, 39 unviable). Nits: Done-when wording, README columns, the wording of defect 3 and the ADR registry note are fixed; correcting a derived relation's strength and the missing actor on accept, merge and supersede are listed as known limits in the README.
+- **Test changes for the fix, with reasons:** `add_alias` calls name an author; three malformed-row cases start as proposals, so each still breaks exactly one rule.
+- **Independent verifier, round 2:** (pending)
 - **Not yet proven:** scale (T01.20); behaviour through `rikurid`, with ledger events and crash points; forgetting and restore.
