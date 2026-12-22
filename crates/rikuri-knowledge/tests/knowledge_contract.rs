@@ -252,6 +252,25 @@ mod support {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Replaces or adds columns of a row under construction.
+    pub fn override_columns<'a>(cols: &mut Vec<(&'a str, String)>, set: &[(&'a str, String)]) {
+        for (name, value) in set {
+            match cols.iter_mut().find(|(c, _)| c == name) {
+                Some(slot) => slot.1.clone_from(value),
+                None => cols.push((name, value.clone())),
+            }
+        }
+    }
+
+    /// `INSERT INTO table` with these columns; values are SQL literals.
+    pub fn insert_row(table: &str, cols: &[(&str, String)]) -> String {
+        let owned: Vec<(String, String)> = cols
+            .iter()
+            .map(|(n, v)| ((*n).to_string(), v.clone()))
+            .collect();
+        insert_sql(table, &owned)
+    }
+
     fn merge_columns(cols: &mut Vec<(String, String)>, set: &[(&str, String)]) {
         for (name, value) in set {
             match cols.iter_mut().find(|(c, _)| c == name) {
@@ -2386,6 +2405,338 @@ fn a_stored_permille_above_1000_is_corrupt() {
     assert!(matches!(r, Err(KnowledgeError::Corrupt(_))), "{r:?}");
 }
 
+// ------------------------------------------------ coverage, 2026-12-22
+
+/// Tries to change every column of every knowledge table with an UPDATE. A
+/// column added later is covered without touching this test: it is refused,
+/// or it is named here as one that may change.
+#[test]
+fn every_column_is_immutable_except_the_named_ones() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let c = concept(&w, &sa, w.space_a, "c", w.a);
+    let k = w
+        .store
+        .write(|tx| {
+            rikuri_knowledge::create_claim(
+                tx,
+                &sa,
+                &w.ids,
+                now(),
+                &new_claim(w.space_a, "k", &[c.id], w.a),
+            )
+        })
+        .unwrap();
+    w.store
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "alias", "en"))
+        .unwrap();
+    relate(
+        &w,
+        &sa,
+        &new_rel(
+            w.space_a,
+            RelationType::Uses,
+            Node::Claim(k.id),
+            Node::Concept(c.id),
+            RelationOrigin::Human,
+            w.a,
+        ),
+    )
+    .unwrap();
+    let tables: [(&str, &[&str]); 6] = [
+        ("space", &[]),
+        ("concept", &["status", "merged_into", "premerge_status"]),
+        ("concept_alias", &[]),
+        ("claim", &["status", "superseded_by"]),
+        ("claim_subject", &[]),
+        ("rel", &["status", "reviewed_by", "reviewed_at_ms"]),
+    ];
+    let mut tried = 0;
+    for (table, may_change) in tables {
+        assert!(count(&w, table) > 0, "{table} needs a row to change");
+        for (column, kind) in w.store.read(|tx| columns(tx, table)).unwrap() {
+            if may_change.contains(&column.as_str()) {
+                continue;
+            }
+            let value = if kind == "INTEGER" { "7" } else { "'changed'" };
+            let sql = format!("UPDATE {table} SET {column} = {value}");
+            let error = raw(&w, &sql).unwrap_err().to_string();
+            // the trigger's own words, not a CHECK or foreign key that
+            // happens to refuse this particular value
+            assert!(
+                error.contains("immutable") || error.contains("never changes"),
+                "{sql}: {error}"
+            );
+            tried += 1;
+        }
+    }
+    assert_eq!(tried, 5 + 8 + 5 + 15 + 3 + 17);
+}
+
+/// The limits and value lists the first schema test does not reach, each a
+/// single defect against a sound control row.
+#[test]
+fn the_schema_holds_every_limit_and_value_list() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let c1 = concept(&w, &sa, w.space_a, "c1", w.a);
+    let c2 = concept(&w, &sa, w.space_a, "c2", w.a);
+    let cb = concept(&w, &sb, w.space_b, "cb", w.b);
+    let k = claim(&w, &sa, w.space_a, "k", w.a);
+    let k2 = claim(&w, &sa, w.space_a, "k2", w.a);
+    let kb = claim(&w, &sb, w.space_b, "kb", w.b);
+    let q = |s: &str| format!("'{s}'");
+    let long = |n: usize| format!("'{}'", "x".repeat(n));
+
+    let concept_row = |id: &str, set: &[(&str, String)]| {
+        let mut cols = vec![
+            ("concept_id", q(id)),
+            ("space_id", format!("'{}'", w.space_a)),
+            ("label", q("raw")),
+            ("language", q("en")),
+            ("status", q("accepted")),
+            ("created_by", format!("'{}'", w.a)),
+            ("created_at_ms", "1".to_string()),
+            ("privacy_class", q("normal")),
+        ];
+        override_columns(&mut cols, set);
+        insert_row("concept", &cols)
+    };
+    let alias_row = |set: &[(&str, String)]| {
+        let mut cols = vec![
+            ("concept_id", format!("'{}'", c1.id)),
+            ("space_id", format!("'{}'", w.space_a)),
+            ("alias", q("raw")),
+            ("language", q("en")),
+            ("created_at_ms", "1".to_string()),
+        ];
+        override_columns(&mut cols, set);
+        insert_row("concept_alias", &cols)
+    };
+    let space_row = |id: &str, name: String| {
+        insert_row(
+            "space",
+            &[
+                ("space_id", q(id)),
+                ("owner_actor_id", q(&format!("actor_{id}"))),
+                ("kind", q("personal")),
+                ("name", name),
+                ("created_at_ms", "1".to_string()),
+            ],
+        )
+    };
+    let rel = |id: &str, set: &[(&str, String)]| rel_insert(&w, id, k.id, k2.id, set);
+    let between_concepts = |id: &str, from: String, to: String, extra: &[(&str, String)]| {
+        let mut set = vec![
+            ("from_claim_id", "NULL".to_string()),
+            ("to_claim_id", "NULL".to_string()),
+            ("from_concept_id", from),
+            ("to_concept_id", to),
+        ];
+        set.extend_from_slice(extra);
+        rel_insert(&w, id, k.id, k2.id, &set)
+    };
+    let (c1q, c2q, cbq) = (
+        format!("'{}'", c1.id),
+        format!("'{}'", c2.id),
+        format!("'{}'", cb.id),
+    );
+
+    // controls, at the limits where there is one
+    for sql in [
+        space_row("S_OK", long(200)),
+        concept_row("C_OK", &[("label", long(200)), ("language", long(35))]),
+        alias_row(&[("alias", long(200)), ("language", long(35))]),
+        claim_insert(
+            &w,
+            "K_OK",
+            &[
+                ("text", long(4000)),
+                ("origin_node", long(100)),
+                ("confidence_permille", "1000".into()),
+                ("confidence_by", q("actor_R")),
+                ("valid_from_ms", "5".into()),
+                ("valid_to_ms", "5".into()),
+            ],
+        ),
+        rel(
+            "R_OK",
+            &[
+                ("rel_type", q("uses")),
+                ("origin", q("derived")),
+                ("derived_by", long(100)),
+                ("status", q("proposed")),
+                ("strength_permille", "1000".into()),
+            ],
+        ),
+        between_concepts("R_OK2", c1q.clone(), c2q.clone(), &[]),
+    ] {
+        raw(&w, &sql).unwrap_or_else(|e| panic!("control refused: {e}: {sql}"));
+    }
+
+    let mut refused = vec![
+        space_row("S1", q("")),
+        space_row("S2", long(201)),
+        concept_row("C1", &[("label", q(""))]),
+        concept_row("C2", &[("label", long(201))]),
+        concept_row("C3", &[("language", q("e"))]),
+        concept_row("C4", &[("language", long(36))]),
+        concept_row("C5", &[("status", q("retired"))]),
+        concept_row("C6", &[("privacy_class", q("public"))]),
+        concept_row("C7", &[("space_id", q("space_none"))]),
+        concept_row(
+            "C8",
+            &[
+                ("status", q("merged")),
+                ("merged_into", q("C8")),
+                ("premerge_status", q("accepted")),
+            ],
+        ),
+        concept_row(
+            "C9",
+            &[
+                ("status", q("merged")),
+                ("merged_into", c1q.clone()),
+                ("premerge_status", q("merged")),
+            ],
+        ),
+        concept_row(
+            "CA",
+            &[("status", q("merged")), ("merged_into", c1q.clone())],
+        ),
+        concept_row("CB", &[("premerge_status", q("accepted"))]),
+        concept_row(
+            "CC",
+            &[
+                ("merged_into", c1q.clone()),
+                ("premerge_status", q("accepted")),
+            ],
+        ),
+        alias_row(&[("alias", q(""))]),
+        alias_row(&[("alias", long(201))]),
+        alias_row(&[("language", q("e"))]),
+        alias_row(&[("language", long(36))]),
+        alias_row(&[("concept_id", cbq.clone())]),
+        claim_insert(&w, "K1", &[("text", long(4001))]),
+        claim_insert(&w, "K2", &[("origin_node", q(""))]),
+        claim_insert(&w, "K3", &[("origin_node", long(101))]),
+        claim_insert(
+            &w,
+            "K4",
+            &[
+                ("confidence_permille", "1001".into()),
+                ("confidence_by", q("actor_R")),
+            ],
+        ),
+        claim_insert(
+            &w,
+            "K5",
+            &[
+                ("confidence_permille", "-1".into()),
+                ("confidence_by", q("actor_R")),
+            ],
+        ),
+        claim_insert(&w, "K6", &[("confidence_by", q("actor_R"))]),
+        claim_insert(&w, "K7", &[("superseded_by", format!("'{}'", k.id))]),
+        claim_insert(
+            &w,
+            "K8",
+            &[
+                ("status", q("superseded")),
+                ("superseded_by", format!("'{}'", kb.id)),
+            ],
+        ),
+        format!(
+            "INSERT INTO claim_subject (claim_id, concept_id, space_id) VALUES ('{}', {c1q}, '{}')",
+            kb.id, w.space_a
+        ),
+        rel("R1", &[("to_claim_id", "NULL".into())]),
+        rel("R2", &[("to_concept_id", c1q.clone())]),
+        rel("R3", &[("strength_permille", "-1".into())]),
+        rel("R4", &[("status", q("maybe"))]),
+        rel("R5", &[("privacy_class", q("public"))]),
+        rel("R6", &[("reviewed_at_ms", "1".into())]),
+        rel("R7", &[("origin", q("derived")), ("derived_by", q(""))]),
+        rel("R8", &[("origin", q("derived")), ("derived_by", long(101))]),
+        between_concepts("R9", c1q.clone(), c1q.clone(), &[]),
+        between_concepts("RA", cbq.clone(), c1q.clone(), &[]),
+        between_concepts("RB", c2q.clone(), cbq.clone(), &[]),
+    ];
+    for stance in ["supports", "contradicts", "qualifies", "supersedes"] {
+        let kind = [("rel_type", q(stance))];
+        refused.push(between_concepts("RC", c1q.clone(), c2q.clone(), &kind));
+        // one claim end is not enough
+        refused.push(rel(
+            "RD",
+            &[
+                ("rel_type", q(stance)),
+                ("to_claim_id", "NULL".into()),
+                ("to_concept_id", c1q.clone()),
+            ],
+        ));
+        refused.push(rel(
+            "RE",
+            &[
+                ("rel_type", q(stance)),
+                ("from_claim_id", "NULL".into()),
+                ("from_concept_id", c1q.clone()),
+            ],
+        ));
+    }
+    for sql in &refused {
+        assert!(raw(&w, sql).is_err(), "the schema must refuse: {sql}");
+    }
+    assert_eq!(count(&w, "rel"), 2, "only the controls exist");
+}
+
+#[test]
+fn claims_about_a_merged_group_are_listed_oldest_first_and_once() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let main = concept(&w, &sa, w.space_a, "main", w.a).id;
+    let dup = concept(&w, &sa, w.space_a, "dup", w.a).id;
+    let about = |text: &str, subjects: &[ConceptId]| {
+        w.store
+            .write(|tx| {
+                rikuri_knowledge::create_claim(
+                    tx,
+                    &sa,
+                    &w.ids,
+                    now(),
+                    &new_claim(w.space_a, text, subjects, w.a),
+                )
+            })
+            .unwrap()
+            .id
+    };
+    let k = [
+        about("1", &[dup]),
+        about("2", &[main]),
+        about("3", &[main, dup]),
+        about("4", &[dup]),
+    ];
+    w.store
+        .write(|tx| rikuri_knowledge::merge_concepts(tx, &sa, dup, main))
+        .unwrap();
+    for asked in [main, dup] {
+        for limit in [2, 10] {
+            let got: Vec<ClaimId> = w
+                .store
+                .read(|tx| rikuri_knowledge::claims_about(tx, &sa, asked, limit))
+                .unwrap()
+                .iter()
+                .map(|c| c.id)
+                .collect();
+            let want: Vec<ClaimId> = k
+                .iter()
+                .copied()
+                .take(usize::try_from(limit).unwrap())
+                .collect();
+            assert_eq!(got, want);
+        }
+    }
+}
+
 // ------------------------------------------------ property: isolation
 
 #[derive(Debug, Clone)]
@@ -2445,5 +2796,152 @@ proptest! {
         // no foreign ID is ever readable
         for id in &theirs_c { prop_assert!(w.store.read(|tx| rikuri_knowledge::get_concept(tx, &sa, *id)).unwrap().is_none()); }
         for id in &theirs_k { prop_assert!(w.store.read(|tx| rikuri_knowledge::get_claim(tx, &sa, *id)).unwrap().is_none()); }
+    }
+}
+
+// ------------------------------------------------ property: rebuilds
+
+const KINDS: [RelationType; 3] = [
+    RelationType::RelatedTo,
+    RelationType::Supports,
+    RelationType::Uses,
+];
+
+#[derive(Debug, Clone)]
+enum Step {
+    /// One extractor's run, proposing these edges: (kind, from, to).
+    Rebuild {
+        second: bool,
+        edges: Vec<(usize, usize, usize)>,
+    },
+    /// A person adds an edge.
+    Human(usize, usize, usize),
+    /// A person decides on the n-th stored relation.
+    Review { nth: usize, accept: bool },
+}
+
+fn edge() -> impl Strategy<Value = (usize, usize, usize)> {
+    (0usize..3, 0usize..4, 1usize..4).prop_map(|(kind, from, step)| (kind, from, (from + step) % 4))
+}
+
+fn steps() -> impl Strategy<Value = Vec<Step>> {
+    proptest::collection::vec(
+        prop_oneof![
+            3 => (any::<bool>(), proptest::collection::vec(edge(), 0..5))
+                .prop_map(|(second, edges)| Step::Rebuild { second, edges }),
+            1 => edge().prop_map(|(k, f, t)| Step::Human(k, f, t)),
+            2 => (0usize..12, any::<bool>())
+                .prop_map(|(nth, accept)| Step::Review { nth, accept }),
+        ],
+        1..12,
+    )
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    /// T01.18: whatever order rebuilds, human edges and reviews come in, a
+    /// rebuild changes no stored row (ID, space, author or anything else),
+    /// removes only its own extractor's unreviewed proposals that it no
+    /// longer makes, and never adds a second row for an edge.
+    #[test]
+    fn a_rebuild_never_changes_a_row_or_loses_a_decision(plan in steps()) {
+        let w = world().unwrap();
+        let sa = scope_of(&w, w.a);
+        let k: Vec<ClaimId> = (0..4)
+            .map(|i| claim(&w, &sa, w.space_a, &format!("k{i}"), w.a).id)
+            .collect();
+        let all = || {
+            let mut rows = std::collections::BTreeMap::new();
+            for id in &k {
+                for r in w
+                    .store
+                    .read(|tx| rikuri_knowledge::relations_of(tx, &sa, Node::Claim(*id), u32::MAX))
+                    .unwrap()
+                {
+                    rows.insert(r.id, r);
+                }
+            }
+            rows
+        };
+        // the same edge, whichever way round a mutual one was written
+        let same = |r: &rikuri_knowledge::Relation, kind: RelationType, f: ClaimId, t: ClaimId| {
+            let (f, t) = (Node::Claim(f), Node::Claim(t));
+            r.kind == kind
+                && ((r.from, r.to) == (f, t)
+                    || (kind == RelationType::RelatedTo && (r.from, r.to) == (t, f)))
+        };
+        for step in &plan {
+            let before = all();
+            match step {
+                Step::Human(kind, f, t) => {
+                    let new = new_rel(
+                        w.space_a, KINDS[*kind], Node::Claim(k[*f]), Node::Claim(k[*t]),
+                        RelationOrigin::Human, w.b,
+                    );
+                    let known = before.values().any(|r| same(r, KINDS[*kind], k[*f], k[*t]));
+                    let refused =
+                        matches!(relate(&w, &sa, &new), Err(KnowledgeError::AlreadyExists(_)));
+                    prop_assert_eq!(refused, known);
+                }
+                Step::Review { nth, accept } => {
+                    if let Some(id) = before.keys().nth(*nth).copied() {
+                        let d = if *accept { ReviewDecision::Accept } else { ReviewDecision::Reject };
+                        // deciding the same thing twice is refused; both are fine here
+                        let _ = w.store.write(|tx| {
+                            rikuri_knowledge::review_relation(tx, &sa, now(), id, d, w.a)
+                        });
+                    }
+                }
+                Step::Rebuild { second, edges } => {
+                    let tag = if *second { "extractor-v2" } else { "extractor-v1" };
+                    let proposals: Vec<_> = edges
+                        .iter()
+                        .map(|(kind, f, t)| {
+                            let mut p = derived(&w, KINDS[*kind], k[*f], k[*t]);
+                            p.derived_by = Some(tag);
+                            p
+                        })
+                        .collect();
+                    let report = w
+                        .store
+                        .write(|tx| {
+                            rikuri_knowledge::regenerate_derived(
+                                tx, &sa, &w.ids, now(), w.space_a, tag, &proposals,
+                            )
+                        })
+                        .unwrap();
+                    let after = all();
+                    let wanted = |r: &rikuri_knowledge::Relation| {
+                        edges.iter().any(|(kind, f, t)| same(r, KINDS[*kind], k[*f], k[*t]))
+                    };
+                    let mut removed = 0;
+                    for (id, row) in &before {
+                        let stale = row.status == RelationStatus::Proposed
+                            && row.derived_by.as_deref() == Some(tag)
+                            && !wanted(row);
+                        if stale {
+                            removed += 1;
+                            prop_assert!(!after.contains_key(id));
+                        } else {
+                            prop_assert_eq!(after.get(id), Some(row));
+                        }
+                    }
+                    prop_assert_eq!(report.removed, removed);
+                    let fresh: Vec<_> =
+                        after.iter().filter(|(id, _)| !before.contains_key(id)).collect();
+                    prop_assert_eq!(usize::try_from(report.inserted).unwrap(), fresh.len());
+                    for (_, row) in fresh {
+                        prop_assert!(wanted(row));
+                        prop_assert_eq!(row.status, RelationStatus::Proposed);
+                    }
+                    // every proposal has exactly one row
+                    for (kind, f, t) in edges {
+                        let n = after.values().filter(|r| same(r, KINDS[*kind], k[*f], k[*t])).count();
+                        prop_assert_eq!(n, 1);
+                    }
+                }
+            }
+        }
     }
 }
