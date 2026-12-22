@@ -66,8 +66,8 @@ Found with these, no wrong answer involved: `find_edge`, `relations_of`, `opposi
 - **T01.17, reduced:** Pass. **T01.18, reduced:** Pass, now with the rebuild rule as a property (`a_rebuild_never_changes_a_row_or_loses_a_decision`), as the Stage Plan words it. Both items stay unticked in the Stage Plan: sources, citations and the service are not built.
 - **Schema mutants** ([list](evidence/2026-12-22-s01-14/schema-mutants.txt)): each of the 109 rules in the migration removed alone. The first run left 9. Six were test gaps, now closed; three are second guards for a rule the schema also holds elsewhere.
 - **Rust mutants** ([list](evidence/2026-12-22-s01-14/rust-mutants.txt)): 221 on the changed lines, 7 missed, all closed.
-- **December 10 survivors, triaged:** of the eight in `evidence/2026-12-10-s01-14/mutants.txt`, the four schema ones were real gaps, now caught. The scope ones (find by label, find by alias, opposing), the human-proposal one and the delete one are second guards: a later check in the same call refuses the same row.
+- **December 10 survivors, triaged:** of the nine in `evidence/2026-12-10-s01-14/mutants.txt`, the four schema ones were real gaps, now caught. The scope ones (find by label, find by alias, opposing), the human-proposal one and the delete one are second guards: a later check in the same call refuses the same row.
 - **Changes to existing test code, with reasons:** in `the_schema_refuses_each_malformed_row_and_accepts_the_control` the control relation now has its own type. Before, every malformed relation reused the control's edge and was refused as a duplicate, so five CHECKs were untested. This makes the test stricter. In `model::tests`, two assertions were added. Nothing was loosened.
-- **Full gate:** (pending)
+- **Full gate:** `scripts/quality/full-gate.sh` at `288ce66`, in this cloud container (no live node on this host): `RESULT: PASS (15 steps)`, exit 0.
 - **Independent verifier:** (pending)
 - **Not yet proven:** scale (T01.20); behaviour through `rikurid`, with ledger events and crash points; forgetting and restore.
