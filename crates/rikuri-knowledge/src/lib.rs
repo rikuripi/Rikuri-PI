@@ -25,6 +25,8 @@ use rikuri_storage::{Migration, Migrations};
 /// `(id, space_id)`, so a row can never point into another space. Identity
 /// columns are immutable (triggers), so no write, including raw SQL on the
 /// store's connection, can move a row to another space or another author.
+/// `INSERT OR REPLACE` deletes the old row without an UPDATE, so each table
+/// also refuses an insert that would collide with a row it already holds.
 pub const MIGRATIONS: Migrations = Migrations {
     component: "knowledge",
     list: &[Migration {
@@ -41,6 +43,10 @@ CREATE TABLE space (
 CREATE UNIQUE INDEX space_one_personal_per_owner ON space (owner_actor_id) WHERE kind = 'personal';
 CREATE TRIGGER space_immutable BEFORE UPDATE ON space
     BEGIN SELECT RAISE(ABORT, 'spaces are immutable'); END;
+CREATE TRIGGER space_no_replace BEFORE INSERT ON space
+    WHEN EXISTS (SELECT 1 FROM space WHERE space_id = NEW.space_id)
+      OR EXISTS (SELECT 1 FROM space WHERE owner_actor_id = NEW.owner_actor_id AND kind = 'personal')
+    BEGIN SELECT RAISE(ABORT, 'this space already exists'); END;
 
 CREATE TABLE concept (
     concept_id       TEXT    PRIMARY KEY NOT NULL,
@@ -73,6 +79,9 @@ CREATE TRIGGER concept_identity_immutable BEFORE UPDATE ON concept
       OR NEW.privacy_class IS NOT OLD.privacy_class
       OR NEW.deletion_unit_id IS NOT OLD.deletion_unit_id
     BEGIN SELECT RAISE(ABORT, 'concept identity, label and classification are immutable'); END;
+CREATE TRIGGER concept_no_replace BEFORE INSERT ON concept
+    WHEN EXISTS (SELECT 1 FROM concept WHERE concept_id = NEW.concept_id)
+    BEGIN SELECT RAISE(ABORT, 'this concept already exists'); END;
 
 CREATE TABLE concept_alias (
     concept_id    TEXT    NOT NULL,
@@ -86,6 +95,10 @@ CREATE TABLE concept_alias (
 CREATE INDEX concept_alias_lookup ON concept_alias (space_id, alias);
 CREATE TRIGGER concept_alias_immutable BEFORE UPDATE ON concept_alias
     BEGIN SELECT RAISE(ABORT, 'aliases are immutable'); END;
+CREATE TRIGGER concept_alias_no_replace BEFORE INSERT ON concept_alias
+    WHEN EXISTS (SELECT 1 FROM concept_alias
+                 WHERE concept_id = NEW.concept_id AND alias = NEW.alias AND language = NEW.language)
+    BEGIN SELECT RAISE(ABORT, 'this alias already exists'); END;
 
 CREATE TABLE claim (
     claim_id            TEXT    PRIMARY KEY NOT NULL,
@@ -130,6 +143,9 @@ CREATE TRIGGER claim_content_immutable BEFORE UPDATE ON claim
       OR NEW.privacy_class IS NOT OLD.privacy_class
       OR NEW.deletion_unit_id IS NOT OLD.deletion_unit_id
     BEGIN SELECT RAISE(ABORT, 'a claim never changes; only its supersession pointer can be set'); END;
+CREATE TRIGGER claim_no_replace BEFORE INSERT ON claim
+    WHEN EXISTS (SELECT 1 FROM claim WHERE claim_id = NEW.claim_id)
+    BEGIN SELECT RAISE(ABORT, 'this claim already exists'); END;
 
 CREATE TABLE claim_subject (
     claim_id   TEXT NOT NULL,
@@ -142,6 +158,10 @@ CREATE TABLE claim_subject (
 CREATE INDEX claim_subject_by_concept ON claim_subject (space_id, concept_id, claim_id);
 CREATE TRIGGER claim_subject_immutable BEFORE UPDATE ON claim_subject
     BEGIN SELECT RAISE(ABORT, 'claim subjects are immutable'); END;
+CREATE TRIGGER claim_subject_no_replace BEFORE INSERT ON claim_subject
+    WHEN EXISTS (SELECT 1 FROM claim_subject
+                 WHERE claim_id = NEW.claim_id AND concept_id = NEW.concept_id)
+    BEGIN SELECT RAISE(ABORT, 'this claim subject already exists'); END;
 
 CREATE TABLE rel (
     rel_id            TEXT    PRIMARY KEY NOT NULL,
@@ -211,6 +231,21 @@ CREATE TRIGGER rel_edge_immutable BEFORE UPDATE ON rel
       OR NEW.privacy_class IS NOT OLD.privacy_class
       OR NEW.deletion_unit_id IS NOT OLD.deletion_unit_id
     BEGIN SELECT RAISE(ABORT, 'a relation never changes; only its review can be set'); END;
+-- One edge once; a mutual relation (RelationType::is_mutual) is the same edge
+-- in either direction. The COALESCE terms match rel_one_edge, so it is used.
+CREATE TRIGGER rel_no_replace BEFORE INSERT ON rel
+    WHEN EXISTS (SELECT 1 FROM rel WHERE rel_id = NEW.rel_id)
+      OR EXISTS (SELECT 1 FROM rel WHERE space_id = NEW.space_id AND rel_type = NEW.rel_type
+          AND COALESCE(from_concept_id, '') = COALESCE(NEW.from_concept_id, '')
+          AND COALESCE(from_claim_id, '') = COALESCE(NEW.from_claim_id, '')
+          AND COALESCE(to_concept_id, '') = COALESCE(NEW.to_concept_id, '')
+          AND COALESCE(to_claim_id, '') = COALESCE(NEW.to_claim_id, ''))
+      OR (NEW.rel_type IN ('contradicts', 'related_to') AND EXISTS (SELECT 1 FROM rel WHERE space_id = NEW.space_id AND rel_type = NEW.rel_type
+          AND COALESCE(from_concept_id, '') = COALESCE(NEW.to_concept_id, '')
+          AND COALESCE(from_claim_id, '') = COALESCE(NEW.to_claim_id, '')
+          AND COALESCE(to_concept_id, '') = COALESCE(NEW.from_concept_id, '')
+          AND COALESCE(to_claim_id, '') = COALESCE(NEW.from_claim_id, '')))
+    BEGIN SELECT RAISE(ABORT, 'this relation already exists'); END;
 ",
     }],
 };

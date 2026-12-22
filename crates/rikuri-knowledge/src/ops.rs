@@ -18,14 +18,76 @@ use crate::model::{
 };
 use crate::{
     Alias, Claim, ClaimStatus, ClaimType, Concept, ConceptStatus, KnowledgeError, MAX_LABEL_CHARS,
-    MAX_SPACE_NAME_CHARS, NewClaim, NewConcept, NewRelation, Node, Opposing, Regeneration,
-    Relation, RelationOrigin, RelationStatus, RelationType, ReviewDecision, Space, SpaceScope,
+    MAX_PERMILLE, MAX_SPACE_NAME_CHARS, NewClaim, NewConcept, NewRelation, Node, Opposing,
+    Regeneration, Relation, RelationOrigin, RelationStatus, RelationType, ReviewDecision, Space,
+    SpaceScope,
 };
 
-/// Longest chain of merges followed when resolving a concept. A merge can
-/// only point at a concept that is not itself merged, so chains are short and
-/// cannot loop; the cap only guards against a corrupt store.
-const MAX_MERGE_DEPTH: usize = 64;
+// ------------------------------------------------------------- queries
+//
+// Queries whose cost depends on using the right index. `query_plans` below
+// fails if one of them falls back to reading a whole space.
+
+const FIND_CONCEPTS: &str = "SELECT concept_id FROM concept WHERE space_id = ?1 AND label = ?2
+     UNION ALL
+     SELECT concept_id FROM concept_alias WHERE space_id = ?1 AND alias = ?2";
+
+/// The concept `?1` and everything merged into it, directly or not. CROSS
+/// JOIN keeps the walk outermost, so each step is an index lookup.
+const MERGE_TREE: &str = "WITH RECURSIVE tree(cid) AS (
+         SELECT ?1
+         UNION
+         SELECT c.concept_id FROM tree t CROSS JOIN concept c
+         WHERE c.space_id = ?2 AND c.merged_into = t.cid
+     )";
+
+const CLAIMS_ABOUT: &str = "SELECT DISTINCT cs.claim_id FROM tree CROSS JOIN claim_subject cs
+     WHERE cs.space_id = ?2 AND cs.concept_id = tree.cid ORDER BY cs.claim_id LIMIT ?3";
+
+/// Relation IDs touching a concept of the merge tree. UNION lists a relation
+/// with both ends in the tree once.
+const TOUCHING_CONCEPT: &str = "SELECT r.rel_id FROM tree CROSS JOIN rel r
+         WHERE r.space_id = ?2 AND r.from_concept_id = tree.cid
+     UNION
+     SELECT r.rel_id FROM tree CROSS JOIN rel r
+         WHERE r.space_id = ?2 AND r.to_concept_id = tree.cid";
+
+const TOUCHING_CLAIM: &str = "SELECT rel_id FROM rel WHERE space_id = ?2 AND from_claim_id = ?1
+     UNION
+     SELECT rel_id FROM rel WHERE space_id = ?2 AND to_claim_id = ?1";
+
+const CONTRADICTING: &str =
+    "SELECT rel_id FROM rel WHERE space_id = ?2 AND from_claim_id = ?1 AND rel_type = 'contradicts'
+     UNION
+     SELECT rel_id FROM rel WHERE space_id = ?2 AND to_claim_id = ?1 AND rel_type = 'contradicts'";
+
+/// The COALESCE terms are those of the unique index `rel_one_edge`.
+const FIND_EDGE: &str = "SELECT rel_id FROM rel WHERE space_id = ?1 AND rel_type = ?2
+       AND COALESCE(from_concept_id, '') = COALESCE(?3, '')
+       AND COALESCE(from_claim_id, '') = COALESCE(?4, '')
+       AND COALESCE(to_concept_id, '') = COALESCE(?5, '')
+       AND COALESCE(to_claim_id, '') = COALESCE(?6, '')";
+
+fn claims_about_sql() -> String {
+    format!("{MERGE_TREE} {CLAIMS_ABOUT}")
+}
+
+fn relations_of_sql(node: Node) -> String {
+    let (with, touching) = match node {
+        Node::Concept(_) => (MERGE_TREE, TOUCHING_CONCEPT),
+        Node::Claim(_) => ("", TOUCHING_CLAIM),
+    };
+    format!(
+        "{with} SELECT {REL_COLS} FROM rel WHERE rel_id IN ({touching}) ORDER BY rel_id LIMIT ?3"
+    )
+}
+
+fn opposing_sql() -> String {
+    format!(
+        "SELECT {REL_COLS} FROM rel WHERE rel_id IN ({CONTRADICTING})
+           AND status = 'accepted' ORDER BY rel_id"
+    )
+}
 
 // ------------------------------------------------------------ decoding
 
@@ -55,7 +117,9 @@ fn permille(what: &str, value: Option<i64>) -> Result<Option<u16>, KnowledgeErro
     value
         .map(|v| {
             u16::try_from(v)
-                .map_err(|_| KnowledgeError::Corrupt(format!("{what} {v} is out of range")))
+                .ok()
+                .filter(|p| *p <= MAX_PERMILLE)
+                .ok_or_else(|| KnowledgeError::Corrupt(format!("{what} {v} is out of range")))
         })
         .transpose()
 }
@@ -417,19 +481,18 @@ pub fn resolve_concept(
     let Some(mut current) = concept_in_scope(tx, scope, id)? else {
         return Ok(None);
     };
-    for _ in 0..MAX_MERGE_DEPTH {
-        match current.merged_into {
-            None => return Ok(Some(current.id)),
-            Some(next) => {
-                current = concept_in_scope(tx, scope, next)?.ok_or_else(|| {
-                    KnowledgeError::Corrupt("a merge points at a concept that is not there".into())
-                })?;
-            }
+    // A merge can only point at a concept that is not itself merged, so a
+    // chain has no fixed length but cannot loop, except in a damaged store.
+    let mut seen = HashSet::from([current.id]);
+    while let Some(next) = current.merged_into {
+        if !seen.insert(next) {
+            return Err(KnowledgeError::Corrupt("a merge chain loops".into()));
         }
+        current = concept_in_scope(tx, scope, next)?.ok_or_else(|| {
+            KnowledgeError::Corrupt("a merge points at a concept that is not there".into())
+        })?;
     }
-    Err(KnowledgeError::Corrupt(
-        "a merge chain is too long or loops".into(),
-    ))
+    Ok(Some(current.id))
 }
 
 /// Concepts whose label or alias is exactly `text`, with merged concepts
@@ -442,11 +505,7 @@ pub fn find_concepts(
 ) -> Result<Vec<Concept>, KnowledgeError> {
     let mut survivors: BTreeSet<ConceptId> = BTreeSet::new();
     for space in scope.spaces() {
-        let mut stmt = tx.prepare(
-            "SELECT concept_id FROM concept WHERE space_id = ?1 AND label = ?2
-             UNION
-             SELECT concept_id FROM concept_alias WHERE space_id = ?1 AND alias = ?2",
-        )?;
+        let mut stmt = tx.prepare(FIND_CONCEPTS)?;
         let rows = stmt.query_map(params![space.to_string(), text], |r| r.get::<_, String>(0))?;
         for row in rows {
             let id: ConceptId = parse("concept ID", &row?)?;
@@ -752,16 +811,7 @@ pub fn claims_about(
     let Some(c) = concept_in_scope(tx, scope, survivor)? else {
         return Ok(Vec::new());
     };
-    let mut stmt = tx.prepare(
-        "WITH RECURSIVE tree(cid) AS (
-             SELECT ?1
-             UNION
-             SELECT c.concept_id FROM concept c JOIN tree t ON c.merged_into = t.cid
-             WHERE c.space_id = ?2
-         )
-         SELECT DISTINCT cs.claim_id FROM claim_subject cs JOIN tree ON cs.concept_id = tree.cid
-         WHERE cs.space_id = ?2 ORDER BY cs.claim_id LIMIT ?3",
-    )?;
+    let mut stmt = tx.prepare(&claims_about_sql())?;
     let rows = stmt.query_map(
         params![
             survivor.to_string(),
@@ -993,6 +1043,19 @@ fn validate_relation(
     Ok(())
 }
 
+type EdgeKey = (RelationType, Node, Node);
+
+/// What makes two relations the same edge: the type and its ends, in either
+/// order for a mutual type.
+fn edge_key(kind: RelationType, from: Node, to: Node) -> EdgeKey {
+    if kind.is_mutual() && to < from {
+        (kind, to, from)
+    } else {
+        (kind, from, to)
+    }
+}
+
+/// The stored relation for this edge, in either direction for a mutual type.
 fn find_edge(
     tx: &Tx<'_>,
     space: SpaceId,
@@ -1000,18 +1063,25 @@ fn find_edge(
     from: Node,
     to: Node,
 ) -> Result<Option<RelationId>, KnowledgeError> {
-    let (fc, fk) = node_columns(from);
-    let (tc, tk) = node_columns(to);
-    let found: Option<String> = tx
-        .query_row(
-            "SELECT rel_id FROM rel WHERE space_id = ?1 AND rel_type = ?2
-               AND from_concept_id IS ?3 AND from_claim_id IS ?4
-               AND to_concept_id IS ?5 AND to_claim_id IS ?6",
-            params![space.to_string(), kind.as_str(), fc, fk, tc, tk],
-            |r| r.get(0),
-        )
-        .optional()?;
-    found.map(|t| parse("relation ID", &t)).transpose()
+    let mut directions = vec![(from, to)];
+    if kind.is_mutual() {
+        directions.push((to, from));
+    }
+    for (from, to) in directions {
+        let (fc, fk) = node_columns(from);
+        let (tc, tk) = node_columns(to);
+        let found: Option<String> = tx
+            .query_row(
+                FIND_EDGE,
+                params![space.to_string(), kind.as_str(), fc, fk, tc, tk],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = found {
+            return parse("relation ID", &id).map(Some);
+        }
+    }
+    Ok(None)
 }
 
 fn insert_relation(
@@ -1105,31 +1175,36 @@ pub fn get_relation(
     relation_in_scope(tx, scope, id)
 }
 
-/// Relations touching `node` in either direction, oldest first.
+/// Relations touching `node` in either direction, oldest first. A concept
+/// stands for its whole merge: relations of every concept merged into the
+/// same survivor are included, each with the ends it was written with.
 pub fn relations_of(
     tx: &Tx<'_>,
     scope: &SpaceScope,
     node: Node,
     limit: u32,
 ) -> Result<Vec<Relation>, KnowledgeError> {
-    let (from_col, to_col, id) = match node {
-        Node::Concept(id) => ("from_concept_id", "to_concept_id", id.to_string()),
-        Node::Claim(id) => ("from_claim_id", "to_claim_id", id.to_string()),
-    };
-    let mut out = Vec::new();
-    for space in scope.spaces() {
-        let mut stmt = tx.prepare(&format!(
-            "SELECT {REL_COLS} FROM rel
-             WHERE space_id = ?1 AND ({from_col} = ?2 OR {to_col} = ?2)
-             ORDER BY rel_id LIMIT ?3"
-        ))?;
-        let rows = stmt.query_map(params![space.to_string(), id, i64::from(limit)], read_rel)?;
-        for raw in rows {
-            out.push(decode_rel(raw?)?);
+    let (space, id) = match node {
+        Node::Concept(id) => {
+            let Some(survivor) = resolve_concept(tx, scope, id)? else {
+                return Ok(Vec::new());
+            };
+            let c = need_concept(tx, scope, survivor)?;
+            (c.space_id, survivor.to_string())
         }
+        Node::Claim(id) => {
+            let Some(c) = claim_in_scope(tx, scope, id)? else {
+                return Ok(Vec::new());
+            };
+            (c.space_id, id.to_string())
+        }
+    };
+    let mut stmt = tx.prepare(&relations_of_sql(node))?;
+    let rows = stmt.query_map(params![id, space.to_string(), i64::from(limit)], read_rel)?;
+    let mut out = Vec::new();
+    for raw in rows {
+        out.push(decode_rel(raw?)?);
     }
-    out.sort_by_key(|r| r.id);
-    out.truncate(limit_usize(limit));
     Ok(out)
 }
 
@@ -1180,14 +1255,9 @@ pub fn opposing_claims(
     let Some(here) = claim_in_scope(tx, scope, claim)? else {
         return Ok(Vec::new());
     };
-    let mut stmt = tx.prepare(&format!(
-        "SELECT {REL_COLS} FROM rel
-         WHERE space_id = ?1 AND rel_type = 'contradicts' AND status = 'accepted'
-           AND (from_claim_id = ?2 OR to_claim_id = ?2)
-         ORDER BY rel_id"
-    ))?;
+    let mut stmt = tx.prepare(&opposing_sql())?;
     let rows = stmt.query_map(
-        params![here.space_id.to_string(), claim.to_string()],
+        params![claim.to_string(), here.space_id.to_string()],
         read_rel,
     )?;
     let mut out = Vec::new();
@@ -1209,8 +1279,6 @@ pub fn opposing_claims(
     }
     Ok(out)
 }
-
-type EdgeKey = (RelationType, Node, Node);
 
 /// Rebuilds the derived relations that one extractor (`derived_by`) owns in
 /// `space`.
@@ -1250,7 +1318,10 @@ pub fn regenerate_derived(
         }
         validate_relation(tx, scope, p)?;
     }
-    let wanted: HashSet<EdgeKey> = proposals.iter().map(|p| (p.kind, p.from, p.to)).collect();
+    let wanted: HashSet<EdgeKey> = proposals
+        .iter()
+        .map(|p| edge_key(p.kind, p.from, p.to))
+        .collect();
 
     let mut report = Regeneration::default();
 
@@ -1275,7 +1346,7 @@ pub fn regenerate_derived(
         let mut stale = Vec::new();
         for row in rows {
             let (id, kind, fc, fk, tc, tk) = row?;
-            let key = (
+            let key = edge_key(
                 parse::<RelationType>("relation type", &kind)?,
                 node_from("relation start", fc, fk)?,
                 node_from("relation end", tc, tk)?,
@@ -1297,7 +1368,7 @@ pub fn regenerate_derived(
 
     let mut seen: HashSet<EdgeKey> = HashSet::new();
     for p in proposals {
-        if !seen.insert((p.kind, p.from, p.to)) {
+        if !seen.insert(edge_key(p.kind, p.from, p.to)) {
             continue;
         }
         if find_edge(tx, space, p.kind, p.from, p.to)?.is_some() {
@@ -1309,4 +1380,68 @@ pub fn regenerate_derived(
         }
     }
     Ok(report)
+}
+
+#[cfg(test)]
+mod query_plans {
+    use super::*;
+    use rikuri_testkit::{FixtureClock, T0_TIME};
+
+    /// At the planned size (5 million relations, ADR 0017) a query that
+    /// narrows by space alone reads everything a person has. Each plan must
+    /// use an index on more than the space, and scan no stored table.
+    #[test]
+    fn lookups_use_an_index_beyond_the_space() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = rikuri_storage::Store::open(
+            &dir.path().join("state/rikuri.db"),
+            Box::new(FixtureClock::fixed(T0_TIME)),
+            &[&crate::MIGRATIONS],
+        )
+        .unwrap();
+        let ids = rikuri_testkit::FixtureIds::sequential(rikuri_testkit::T0);
+        let concept = Node::Concept(ConceptId::generate(&ids).unwrap());
+        let claim = Node::Claim(ClaimId::generate(&ids).unwrap());
+        for (sql, index) in [
+            (FIND_CONCEPTS.to_owned(), "concept_by_label"),
+            (FIND_CONCEPTS.to_owned(), "concept_alias_lookup"),
+            (FIND_EDGE.to_owned(), "rel_one_edge"),
+            (claims_about_sql(), "claim_subject_by_concept"),
+            (claims_about_sql(), "concept_merged_into"),
+            (relations_of_sql(concept), "rel_from_concept"),
+            (relations_of_sql(concept), "rel_to_concept"),
+            (relations_of_sql(concept), "concept_merged_into"),
+            (relations_of_sql(claim), "rel_from_claim"),
+            (relations_of_sql(claim), "rel_to_claim"),
+            (opposing_sql(), "rel_from_claim"),
+            (opposing_sql(), "rel_to_claim"),
+        ] {
+            let plan = store
+                .read(|tx| -> Result<Vec<String>, KnowledgeError> {
+                    let mut stmt = tx.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                    let nulls = vec![None::<String>; stmt.parameter_count()];
+                    let rows = stmt
+                        .query_map(rikuri_storage::rusqlite::params_from_iter(nulls), |r| {
+                            r.get(3)
+                        })?;
+                    Ok(rows.collect::<Result<_, _>>()?)
+                })
+                .unwrap();
+            assert!(
+                plan.iter()
+                    .any(|step| step.contains(index) && step.contains(" AND ")),
+                "{index} is not used: {plan:#?}\n{sql}"
+            );
+            for step in &plan {
+                assert!(!step.contains("(space_id=?)"), "{plan:#?}\n{sql}");
+                for table in ["concept", "claim_subject", "claim", "rel", "c", "cs", "r"] {
+                    let scan = format!("SCAN {table}");
+                    assert!(
+                        *step != scan && !step.starts_with(&format!("{scan} ")),
+                        "{plan:#?}\n{sql}"
+                    );
+                }
+            }
+        }
+    }
 }

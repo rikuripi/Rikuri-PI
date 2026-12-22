@@ -86,6 +86,12 @@ impl RelationType {
         )
     }
 
+    /// Relations that say the same thing in both directions, so A–B and B–A
+    /// are one edge: one row, one review, and a rejection covers both.
+    pub fn is_mutual(self) -> bool {
+        matches!(self, RelationType::Contradicts | RelationType::RelatedTo)
+    }
+
     /// Types whose endpoints do not exist yet.
     pub fn needs_sources(self) -> bool {
         matches!(
@@ -123,7 +129,7 @@ wire_enum! {
 }
 
 /// One end of a relation: a concept or a claim.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Node {
     Concept(ConceptId),
     Claim(ClaimId),
@@ -504,6 +510,8 @@ mod tests {
             assert_eq!(t.is_claim_to_claim(), stance, "{t}");
             let needs = matches!(t.as_str(), "cites" | "derived_from" | "decided_in");
             assert_eq!(t.needs_sources(), needs, "{t}");
+            let mutual = matches!(t.as_str(), "contradicts" | "related_to");
+            assert_eq!(t.is_mutual(), mutual, "{t}");
         }
     }
 }
