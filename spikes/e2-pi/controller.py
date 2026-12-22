@@ -66,7 +66,23 @@ def validate_result(report: dict) -> None:
         raise Refused("Pi tool trace order mismatch")
 
 
-def cleanup_resources(wire, docker, name: str, created: bool, broker) -> None:
+def failure_report(progress: dict, error: BaseException) -> dict:
+    """Name the stage and a bounded reason. Refusal texts are first-party constants;
+    other errors give only their type (and errno), never untrusted output."""
+    if isinstance(error, Refused) or type(error).__name__ == "Refused":
+        reason = str(error)[:200]
+    elif isinstance(error, OSError) and error.errno is not None:
+        reason = f"{type(error).__name__} errno {error.errno}"
+    else:
+        reason = type(error).__name__
+    report = {"schema": 1, "status": "REFUSED", "stage": progress.get("stage", "unknown"), "reason": reason}
+    endpoint = progress.get("endpoint")
+    if endpoint is not None and getattr(endpoint, "stderr_tail", ""):
+        report["fixture_stderr"] = endpoint.stderr_tail[:2048]
+    return report
+
+
+def cleanup_resources(wire, docker, name: str, created: bool, broker, failing: bool = False) -> None:
     try:
         if wire is not None:
             wire.close()
@@ -77,10 +93,15 @@ def cleanup_resources(wire, docker, name: str, created: bool, broker) -> None:
                 if docker(["container", "ls", "--all", "--filter", f"name=^/{name}$", "--format", "{{.Names}}"]).strip():
                     raise Refused("container cleanup not verified")
         finally:
-            broker.close()
+            # On a failure, stop the endpoint now so its own refusal cannot hide the first one.
+            broker.abort() if failing else broker.close()
 
 
-def run(env: Mapping[str, str]) -> dict:
+def run(env: Mapping[str, str], progress: dict | None = None) -> dict:
+    progress = {} if progress is None else progress
+    def at(stage: str) -> None:
+        progress["stage"] = stage
+    at("context")
     require_context(env)  # No imports with side effects, scratch, download, socket or engine before this.
     here = Path(__file__).resolve().parent
     sys.path.insert(0, str(here))
@@ -89,6 +110,7 @@ def run(env: Mapping[str, str]) -> dict:
     import daemon_endpoint
     from probe import CHECKS
     from rpc import JsonProcess
+    at("sources")
     sources = {name: here / name for name in pi_profile.FILES}
     if any(p.is_symlink() or not p.is_file() for p in sources.values()):
         raise Refused("invalid first-party source")
@@ -115,8 +137,10 @@ def run(env: Mapping[str, str]) -> dict:
                 raise Refused("Docker operation refused; no fallback or relaxed profile")
             return result.stdout
         archive = scratch / "release.tgz"
+        at("download")
         artifact.download(archive)
         artifact.extract_archive(archive, scratch / "release", artifact.SHA256)
+        at("pull")
         docker(["pull", "--platform=linux/amd64", pi_profile.IMAGE], 180)
         canary = scratch / "host-canary"
         canary.write_text(uuid.uuid4().hex)
@@ -125,7 +149,10 @@ def run(env: Mapping[str, str]) -> dict:
         name = "e2-pi-" + uuid.uuid4().hex
         created = False
         wire = None
+        progress["endpoint"] = broker
+        at("endpoint_start")
         broker.start()
+        failing = False
         try:
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0)); listener.listen(1)
@@ -133,25 +160,36 @@ def run(env: Mapping[str, str]) -> dict:
                             "E2_HOST_PORT": str(listener.getsockname()[1]),
                             **{f"E2_HOST_{key.upper()}_NS": os.readlink(f"/proc/self/ns/{key}") for key in ("net", "mnt", "pid")}}
                 mounts = pi_profile.mount_sources(scratch / "release/pi", broker.path, here)
+                at("container_create")
                 docker(pi_profile.container_command(name, mounts, host_env)); created = True
+                at("container_inspect")
                 inspected = json.loads(docker(["container", "inspect", name]))
                 if not isinstance(inspected, list) or len(inspected) != 1:
                     raise Refused("invalid container inspection")
                 pi_profile.validate_container(inspected[0], mounts, host_env)
+                at("admission")
                 wire = JsonProcess(["/usr/bin/docker", "start", "--attach", "--interactive", name], docker_env)
                 admission = wire.wait_for(lambda _: True, timeout=40)
                 validate_admission(admission, CHECKS)
+                at("pi_result")
                 wire.send({"command": "execute", "task": TASK, "run": run_id})
                 result = wire.wait_for(lambda r: r.get("kind") == "pi_result", start=1, timeout=75)
                 validate_result(result)
+                at("worker_exit")
                 if not wire.close():
                     raise Refused("worker did not exit cleanly")
                 wire = None
                 state = json.loads(docker(["container", "inspect", name]))[0]["State"]
                 if state.get("Running") is not False or state.get("ExitCode") != 0 or state.get("OOMKilled") is not False:
                     raise Refused("container exit failed")
+        except BaseException:
+            failing = True
+            raise
         finally:
-            cleanup_resources(wire, docker, name, created, broker)
+            if not failing:
+                at("endpoint_complete")
+            cleanup_resources(wire, docker, name, created, broker, failing=failing)
+        at("receipts")
         if broker.errors or [r["operation"] for r in broker.receipts] != ["tool", "result", "cancel", "cancel_seen"]:
             raise Refused("model grant or cancellation receipt failed")
         if daemon_endpoint.fixture_sha256(fixture) != fixture_sha256:
@@ -170,15 +208,15 @@ def run(env: Mapping[str, str]) -> dict:
 
 
 def main() -> int:
+    progress: dict = {"stage": "arguments"}
     try:
         if sys.argv[1:] != ["--run"]:
             raise Refused("expected --run")
-        print(json.dumps(run(os.environ), sort_keys=True))
+        print(json.dumps(run(os.environ, progress), sort_keys=True))
         return 0
-    except Refused as error:
-        print(json.dumps({"schema": 1, "status": "REFUSED", "reason": str(error)}))
-    except (OSError, ValueError, KeyError, TypeError, IndexError, RuntimeError, subprocess.SubprocessError):
-        print(json.dumps({"schema": 1, "status": "REFUSED", "reason": "experiment failed; no fallback"}))
+    except (Refused, OSError, ValueError, KeyError, TypeError, IndexError, RuntimeError,
+            subprocess.SubprocessError) as error:
+        print(json.dumps(failure_report(progress, error), sort_keys=True))
     return 1
 
 

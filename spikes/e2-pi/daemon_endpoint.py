@@ -78,6 +78,7 @@ class DaemonEndpoint:
         self.ready_at: float | None = None
         self.staged = False
         self.lifetime, self.grace = lifetime, grace
+        self.stderr_tail = ""
 
     def start(self) -> None:
         try:
@@ -93,7 +94,7 @@ class DaemonEndpoint:
                 [*root_prefix(), SETPRIV, f"--reuid={PI_UID}", f"--regid={PI_UID}", "--clear-groups",
                  "--no-new-privs", "--", str(self.stage / "rikurid-e2-fixture"), "--e2-fixture",
                  "--socket", str(self.path), "--task-id", self.task, "--run-id", self.run],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})
             ready, _, _ = select.select([self.process.stdout], [], [], 10)
             line = self.process.stdout.readline(4097) if ready else b""
@@ -118,6 +119,7 @@ class DaemonEndpoint:
             # Read through the same buffered reader start() used, so nothing it buffered is lost.
             output = self.process.stdout.read(8193)
             self.process.stdout.close()
+            self.read_stderr()
             lines = output.splitlines(keepends=True)
             report = decode_line(lines[0]) if len(lines) == 1 and len(output) <= 8192 else None
             self.report = report
@@ -126,6 +128,31 @@ class DaemonEndpoint:
                 raise Refused("fixture grant incomplete or a request was refused")
             self.receipts = [{"sequence": i + 1, "operation": op, "source": "rikurid-e2-fixture"}
                              for i, op in enumerate(OPERATIONS)]
+        finally:
+            self.unstage()
+
+    def read_stderr(self) -> None:
+        """Keep at most 2 KiB of the exited fixture's own diagnostics (first-party text)."""
+        if self.process is not None and self.process.stderr is not None and not self.process.stderr.closed:
+            self.stderr_tail = self.process.stderr.read(2048).decode("utf-8", "replace")
+            self.process.stderr.close()
+
+    def abort(self) -> None:
+        """On a failure elsewhere: stop the fixture now, remove its socket and the staged files."""
+        if self.process is not None and self.process.poll() is None:
+            try:
+                self.stop()
+            except Refused:
+                pass  # It may have exited between poll and kill; unstage below verifies.
+        try:
+            if self.process is not None:
+                if self.process.poll() is not None:
+                    self.read_stderr()
+                if self.process.stdout is not None:
+                    self.process.stdout.close()
+            if self.staged and self.process is not None and self.process.poll() is not None:
+                # Only the exact socket name the fixture bound; rmdir still refuses anything else.
+                as_root(["/usr/bin/rm", "-f", "--", str(self.path)])
         finally:
             self.unstage()
 
@@ -147,6 +174,8 @@ class DaemonEndpoint:
         finally:
             if self.process is not None and self.process.stdout is not None:
                 self.process.stdout.close()
+            if self.process is not None and self.process.poll() is not None:
+                self.read_stderr()
             try:
                 self.unstage()
             except Refused:

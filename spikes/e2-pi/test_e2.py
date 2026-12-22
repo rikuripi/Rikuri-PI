@@ -26,7 +26,7 @@ class EntryTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-I", "-B", str(HERE / "controller.py"), "--run"],
                                 env={}, capture_output=True, text=True, timeout=10, check=False)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(json.loads(result.stdout), {"schema": 1, "status": "REFUSED", "reason": "not the approved E2 manual workflow"})
+        self.assertEqual(json.loads(result.stdout), {"schema": 1, "status": "REFUSED", "stage": "context", "reason": "not the approved E2 manual workflow"})
         self.assertEqual(result.stderr, "")
 
 
