@@ -204,6 +204,20 @@ for line in sys.stdin:
         finally:
             wire.close()
 
+    def test_worker_and_probe_expect_the_controller_task_id(self):
+        # Run 50966603004: the controller sent a new task id while the worker and probe
+        # still required the old one, so admission was refused before Pi started.
+        import ast
+        controller = load("controller")
+        for name in ("worker.py", "probe.py"):
+            tree = ast.parse((HERE / name).read_text())
+            expected = []
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Compare) and isinstance(node.left, ast.Call)
+                        and ast.unparse(node.left) == "os.environ.get('E2_TASK_ID')"):
+                    expected += [c.value for c in node.comparators if isinstance(c, ast.Constant)]
+            self.assertEqual(expected, [controller.TASK], name)
+
     def test_profile_probe_and_worker_refuse_ordinary_host(self):
         for name in ("worker.py", "probe.py"):
             self.assertTrue((HERE / name).is_file(), f"missing {name}")
