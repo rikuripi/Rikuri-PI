@@ -51,3 +51,7 @@ Red first: `DiagnosticsTests` committed failing (4 errors), then green.
 **BLOCKED** on this task's run: the one authorized execution failed without naming its cause. Repair cycles used: 2 of 2, so if the next run fails for a reason that needs a code change, that is a new task for the owner to authorize.
 
 **Next (owner decision, not started):** after merging the diagnostics PR, authorize one more run with the same workflow and value. Its report will name the stage that fails, or pass.
+
+## Addendum — second run (2026-12-22)
+
+Owner: "Yes, run it" (project chat, 03:36 UTC). [Run 50964638864](https://github.com/rikuripi/Rikuri-PI/actions/runs/50964638864), job `157335174138`, revision `8a6e2e7`: steps 1–6 passed again; the probe reported `{"stage": "endpoint_start", "reason": "fixture endpoint start refused; no fallback", "fixture_stderr": "setpriv: failed to execute /run/e2pi-…/rikurid-e2-fixture: Permission denied\n"}`. The diagnostics worked; the cause needs a code change, and this task's repairs are used up, so it moved to a [follow-up task](2026-12-22-e2-stage-location-fix.md) the owner approved.

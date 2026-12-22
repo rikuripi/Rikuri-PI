@@ -60,18 +60,27 @@ class DaemonRouteTests(unittest.TestCase):
     def setUp(self):
         self.module = load("daemon_endpoint")
         self.binary = fixture_binary()
-        stage = tempfile.mkdtemp(prefix="e2-route-")
-        os.chmod(stage, 0o755)
-        self.stage_parent = Path(stage)
-        self.addCleanup(self.remove_stage_parent)
+        # The controller's own default staging location, not a test directory: run 50964638864
+        # failed because the tests staged somewhere the hosted controller did not.
+        self.stage_parent = self.module.STAGE_PARENT
+        self.before = self.staged_names()
+        self.addCleanup(self.check_no_leftovers)
 
-    def remove_stage_parent(self):
-        leftovers = list(self.stage_parent.iterdir())
-        self.stage_parent.rmdir()
-        self.assertEqual(leftovers, [], "endpoint left staged files behind")
+    def staged_names(self):
+        return set(p.name for p in self.stage_parent.glob("e2pi-*")) if self.stage_parent.exists() else set()
+
+    def check_no_leftovers(self):
+        self.assertEqual(self.staged_names() - self.before, set(), "endpoint left staged files behind")
 
     def endpoint(self, task="S00-12-E2-daemon-route", run="1-1"):
-        return self.module.DaemonEndpoint(self.binary, task, run, stage_parent=self.stage_parent)
+        return self.module.DaemonEndpoint(self.binary, task, run)
+
+    def test_the_default_staging_location_allows_programs(self):
+        self.assertNotEqual(self.stage_parent, Path("/run"))
+        probe = self.stage_parent
+        while not probe.exists():
+            probe = probe.parent
+        self.assertFalse(os.statvfs(probe).f_flag & os.ST_NOEXEC, f"{probe} is mounted noexec")
 
     def client(self, endpoint, uid, ops, task="S00-12-E2-daemon-route", run="1-1"):
         command = [*self.module.root_prefix(), "/usr/bin/setpriv", f"--reuid={uid}", f"--regid={uid}",
@@ -318,6 +327,21 @@ class DiagnosticsTests(unittest.TestCase):
                          "PermissionError errno 13")
         self.assertEqual(controller.failure_report({"stage": "inspect", "endpoint": None}, KeyError("Mounts"))["reason"],
                          "KeyError")
+
+
+class NoexecStagingTests(unittest.TestCase):
+    def test_a_noexec_location_is_refused_before_anything_is_staged(self):
+        module = load("daemon_endpoint")
+        mount_point = Path(tempfile.mkdtemp(prefix="e2-noexec-"))
+        self.addCleanup(os.rmdir, mount_point)
+        subprocess.run([*module.root_prefix(), "/usr/bin/mount", "-t", "tmpfs", "-o", "noexec,size=4m,mode=0755",
+                        "tmpfs", str(mount_point)], check=True)
+        self.addCleanup(subprocess.run, [*module.root_prefix(), "/usr/bin/umount", str(mount_point)], check=True)
+        endpoint = module.DaemonEndpoint(fixture_binary(), "S00-12-E2-daemon-route", "1-1", stage_parent=mount_point)
+        with self.assertRaises(module.Refused) as refused:
+            endpoint.start()
+        self.assertIn("noexec", str(refused.exception))
+        self.assertEqual(list(mount_point.iterdir()), [], "staged under a noexec mount")
 
 
 class ControllerRouteTests(unittest.TestCase):
