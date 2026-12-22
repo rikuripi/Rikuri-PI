@@ -25,3 +25,12 @@
 ## 3. Build
 
 - Red first: `test_worker_and_probe_expect_the_controller_task_id` reads the literal each file compares with `E2_TASK_ID` and requires it to equal `controller.TASK`. Before the fix: `AssertionError: ['S00.12-E2-standalone'] != ['S00-12-E2-daemon-route'] : worker.py` (1 failure of 16).
+- Fix (own commit): the literal in `worker.py` (main entry check) and `probe.py` (`run_checks`) is now `S00-12-E2-daemon-route`, the same as `controller.TASK`. Nothing else in either file changed.
+- Left as is, on purpose: `test_e2.py` line 41 passes `S00.12-E2-standalone` as an arbitrary environment value to the container-command test (any value works there); `test_daemon_route.py` line 170 uses it to prove a dotted id is refused.
+
+## 4. Verify
+
+- **Pass:** `test_e2.py` 16 tests (new test now green), `test_daemon_route.py` 19 tests with the real fixture (root, disposable container), `test-wire.mjs` 2, `git diff --check`.
+- **Not yet proven:** that the worker now admits on the hosted runner and Pi completes the exchange. That is the one approved run.
+
+## 5. Close Out
