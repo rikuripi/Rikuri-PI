@@ -123,6 +123,10 @@ Item 4 includes evidence cards referencing existing source spans/artifacts and v
 
 **Stage 2 gate:** a creator starts with unorganized fragments, develops two alternative scene paths, links characters/world/source evidence, chooses or merges with visible conflicts, resumes after restart and exports a coherent production brief. Chat, authoring, sources, candidates and logs coexist, link, detach and restore. Rejected alternatives remain available under retention policy; AI cannot silently change canon. S2.C1–C5 satisfy STUDIO acceptance in Test Strategy §16. Rich media extraction, team governance, unattended research and learned reflection wait for their own gates.
 
+**December 13 Writer clarification within S2.C1–C4:** S2.C1 retains originals and versions, author-stated versus tentative perceived intent, scenes/events/character and relationship notes and correctable source-linked candidate labels without mandatory filing. S2.C2 presents a manuscript-first current-version/outline view, basic event-order versus reading-order map, character/relationship tracks and optional focused impact cards; rich multi-thread graph layout is Stage 8 depth. S2.C3 provides on-request scene-to-whole-work exploration via materially different local/supplied-source routes, non-prose possibility cards, Try another version, exact text/semantic comparison, author-selected merge and scoped Restore preview with a clear return point; a free-form Pi request is an alternative entry to the same governed operation. S2.C4 preserves alternatives, references and limitations on resume/export. Autosave does not invoke a model or block each sentence. Structural validation, possible source-linked continuity conflict and subjective craft/intent question remain distinct; no AI finding accepts canon. See [Writer IDE §11](Rikuri_Pi_Writer_IDE_Spec_v0.1.md#11-creative-discovery-story-map-and-simple-controls--december-13-direction) and [Test Strategy §16](Rikuri_Pi_Foundation0_Test_Replay_and_Acceptance_Strategy_v1.2.md#16-post-foundation-creative-studio-acceptance). This refines the existing build items, does not claim their gates passed, and requires Stage 2 re-estimation against measured scope before implementation.
+
+**December 18 Writer placement within Stage 2:** a narrow form of business drafting and the informational-work authorship modes (non-fiction, textbooks, research papers), plus the interactive-book export of WIDE-013 beside DOCX, are placed at Stage 2 after S2.C4 rather than in the Stage 8 business pack. Marketing campaigns stay in Stage 8. The AI-through-the-reader's-node mode waits for Rikuri Link. See [Writer IDE §12](Rikuri_Pi_Writer_IDE_Spec_v0.1.md#12-authorship-modes-published-books-and-business-drafting--december-18-direction). This changes no Stage 2 gate, claims no gate passed, and sets no dates; the Stage 2 re-estimation must include it before implementation.
+
 ---
 
 # Stage 3 — Rikuri Link: “phone home”
@@ -184,6 +188,8 @@ Order: browser worker isolation -> connector capability model -> MCP/connectivit
 
 At files/cloud storage, wire common Save/share capture for supported source types with durable-save and extraction/search health. After source permission/freshness reconciliation and Attention Firewall controls, add personal conversational contributions (request/mention, quiet suggestions, explicitly enabled automatic mode) with budget, relevance/novelty, duplicate suppression and source cards. Shared multi-human posting waits for Stage 6's audience controls; richer media extraction waits for Stage 8. Failed classification must leave the original recoverable and baseline search usable.
 
+**Writer discovery extension (December 13, existing Stage 5 connector/research slot):** With a specific writer request or eligible bounded suggestion, search admitted external text for factual grounding, opposing viewpoints, structural analogies and literary passages beyond supplied/local material. Preserve edition/translation, version/locator, rights and freshness where known; label unverified model-recalled references and explicitly report missing or stale coverage. External query text can reveal a private plot, so policy and minimal-query/egress admission precede dispatch. No crawler, licensed corpus, proactive nightly exploration or rights to retain full passages is implied. Contrast usefulness and source fidelity with Stage 2 local/supplied-only search before admission.
+
 **Gate:** common assistant request works from natural language without exposing MCP/provider plumbing and without expanding authority silently.
 
 ---
@@ -225,7 +231,7 @@ Order: second-device identity -> encrypted event/version replication -> conflict
 
 # Stage 8 — Rich domains and Live Companion
 
-Deep world/character systems, scientific scenario tools, game/animation specification workflows, editable visual assets, marketing and other optional domains extend Stage 2 essentials. Each is a projection over common project/window/idea/knowledge/security primitives; no independent “mini-brain.”
+Deep world/character systems, scientific scenario tools, game/animation specification workflows, editable visual assets, marketing and other optional domains extend Stage 2 essentials. Each is a projection over common project/window/idea/knowledge/security primitives; no independent “mini-brain.” Optional richer Writer multi-thread/relational graph visualization and media-backed evidence use the existing source anchors, branch revisions and differentiated authored/inferred/possible links, not a new canonical story database. A graph layout is not required for Stage 2's readable timeline and focused change-impact view.
 
 The optional developer pack resumes the former Stage 1 items: Monaco/file/diff; terminal/PTY; Git/worktree/trust UI; LSP; test/build tasks; formatter/linter; symbol context; containers; DAP; richer coding profiles; harness comparisons; full native dogfood. Preserve that internal order and platform admission gates. Selective `monaco-vscode-api` compatibility is evaluated here only for demonstrated gaps. It is not a prerequisite for creative briefs or external coding handoff.
 
@@ -243,7 +249,7 @@ Minimum project membership/sharing/conversation audit now belongs to Stage 6 S6.
 
 # Stage 10 — Collaborative Intelligence / Inquiry & Discovery
 
-This is the long-term differentiating layer. It is deliberately downstream of trustworthy Personal Intelligence, Model Lab evidence, and multi-agent governance. Research prototypes may begin earlier after product Stage 4 Model Lab evidence and product Stage 6 governance are green; none may become an authority over canonical state or protected policy simply because a prototype performs well.
+This is the long-term differentiating layer. It is deliberately downstream of trustworthy Personal Intelligence, Model Lab evidence, and multi-agent governance. Research prototypes may begin earlier after product Stage 4 Model Lab evidence and product Stage 6 governance are green; none may become an authority over canonical state or protected policy simply because a prototype performs well. In Writer, Stage 10—not Stage 2's on-request supplied-source exploration—owns longitudinal Pattern Mirror, learned cross-project creative habits, learned structural retrieval policies, dormant Lightbulb resurfacing and adaptive recipe selection. Prior authored motifs and abandoned paths remain available to ordinary Stage 2 search without inferring a user trait or conducting unattended whole-history reflection.
 
 Build/research order:
 

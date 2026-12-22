@@ -26,7 +26,7 @@ class EntryTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-I", "-B", str(HERE / "controller.py"), "--run"],
                                 env={}, capture_output=True, text=True, timeout=10, check=False)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(json.loads(result.stdout), {"schema": 1, "status": "REFUSED", "reason": "not the approved E2 manual workflow"})
+        self.assertEqual(json.loads(result.stdout), {"schema": 1, "status": "REFUSED", "stage": "context", "reason": "not the approved E2 manual workflow"})
         self.assertEqual(result.stderr, "")
 
 
@@ -126,8 +126,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(workflow["concurrency"]["cancel-in-progress"])
         job = workflow["jobs"]["probe"]
         self.assertEqual(job["runs-on"], "ubuntu-24.04")
-        self.assertEqual(job["timeout-minutes"], 10)
-        self.assertIn("execute-reviewed-standalone", job["if"])
+        self.assertEqual(job["timeout-minutes"], 20)
+        self.assertIn("execute-reviewed-daemon-route", job["if"])
+        self.assertNotIn("execute-reviewed-standalone", json.dumps(workflow))
         self.assertIn("github.actor == 'rikuripi'", job["if"])
         self.assertFalse(job["steps"][0]["with"]["persist-credentials"])
         self.assertEqual(job["steps"][-1]["run"], "python3 -I -B spikes/e2-pi/controller.py --run")
@@ -202,6 +203,20 @@ for line in sys.stdin:
                 controller.validate_result(result)
         finally:
             wire.close()
+
+    def test_worker_and_probe_expect_the_controller_task_id(self):
+        # Run 50966603004: the controller sent a new task id while the worker and probe
+        # still required the old one, so admission was refused before Pi started.
+        import ast
+        controller = load("controller")
+        for name in ("worker.py", "probe.py"):
+            tree = ast.parse((HERE / name).read_text())
+            expected = []
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Compare) and isinstance(node.left, ast.Call)
+                        and ast.unparse(node.left) == "os.environ.get('E2_TASK_ID')"):
+                    expected += [c.value for c in node.comparators if isinstance(c, ast.Constant)]
+            self.assertEqual(expected, [controller.TASK], name)
 
     def test_profile_probe_and_worker_refuse_ordinary_host(self):
         for name in ("worker.py", "probe.py"):

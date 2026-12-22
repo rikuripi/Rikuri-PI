@@ -1,7 +1,7 @@
 # ADR 0016 — E2: keep Pi inside the admitted execution envelope
 
 **Date:** 2026-12-03\
-**Status:** Owner-approved placement direction; repository adoption through owner merge; E2 acceptance remains open\
+**Status:** Owner-approved placement direction; adopted by owner merge (PR #57). E2 accepted 2026-12-22 by dated clarification below (owner option A)\
 **Owner:** Product owner (placement and high-risk merge); existing stage implementers (qualification)\
 **Related:** [Architecture §13.1](../../../doc/Rikuri_Pi_Architecture_Spec_v1.7.md#131-pi-backed-governed-workers), [ADR 0000 September 28 decision](../../../doc/Rikuri_Pi_ADR_0000_Foundation0_Scope_Reconciliation.md#september-28-2026--option-c-review-follow-ups-and-foundation-0-credential-scope), [Stage Plan S00.12 / E2](../../../doc/Rikuri_Pi_Foundation0_Rebaselined_Stage_Plan_v2.1.md#experiment-register), [this Build Record](../../build-records/2026-12-03-e2-inside-envelope-decision.md)
 
@@ -133,6 +133,24 @@ worker connectivity, daemon production model/policy/budget integration or the
 Stage 04 adapter. The original hosted receipt still used the Python controller
 broker; it is not relabelled. All Partial/Not yet proven qualifications and open
 E2/S00.12 status above remain; no further run or stage closure is authorized.
+
+## December 22 clarification — E2 acceptance (owner option A)
+
+**Authority.** The owner chose option A in the project chat ("A and A", recorded in the [Stage 00 record](../../stage-gates/foundation0/00-bootstrap-kernel.md) on 2026-12-20): one more hosted run with Pi's model route served by `rikurid-e2-fixture`, then accept E2 with the Rust adapter / no-Pi-types item formally moved to S04.02. The owner later approved the follow-up fixes and their runs (PRs #92, #93, #95).
+
+**Evidence.** [run 50975041771](https://github.com/rikuripi/Rikuri-PI/actions/runs/50975041771) at `d648d7c` passed: exact profile admitted (18 parent, 18 child checks); Pi executed tool, result, cancellation, abort and clean shutdown; its only model route was `rikurid-e2-fixture`, running as Pi's UID outside the container (fixture report `COMPLETE`, 0 provider calls, kernel not opened); cleanup verified. [Record](../../build-records/2026-12-22-e2-task-id-fix.md#5-close-out), [receipt](../../build-records/evidence/2026-12-22-e2-daemon-route/receipt.json).
+
+| Obligation (from the table above) | Disposition on 2026-12-22 |
+| --- | --- |
+| Start Pi headlessly; inject a fake tool; capture call, result and cancel | **Pass** (December 3 run and [run 50975041771](https://github.com/rikuripi/Rikuri-PI/actions/runs/50975041771)). |
+| Inside-envelope placement | **Pass for E2**; placement adopted. Reference backend admission stays S00.13 and Stage 03. |
+| No provider key; model calls only through a `rikurid`-owned endpoint | **Pass for E2** through the feature-gated `rikurid-e2-fixture` endpoint. The production model service, policy and budget stay with S02.01–S02.07 and S04.01–S04.02; nothing here makes the fixture a production endpoint. |
+| No Pi types across crate boundaries | **Moved to S04.02 by the owner** (option A). Not proven here; S04.01–S04.02/T04.01 own the neutral trait and adapter contract tests. Not waived. |
+| Hostile Pi, project, model or child cannot escape or bypass the route | **Not yet proven**; unchanged, Stage 03 and T04.05. |
+| Keep/simplify/drop and spike-code disposition | **KEEP Pi.** The `spikes/e2-pi` code and the `rikurid-e2-fixture` feature stay as they are, experimental and unpromoted; no production code depends on them. Removing them is a separate owner decision. |
+| E2/S00.12 acceptance | **Accepted** with the S04.02 move above. Stage 00 exit is not claimed: S00.13, the remaining exit criteria, the stage drill and the owner's Stage 00 decision stay open. |
+
+The E2 kill criterion is unchanged and did not fire.
 
 ## Consequences, cost and reversal
 
