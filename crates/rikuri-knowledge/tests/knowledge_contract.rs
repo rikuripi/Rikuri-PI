@@ -554,7 +554,7 @@ fn aliases_find_the_concept_and_belong_to_its_space() {
     let c = concept(&w, &sa, w.space_a, "FlashAttention", w.a);
     for alias in ["FA ideas", "Flash Attention notes"] {
         w.store
-            .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, alias, "en"))
+            .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, alias, "en", w.a))
             .unwrap();
     }
     let al = w
@@ -565,6 +565,10 @@ fn aliases_find_the_concept_and_belong_to_its_space() {
         al.iter().map(|a| a.alias.as_str()).collect::<Vec<_>>(),
         vec!["FA ideas", "Flash Attention notes"]
     );
+    assert!(
+        al.iter()
+            .all(|a| (a.created_by, a.created_at) == (w.a, now()))
+    );
     let hit = w
         .store
         .read(|tx| rikuri_knowledge::find_concepts(tx, &sa, "FA ideas", 10))
@@ -573,7 +577,7 @@ fn aliases_find_the_concept_and_belong_to_its_space() {
     // an alias twice is refused, not duplicated
     let dup = w
         .store
-        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "FA ideas", "en"));
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "FA ideas", "en", w.a));
     assert!(
         matches!(dup, Err(KnowledgeError::AlreadyExists(_))),
         "{dup:?}"
@@ -582,7 +586,7 @@ fn aliases_find_the_concept_and_belong_to_its_space() {
     let sb = scope_of(&w, w.b);
     let foreign = w
         .store
-        .write(|tx| rikuri_knowledge::add_alias(tx, &sb, now(), c.id, "mine", "en"));
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sb, now(), c.id, "mine", "en", w.b));
     assert!(is_not_found(foreign));
 }
 
@@ -593,7 +597,7 @@ fn merge_is_reversible_redirects_and_deletes_nothing() {
     let main = concept(&w, &sa, w.space_a, "FlashAttention", w.a);
     let dup = concept(&w, &sa, w.space_a, "Flash Attention (notes)", w.a);
     w.store
-        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), dup.id, "FA2", "en"))
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), dup.id, "FA2", "en", w.a))
         .unwrap();
     let about_dup = w
         .store
@@ -1618,7 +1622,7 @@ fn identity_and_content_columns_cannot_be_changed_even_with_raw_sql() {
         // an alias row exists only for the last statement
         if sql.starts_with("UPDATE concept_alias") {
             w.store
-                .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "alias", "en"))
+                .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "alias", "en", w.a))
                 .unwrap();
         }
         let res = raw(&w, sql);
@@ -1712,7 +1716,7 @@ fn the_schema_refuses_each_malformed_row_and_accepts_the_control() {
         ),
         ("a strength above 1000", rel("rel_PB", &[("strength_permille", "1001".into())])),
         ("an unknown relation type", rel("rel_PC", &[("rel_type", q("opposes"))])),
-        ("an unknown origin", rel("rel_PD", &[("origin", q("robot"))])),
+        ("an unknown origin", rel("rel_PD", &[("origin", q("robot")), ("status", q("proposed"))])),
         (
             "an end in another space (start)",
             rel_insert(&w, "rel_PE", kb.id, k2.id, &[]),
@@ -1927,7 +1931,7 @@ fn a_merged_concept_takes_no_aliases() {
         .unwrap();
     let r = w
         .store
-        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), gone.id, "late", "en"));
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), gone.id, "late", "en", w.a));
     assert!(matches!(r, Err(KnowledgeError::Conflict(_))), "{r:?}");
     assert_eq!(count(&w, "concept_alias"), 0);
 }
@@ -2078,7 +2082,7 @@ fn input_validation_for_concepts_and_aliases() {
     let c = concept(&w, &sa, w.space_a, "fine", w.a);
     let a = w
         .store
-        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "bad\nalias", "en"));
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "bad\nalias", "en", w.a));
     assert!(matches!(a, Err(KnowledgeError::Invalid(_))));
     assert_eq!(count(&w, "concept"), 1, "refused inputs write nothing");
 }
@@ -2239,7 +2243,7 @@ fn rows_cannot_be_rewritten_by_replace_either() {
         .unwrap();
     let k2 = claim(&w, &sa, w.space_a, "k2", w.a);
     w.store
-        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "alias", "en"))
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "alias", "en", w.a))
         .unwrap();
     relate(
         &w,
@@ -2534,7 +2538,7 @@ fn every_column_is_immutable_except_the_named_ones() {
         })
         .unwrap();
     w.store
-        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "alias", "en"))
+        .write(|tx| rikuri_knowledge::add_alias(tx, &sa, now(), c.id, "alias", "en", w.a))
         .unwrap();
     relate(
         &w,
@@ -2576,7 +2580,7 @@ fn every_column_is_immutable_except_the_named_ones() {
             tried += 1;
         }
     }
-    assert_eq!(tried, 5 + 8 + 5 + 15 + 3 + 17);
+    assert_eq!(tried, 5 + 8 + 6 + 15 + 3 + 17);
 }
 
 /// The limits and value lists the first schema test does not reach, each a
@@ -2614,6 +2618,7 @@ fn the_schema_holds_every_limit_and_value_list() {
             ("space_id", format!("'{}'", w.space_a)),
             ("alias", q("raw")),
             ("language", q("en")),
+            ("created_by", format!("'{}'", w.a)),
             ("created_at_ms", "1".to_string()),
         ];
         override_columns(&mut cols, set);
@@ -2762,8 +2767,22 @@ fn the_schema_holds_every_limit_and_value_list() {
         rel("R4", &[("status", q("maybe"))]),
         rel("R5", &[("privacy_class", q("public"))]),
         rel("R6", &[("reviewed_at_ms", "1".into())]),
-        rel("R7", &[("origin", q("derived")), ("derived_by", q(""))]),
-        rel("R8", &[("origin", q("derived")), ("derived_by", long(101))]),
+        rel(
+            "R7",
+            &[
+                ("origin", q("derived")),
+                ("status", q("proposed")),
+                ("derived_by", q("")),
+            ],
+        ),
+        rel(
+            "R8",
+            &[
+                ("origin", q("derived")),
+                ("status", q("proposed")),
+                ("derived_by", long(101)),
+            ],
+        ),
         between_concepts("R9", c1q.clone(), c1q.clone(), &[]),
         between_concepts("RA", cbq.clone(), c1q.clone(), &[]),
         between_concepts("RB", c2q.clone(), cbq.clone(), &[]),

@@ -413,6 +413,7 @@ pub fn add_alias(
     concept: ConceptId,
     alias: &str,
     language: &str,
+    created_by: ActorId,
 ) -> Result<(), KnowledgeError> {
     let c = need_concept(tx, scope, concept)?;
     check_label("alias", alias, MAX_LABEL_CHARS)?;
@@ -436,13 +437,14 @@ pub fn add_alias(
         )));
     }
     tx.execute(
-        "INSERT INTO concept_alias (concept_id, space_id, alias, language, created_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO concept_alias (concept_id, space_id, alias, language, created_by, created_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             concept.to_string(),
             c.space_id.to_string(),
             alias,
             language,
+            created_by.to_string(),
             now.millis()
         ],
     )?;
@@ -459,16 +461,23 @@ pub fn aliases(
         return Ok(Vec::new());
     };
     let mut stmt = tx.prepare(
-        "SELECT alias, language FROM concept_alias
+        "SELECT alias, language, created_by, created_at_ms FROM concept_alias
          WHERE concept_id = ?1 AND space_id = ?2 ORDER BY alias, language",
     )?;
     let rows = stmt.query_map(params![concept.to_string(), c.space_id.to_string()], |r| {
-        Ok(Alias {
-            alias: r.get(0)?,
-            language: r.get(1)?,
-        })
+        Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?, r.get(3)?))
     })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let mut out = Vec::new();
+    for row in rows {
+        let (alias, language, by, at) = row?;
+        out.push(Alias {
+            alias,
+            language,
+            created_by: parse("alias author", &by)?,
+            created_at: Timestamp(at),
+        });
+    }
+    Ok(out)
 }
 
 /// Follows a merge to the concept that survives. `None` when `id` is not
@@ -1090,10 +1099,9 @@ fn insert_relation(
     now: Timestamp,
     new: &NewRelation<'_>,
 ) -> Result<Relation, KnowledgeError> {
-    let status = if new.origin == RelationOrigin::Derived {
-        RelationStatus::Proposed
-    } else {
-        RelationStatus::Accepted
+    let status = match new.origin {
+        RelationOrigin::Human => RelationStatus::Accepted,
+        RelationOrigin::Imported | RelationOrigin::Derived => RelationStatus::Proposed,
     };
     let (fc, fk) = node_columns(new.from);
     let (tc, tk) = node_columns(new.to);
@@ -1146,8 +1154,8 @@ fn insert_relation(
     })
 }
 
-/// Stores a relation. Human and imported relations are accepted at once;
-/// derived relations are proposals until a person reviews them.
+/// Stores a relation. A person's own relation is accepted at once; imported
+/// and derived relations are proposals until a person reviews them.
 pub fn add_relation(
     tx: &Tx<'_>,
     scope: &SpaceScope,

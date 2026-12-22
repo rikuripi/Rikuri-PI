@@ -102,8 +102,10 @@ impl RelationType {
 }
 
 wire_enum! {
-    /// Who made a relation. Derived rows may be regenerated; human and
-    /// imported rows are canonical and never regenerated away.
+    /// Who made a relation. A person's own relation is accepted; an imported
+    /// or derived one is a proposal until a person accepts it, because
+    /// received content cannot raise its own status (ADR 0017). Only derived
+    /// rows may be regenerated.
     pub enum RelationOrigin {
         Human => "human",
         Imported => "imported",
@@ -112,7 +114,7 @@ wire_enum! {
 }
 
 wire_enum! {
-    /// A relation's review state. Only derived rows start `Proposed`.
+    /// A relation's review state. Only a person's own rows start `Accepted`.
     pub enum RelationStatus {
         Proposed => "proposed",
         Accepted => "accepted",
@@ -165,6 +167,8 @@ pub struct Concept {
 pub struct Alias {
     pub alias: String,
     pub language: String,
+    pub created_by: ActorId,
+    pub created_at: Timestamp,
 }
 
 /// A claim row. The text never changes; supersession adds a pointer.

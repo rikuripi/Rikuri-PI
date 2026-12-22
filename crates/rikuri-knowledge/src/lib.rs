@@ -1,7 +1,8 @@
 //! Knowledge spaces, concepts, claims and typed relations (Stage Plan
 //! S01.14, [ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md)).
 //!
-//! Every row belongs to a space and names its author. Every read and write
+//! Every row belongs to a space and names its author (a claim's subject links
+//! are written with the claim and share its author). Every read and write
 //! takes a [`SpaceScope`], applied before any ranking, counting or limit, so
 //! one person's query cannot see, count or cite another space's rows. See
 //! `README.md` for the Module Contract.
@@ -88,6 +89,7 @@ CREATE TABLE concept_alias (
     space_id      TEXT    NOT NULL,
     alias         TEXT    NOT NULL CHECK (length(alias) BETWEEN 1 AND 200),
     language      TEXT    NOT NULL CHECK (length(language) BETWEEN 2 AND 35),
+    created_by    TEXT    NOT NULL,
     created_at_ms INTEGER NOT NULL,
     PRIMARY KEY (concept_id, alias, language),
     FOREIGN KEY (concept_id, space_id) REFERENCES concept (concept_id, space_id)
@@ -196,7 +198,8 @@ CREATE TABLE rel (
     CHECK (from_concept_id IS NULL OR from_concept_id IS NOT to_concept_id),
     CHECK (from_claim_id IS NULL OR from_claim_id IS NOT to_claim_id),
     CHECK ((origin = 'derived') = (derived_by IS NOT NULL)),
-    CHECK (origin = 'derived' OR status <> 'proposed'),
+    CHECK (origin <> 'human' OR status <> 'proposed'),
+    CHECK (origin = 'human' OR status = 'proposed' OR reviewed_by IS NOT NULL),
     CHECK (status <> 'proposed' OR reviewed_by IS NULL),
     CHECK ((reviewed_by IS NULL) = (reviewed_at_ms IS NULL)),
     CHECK (valid_from_ms IS NULL OR valid_to_ms IS NULL OR valid_from_ms <= valid_to_ms),
@@ -231,6 +234,9 @@ CREATE TRIGGER rel_edge_immutable BEFORE UPDATE ON rel
       OR NEW.privacy_class IS NOT OLD.privacy_class
       OR NEW.deletion_unit_id IS NOT OLD.deletion_unit_id
     BEGIN SELECT RAISE(ABORT, 'a relation never changes; only its review can be set'); END;
+CREATE TRIGGER rel_review_kept BEFORE UPDATE ON rel
+    WHEN OLD.reviewed_by IS NOT NULL AND NEW.reviewed_by IS NULL
+    BEGIN SELECT RAISE(ABORT, 'a review can be changed, not erased'); END;
 -- One edge once; a mutual relation (RelationType::is_mutual) is the same edge
 -- in either direction. The COALESCE terms match rel_one_edge, so it is used.
 CREATE TRIGGER rel_no_replace BEFORE INSERT ON rel
