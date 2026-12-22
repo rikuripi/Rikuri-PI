@@ -903,7 +903,8 @@ fn lifecycle_in(w: &World) {
 fn the_replay_finds_every_kind_of_drift() {
     const UNGUARDED: &str = "PRAGMA defer_foreign_keys = ON;
         DROP TRIGGER space_immutable; DROP TRIGGER concept_identity_immutable;
-        DROP TRIGGER claim_content_immutable; DROP TRIGGER claim_subject_immutable;
+        DROP TRIGGER claim_content_immutable;
+        DROP TRIGGER concept_alias_immutable; DROP TRIGGER claim_subject_immutable;
         DROP TRIGGER rel_edge_immutable; DROP TRIGGER rel_review_kept;";
     let other = "actor_01ARZ3NDEKTSV4RRFFQ69G5FAV";
     for (sql, expected) in [
@@ -921,6 +922,17 @@ fn the_replay_finds_every_kind_of_drift() {
             "in: status",
         ),
         ("DELETE FROM concept_alias", "in: aliases"),
+        // one alias, but not the one the ledger says: replaced without any
+        // trigger objecting, then its author and its time
+        (
+            "CREATE TEMP TABLE kept AS SELECT * FROM concept_alias; DELETE FROM concept_alias; INSERT INTO concept_alias SELECT concept_id, space_id, 'other', language, 'OTHER', 1 FROM kept",
+            "in: aliases",
+        ),
+        (
+            "UPDATE concept_alias SET created_by = 'OTHER'",
+            "in: aliases",
+        ),
+        ("UPDATE concept_alias SET created_at_ms = 1", "in: aliases"),
         (
             "INSERT INTO concept_alias SELECT concept_id, space_id, 'more', language, created_by, created_at_ms FROM concept_alias",
             "in: aliases",
