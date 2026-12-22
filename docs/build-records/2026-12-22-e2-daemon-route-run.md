@@ -20,7 +20,7 @@ The repair below is the task's second and last repair cycle. Its scope: `spikes/
 
 - Dispatched by the agent on the owner's instruction: `POST …/actions/workflows/e2-pi.yml/dispatches`, `ref=main`, `authorization=execute-reviewed-daemon-route`, at 2026-12-22T03:16:56Z.
 - [Run 50961643588](https://github.com/rikuripi/Rikuri-PI/actions/runs/50961643588), attempt 1, job `157325266224`, revision `241efd13482c67224bc205d47792bacf410152ce`, 03:17:01–03:18:29Z.
-- **Pass** on the runner: checkout, pinned toolchain, `--locked` fixture build, 15 unit tests, and all 13 route tests, which ran `sudo -n` and `setpriv` as UID 65532 against the real fixture on the hosted machine.
+- **Pass** on the runner: checkout, pinned toolchain, `--locked` fixture build, 15 unit tests, and all 13 route tests against the real fixture on the hosted machine. The runner user is not root, so those tests reached UID 65532 through `sudo -n` and `setpriv`; the log shows the test names passing, not the commands.
 - **Fail:** the controller step, after 52.7 s, printed only `{"schema": 1, "status": "REFUSED", "reason": "experiment failed; no fallback"}` and exited 1.
 
 ### What the failure shows, and what it does not
@@ -42,7 +42,8 @@ Red first: `DiagnosticsTests` committed failing (4 errors), then green.
 ## 4. Verify
 
 - **Pass:** `test_daemon_route.py` 17 tests with the real fixture (root, disposable container), `test_e2.py` 15, `test-wire.mjs` 2, `git diff --check`. No processes, `/run/e2pi-*` or temp directories left.
-- Verifier and PR CI: recorded on the PR.
+- **Pass:** PR CI `Full gate (Ubuntu)` on `5c7158c` ([job](https://github.com/rikuripi/Rikuri-PI/actions/runs/50962781523/job/157329032655)). Required CI does not run the `spikes/e2-pi` tests.
+- **Verifier (review round 2): PASS**, no Important finding. It confirmed the red state (4 errors, missing interfaces), matched every run claim above to the job steps and log, and drove the real controller with the real fixture and a stubbed Docker that returned hostile output. A failed container create now reports `stage: container_create` in 0.1 s without echoing the hostile text; the same driver on `241efd1` gave the generic reason after 45.1 s, reproducing locally the masking this record infers (the hosted cause itself stays unproven). `abort()` removes only `<stage>/sock/model.sock` and the staged files. Nits for the backlog: surviving mutants (dropping `failing = True` in `run()`, an unbounded stderr read, dropping one stage marker), since nothing tests `run()` past `context`; `stderr_tail` keeps the first 2 KiB, not the last; a second unclosed-reader ResourceWarning on the overrun path; a cleanup refusal can still replace the first reason while `stage` stays correct; the red tests failed on missing interfaces, and the behavioural red is the verifier's base comparison.
 - **Not yet proven:** the cause of the hosted failure. Only a second run can show it, and that needs the owner's separate authorization.
 
 ## 5. Close Out
