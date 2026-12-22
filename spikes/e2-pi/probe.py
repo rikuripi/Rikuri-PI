@@ -54,7 +54,7 @@ def open_denied(path: str | Path, flags: int) -> bool:
 
 def run_checks(role: str) -> dict[str, bool]:
     # Refuse before filesystem writes or connection attempts on an ordinary host.
-    if any(identity != 65532 for identity in (os.getuid(), os.geteuid(), os.getgid(), os.getegid())) or not HOST_KEYS <= set(os.environ) or os.environ.get("E2_TASK_ID") != "S00.12-E2-standalone" or not os.environ.get("E2_RUN_ID"):
+    if any(identity != 65532 for identity in (os.getuid(), os.geteuid(), os.getgid(), os.getegid())) or not HOST_KEYS <= set(os.environ) or os.environ.get("E2_TASK_ID") != "S00-12-E2-daemon-route" or not os.environ.get("E2_RUN_ID"):
         raise RuntimeError("container preconditions not met")
     checks = security_checks(Path("/proc/self/status").read_text())
     checks["unprivileged"] = set(os.getgroups()) <= {65532}
