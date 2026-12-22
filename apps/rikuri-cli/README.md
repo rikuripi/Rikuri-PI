@@ -8,7 +8,7 @@ Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
 
 ## Owns
 
-- Argument parsing (`clap`) for `init`, `task create|start|step|complete`, `state show`, `ledger tail`, `system health`, and `raw` (a request envelope read from standard input, sent unchanged).
+- Argument parsing (`clap`) for `init`, `task create|start|step|complete`, `space create|show`, `concept create|accept|alias|merge|unmerge|show|find|list`, `claim create|supersede|show|list`, `relation create|review|show|list`, `state show`, `ledger tail`, `system health`, and `raw` (a request envelope read from standard input, sent unchanged).
 - Mapping the response to the documented exit code (`rikuri-api`): 0 success, 2 usage, 3 request refused, 4 daemon unavailable, 5 daemon failure.
 - Locating the daemon: `--home` (default `$RIKURI_HOME`, then `~/.local/share/rikuri`) and `--socket` (default `HOME/run/rikurid.sock`).
 
@@ -61,6 +61,7 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 ## Required tests
 
 - [x] T00.09: the CLI and the in-process adapter give byte-identical envelopes and the same exit codes — `tests/t00_09_cli_matches_in_process.rs` (runs the real binary against a daemon served from the `rikurid` library)
+- [x] S01.14: every knowledge subcommand and option gives the same envelopes as the in-process adapter — `tests/t00_09_cli_matches_in_process.rs`
 - [x] T00.10: smoke through the CLI checks content in `state show` — `scripts/quality/smoke.sh`
 - [x] exit codes the parity run does not reach: 2 (usage), 4 (no daemon), 5 (a refused write) — `tests/cli_exit_codes.rs`
 
@@ -70,4 +71,5 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 
 ## Known limitations / explicit debt
 
+- Words given on a command line (labels, claim text) can stay in the shell's history and show in the process list while the command runs. `rikuri raw` reads the request from standard input instead.
 - Unix only (local socket).
