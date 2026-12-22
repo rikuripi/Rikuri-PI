@@ -80,7 +80,7 @@ def main() -> int:
     try:
         # Protect the real entry point before probing network/files or importing any Pi code.
         if (sys.argv[1:] or os.geteuid() != 65532 or os.getegid() != 65532
-                or os.environ.get("E2_TASK_ID") != "S00.12-E2-standalone" or not os.environ.get("E2_RUN_ID")
+                or os.environ.get("E2_TASK_ID") != "S00-12-E2-daemon-route" or not os.environ.get("E2_RUN_ID")
                 or Path(__file__).parent != Path("/probe")):
             raise ValueError("not the contained worker")
         sys.path.insert(0, "/probe")
