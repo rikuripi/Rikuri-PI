@@ -175,6 +175,9 @@ print(json.dumps(ready), flush=True)
 time.sleep(0.2)
 if mode == "hang":
     time.sleep(60)
+if mode == "stderr_fail":
+    sys.stderr.write("rikurid-e2-fixture: E2 fixture incomplete; connection/lifetime grant exhausted\n")
+    sys.exit(1)
 if mode == "plant":
     open(os.path.join(socket_dir, "left-behind"), "w").close()
 if mode == "loose_complete":
@@ -251,6 +254,70 @@ class FakeFixtureFailClosedTests(unittest.TestCase):
         endpoint.close()
         self.assertEqual(len(endpoint.receipts), 4)
         self.assertFalse(self.staged(endpoint))
+
+
+class DiagnosticsTests(unittest.TestCase):
+    """After run 50961643588 failed with only "experiment failed": failures must name where and why."""
+
+    def setUp(self):
+        self.module = load("daemon_endpoint")
+        stage = tempfile.mkdtemp(prefix="e2-route-")
+        os.chmod(stage, 0o755)
+        self.stage_parent = Path(stage)
+        self.addCleanup(lambda: subprocess.run([*self.module.root_prefix(), "/usr/bin/rm", "-rf", "--",
+                                                str(self.stage_parent)], check=True))
+
+    def test_fixture_stderr_is_kept_bounded_when_it_fails(self):
+        path = self.stage_parent / "fake-stderr"
+        path.write_text(FAKE.format(python=sys.executable, mode="stderr_fail"))
+        os.chmod(path, 0o555)
+        endpoint = self.module.DaemonEndpoint(path, "S00-12-E2-daemon-route", "1-1",
+                                              stage_parent=self.stage_parent, lifetime=1, grace=1)
+        endpoint.start()
+        with self.assertRaises(self.module.Refused):
+            endpoint.close()
+        self.assertEqual(endpoint.stderr_tail,
+                         "rikurid-e2-fixture: E2 fixture incomplete; connection/lifetime grant exhausted\n")
+
+    def test_abort_stops_the_real_fixture_at_once_and_removes_its_socket(self):
+        endpoint = self.module.DaemonEndpoint(fixture_binary(), "S00-12-E2-daemon-route", "1-1",
+                                              stage_parent=self.stage_parent)
+        endpoint.start()
+        began = time.monotonic()
+        endpoint.abort()
+        self.assertLess(time.monotonic() - began, 10, "abort waited out the fixture lifetime")
+        self.assertIsNotNone(endpoint.process.poll())
+        self.assertFalse(endpoint.stage.exists(), "abort left staged files")
+        self.assertEqual(endpoint.receipts, [])
+
+    def test_cleanup_on_failure_aborts_instead_of_waiting(self):
+        controller = load("controller")
+        calls = []
+        class Endpoint:
+            def close(self):
+                calls.append("close")
+            def abort(self):
+                calls.append("abort")
+        controller.cleanup_resources(None, lambda args: "", "unused", False, Endpoint(), failing=True)
+        controller.cleanup_resources(None, lambda args: "", "unused", False, Endpoint())
+        self.assertEqual(calls, ["abort", "close"])
+
+    def test_failure_report_names_the_stage_and_first_party_reason(self):
+        controller = load("controller")
+        report = controller.failure_report({"stage": "admission", "endpoint": None},
+                                           controller.Refused("exact-profile admission failed"))
+        self.assertEqual(report, {"schema": 1, "status": "REFUSED", "stage": "admission",
+                                  "reason": "exact-profile admission failed"})
+        endpoint_refusal = self.module.Refused("fixture grant incomplete or a request was refused")
+        class Endpoint:
+            stderr_tail = "x" * 5000
+        report = controller.failure_report({"stage": "pi_result", "endpoint": Endpoint()}, endpoint_refusal)
+        self.assertEqual(report["reason"], "fixture grant incomplete or a request was refused")
+        self.assertEqual(len(report["fixture_stderr"]), 2048)
+        self.assertEqual(controller.failure_report({"stage": "pull", "endpoint": None}, PermissionError(13, "no"))["reason"],
+                         "PermissionError errno 13")
+        self.assertEqual(controller.failure_report({"stage": "inspect", "endpoint": None}, KeyError("Mounts"))["reason"],
+                         "KeyError")
 
 
 class ControllerRouteTests(unittest.TestCase):
