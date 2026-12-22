@@ -8,7 +8,7 @@
 | Branch / base | `claude/e2-task-id-1797911816` / `8d0aa67` |
 | Stage Gate | Foundation-0 Stage 00, S00.12 / E2 follow-up |
 | Related | [Stage-location fix](2026-12-22-e2-stage-location-fix.md) (previous task, BLOCKED at admission); [run record](2026-12-22-e2-daemon-route-run.md) |
-| Status | IN PROGRESS |
+| Status | DONE |
 
 ## 1. Plan — Task Contract
 
@@ -34,3 +34,12 @@
 - **Not yet proven:** that the worker now admits on the hosted runner and Pi completes the exchange. That is the one approved run.
 
 ## 5. Close Out
+
+- **Merged:** [PR #95](https://github.com/rikuripi/Rikuri-PI/pull/95), `d648d7c`, merged by the owner 2026-12-22 04:46 UTC; `Full gate (Ubuntu)` green on the head; verifier PASS (nits: Stage 00 note, added before merge; two pre-existing unclosed-file warnings in `test_daemon_route.py`).
+- **The one approved run: Pass.** [Run 50975041771](https://github.com/rikuripi/Rikuri-PI/actions/runs/50975041771), job `157369403747`, revision `d648d7c`, 2026-12-22 04:47:08–04:47:50 UTC, conclusion `success`. Receipt kept as [evidence](evidence/2026-12-22-e2-daemon-route/receipt.json). It shows:
+  - exact-profile admission with 18 parent and 18 child checks, all true;
+  - Pi executed (`pi_executed: true`), 51 RPC records; tool call `e2-normal` finished without error, `e2-cancel` ended as cancelled, `abort` acknowledged, Pi idle after abort and shut down cleanly;
+  - model route `rikurid-e2-fixture` only: fixture report `COMPLETE`, 3 model responses, 1 cancellation ack, 0 refused requests, kernel not opened, 0 provider calls; four fixture receipts (tool, result, cancel, cancel_seen);
+  - fixture, Pi archive and source hashes unchanged during the run; cleanup verified.
+- **What this does not claim:** the receipt itself reports `e2_complete: false` and `reference_host_admitted: false`. It is a bounded driveability observation on a GitHub-hosted runner, not reference-host admission (S00.13), not the Rust adapter / no-Pi-types contract (moved to S04.02 by the owner's option A), and not Stage 00 completion.
+- **Repairs used:** 0 of 2. **Leftovers:** none on the runner (ephemeral); this disposable container holds only the empty `/var/lib/rikuri-e2-pi` from local tests.
