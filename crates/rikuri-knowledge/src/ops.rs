@@ -17,10 +17,10 @@ use crate::model::{
     check_claim_text, check_label, check_language, check_period, check_permille, check_tag,
 };
 use crate::{
-    Alias, Claim, ClaimStatus, ClaimType, Concept, ConceptStatus, KnowledgeError, MAX_LABEL_CHARS,
-    MAX_PERMILLE, MAX_SPACE_NAME_CHARS, NewClaim, NewConcept, NewRelation, Node, Opposing,
-    Regeneration, Relation, RelationOrigin, RelationStatus, RelationType, ReviewDecision, Space,
-    SpaceScope,
+    Alias, AuditRow, Claim, ClaimStatus, ClaimType, Concept, ConceptStatus, KnowledgeError,
+    MAX_LABEL_CHARS, MAX_PERMILLE, MAX_SPACE_NAME_CHARS, NewClaim, NewConcept, NewRelation, Node,
+    Opposing, Regeneration, Relation, RelationOrigin, RelationStatus, RelationType, ReviewDecision,
+    Space, SpaceScope,
 };
 
 // ------------------------------------------------------------- queries
@@ -221,7 +221,7 @@ pub fn get_space(
 // ------------------------------------------------------------ concepts
 
 const CONCEPT_COLS: &str = "concept_id, space_id, label, language, status, merged_into, \
-     created_by, created_at_ms, privacy_class, deletion_unit_id";
+     premerge_status, created_by, created_at_ms, privacy_class, deletion_unit_id";
 
 type RawConcept = (
     String,
@@ -229,6 +229,7 @@ type RawConcept = (
     String,
     String,
     String,
+    Option<String>,
     Option<String>,
     String,
     i64,
@@ -248,14 +249,18 @@ fn read_concept(r: &Row<'_>) -> rikuri_storage::rusqlite::Result<RawConcept> {
         r.get(7)?,
         r.get(8)?,
         r.get(9)?,
+        r.get(10)?,
     ))
 }
 
 fn decode_concept(raw: RawConcept) -> Result<Concept, KnowledgeError> {
-    let (id, space, label, language, status, merged, by, at, class, unit) = raw;
+    let (id, space, label, language, status, merged, before, by, at, class, unit) = raw;
     let status: ConceptStatus = parse("concept status", &status)?;
     let merged_into: Option<ConceptId> = parse_opt("concept merged_into", merged)?;
-    if (status == ConceptStatus::Merged) != merged_into.is_some() {
+    let status_before_merge: Option<ConceptStatus> = parse_opt("premerge status", before)?;
+    if (status == ConceptStatus::Merged) != merged_into.is_some()
+        || merged_into.is_some() != status_before_merge.is_some()
+    {
         return Err(KnowledgeError::Corrupt(format!(
             "concept {} has status {status} and a merge pointer that disagree",
             bounded(&id)
@@ -268,6 +273,7 @@ fn decode_concept(raw: RawConcept) -> Result<Concept, KnowledgeError> {
         language,
         status,
         merged_into,
+        status_before_merge,
         created_by: parse("concept author", &by)?,
         created_at: Timestamp(at),
         privacy_class: parse("concept privacy class", &class)?,
@@ -346,6 +352,7 @@ pub fn create_concept(
         language: new.language.to_owned(),
         status: new.status,
         merged_into: None,
+        status_before_merge: None,
         created_by: new.created_by,
         created_at: now,
         privacy_class: new.privacy_class,
@@ -584,15 +591,6 @@ pub fn unmerge_concept(
             "this concept is not merged".into(),
         ));
     }
-    let before: Option<String> = tx.query_row(
-        "SELECT premerge_status FROM concept WHERE concept_id = ?1",
-        params![from.to_string()],
-        |r| r.get(0),
-    )?;
-    let before = before.ok_or_else(|| {
-        KnowledgeError::Corrupt("a merged concept has no recorded earlier status".into())
-    })?;
-    let _: ConceptStatus = parse("premerge status", &before)?;
     tx.execute(
         "UPDATE concept SET status = premerge_status, merged_into = NULL, premerge_status = NULL
          WHERE concept_id = ?1",
@@ -1388,6 +1386,45 @@ pub fn regenerate_derived(
         }
     }
     Ok(report)
+}
+
+// ----------------------------------------------------------- integrity
+
+/// Reads every stored knowledge row, of every space, for the kernel's
+/// ledger-consistency replay. It takes no scope because the replay must also
+/// see rows no scope reaches; the kernel never returns what it reads here to
+/// a caller. A row that does not decode is an error.
+pub fn audit(tx: &Tx<'_>, mut f: impl FnMut(AuditRow)) -> Result<(), KnowledgeError> {
+    let mut stmt = tx.prepare("SELECT space_id, owner_actor_id, name, created_at_ms FROM space")?;
+    for raw in stmt.query_map([], decode_space)? {
+        let (id, owner, name, at) = raw?;
+        f(AuditRow::Space(Space {
+            id: parse("space ID", &id)?,
+            owner: parse("space owner", &owner)?,
+            name,
+            created_at: Timestamp(at),
+        }));
+    }
+    let mut stmt = tx.prepare(&format!(
+        "SELECT {CONCEPT_COLS}, (SELECT count(*) FROM concept_alias a
+             WHERE a.concept_id = concept.concept_id) FROM concept"
+    ))?;
+    for raw in stmt.query_map([], |r| Ok((read_concept(r)?, r.get::<_, i64>(11)?)))? {
+        let (raw, aliases) = raw?;
+        f(AuditRow::Concept {
+            concept: decode_concept(raw)?,
+            aliases: u64::try_from(aliases).unwrap_or(0),
+        });
+    }
+    let mut stmt = tx.prepare(&format!("SELECT {CLAIM_COLS} FROM claim"))?;
+    for raw in stmt.query_map([], read_claim)? {
+        f(AuditRow::Claim(decode_claim(tx, raw?)?));
+    }
+    let mut stmt = tx.prepare(&format!("SELECT {REL_COLS} FROM rel"))?;
+    for raw in stmt.query_map([], read_rel)? {
+        f(AuditRow::Relation(decode_rel(raw?)?));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

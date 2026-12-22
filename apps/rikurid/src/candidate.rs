@@ -22,7 +22,11 @@ use rikuri_storage::{Repository, SqliteRepository, StorageError, Tx, Written};
 use crate::entities::{Run, RunStatus, Task, TaskStatus};
 use crate::health::{TaskHistory, check_task_history};
 
+mod knowledge;
 mod spec;
+
+pub(crate) use knowledge::{Before, Done, check as check_knowledge, knowledge_failure};
+pub(crate) use spec::differing;
 
 /// The candidate check the kernel runs before committing task command
 /// `command` (idempotency key `key`), which began when the ledger's newest

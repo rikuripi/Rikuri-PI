@@ -49,6 +49,18 @@ enum Command {
     /// Daemon and component health.
     #[command(subcommand)]
     System(SystemCommand),
+    /// Your knowledge space.
+    #[command(subcommand)]
+    Space(SpaceCommand),
+    /// Concepts: ideas with one label and any number of other names.
+    #[command(subcommand)]
+    Concept(ConceptCommand),
+    /// Claims: statements about concepts.
+    #[command(subcommand)]
+    Claim(ClaimCommand),
+    /// Relations: links between concepts or claims.
+    #[command(subcommand)]
+    Relation(RelationCommand),
     /// Send a request envelope read from standard input, unchanged.
     Raw,
 }
@@ -94,6 +106,189 @@ enum TaskCommand {
         verification: String,
         #[arg(long)]
         idempotency_key: Option<String>,
+    },
+}
+
+// The words given on a command line (labels, claim text) can stay in the
+// shell's history and show in its process list; `rikuri raw` reads a request
+// from standard input instead.
+
+#[derive(Subcommand)]
+enum SpaceCommand {
+    /// Create your personal space (once).
+    Create {
+        #[arg(long, default_value = "Personal")]
+        name: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    Show,
+}
+
+#[derive(Subcommand)]
+enum ConceptCommand {
+    Create {
+        #[arg(long)]
+        label: String,
+        /// A tag such as en or zh-Hant (default: undetermined).
+        #[arg(long)]
+        language: Option<String>,
+        /// Still to be confirmed, with `concept accept`.
+        #[arg(long)]
+        candidate: bool,
+        /// normal, private, local_only or secret (default: normal).
+        #[arg(long)]
+        privacy: Option<String>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Confirm a candidate.
+    Accept {
+        #[arg(long)]
+        concept: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Add another name for the same concept.
+    Alias {
+        #[arg(long)]
+        concept: String,
+        #[arg(long)]
+        alias: String,
+        #[arg(long)]
+        language: Option<String>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Say that FROM is the same idea as INTO. `unmerge` undoes it.
+    Merge {
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        into: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    Unmerge {
+        #[arg(long)]
+        concept: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    Show {
+        #[arg(long)]
+        concept: String,
+    },
+    /// Find concepts by their exact label or alias.
+    Find {
+        #[arg(long)]
+        text: String,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+    List {
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+}
+
+#[derive(Subcommand)]
+enum ClaimCommand {
+    Create {
+        #[arg(long)]
+        text: String,
+        /// fact, hypothesis, definition, result, position or question.
+        #[arg(long = "type")]
+        claim_type: String,
+        /// A concept the claim is about; repeat for more.
+        #[arg(long = "about")]
+        about: Vec<String>,
+        /// Your confidence, 0 to 1000 (1000 is certain).
+        #[arg(long)]
+        confidence_permille: Option<u16>,
+        /// When it starts to hold, in milliseconds since 1970 UTC.
+        #[arg(long, allow_negative_numbers = true)]
+        valid_from_ms: Option<i64>,
+        #[arg(long, allow_negative_numbers = true)]
+        valid_to_ms: Option<i64>,
+        /// When it was observed (default: now).
+        #[arg(long, allow_negative_numbers = true)]
+        observed_at_ms: Option<i64>,
+        /// Default: the strictest class of the concepts it is about.
+        #[arg(long)]
+        privacy: Option<String>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Replace claim OLD with claim NEW. OLD stays readable.
+    Supersede {
+        #[arg(long)]
+        old: String,
+        #[arg(long)]
+        new: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Show a claim and the claims that contradict it.
+    Show {
+        #[arg(long)]
+        claim: String,
+    },
+    /// List your claims, or those about one concept.
+    List {
+        #[arg(long = "about")]
+        about: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+}
+
+#[derive(Subcommand)]
+enum RelationCommand {
+    Create {
+        /// supports, contradicts, qualifies, supersedes (between claims);
+        /// instance_of, part_of, broader_than, related_to, uses,
+        /// depends_on, applies_to.
+        #[arg(long = "type")]
+        relation_type: String,
+        /// A concept or claim ID.
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+        /// 0 to 1000.
+        #[arg(long)]
+        strength_permille: Option<u16>,
+        #[arg(long, allow_negative_numbers = true)]
+        valid_from_ms: Option<i64>,
+        #[arg(long, allow_negative_numbers = true)]
+        valid_to_ms: Option<i64>,
+        /// Default: the strictest class of the two ends.
+        #[arg(long)]
+        privacy: Option<String>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Accept or reject a relation.
+    Review {
+        #[arg(long)]
+        relation: String,
+        /// accept or reject.
+        #[arg(long)]
+        decision: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    Show {
+        #[arg(long)]
+        relation: String,
+    },
+    /// List the relations of one concept or claim.
+    List {
+        #[arg(long)]
+        of: String,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
     },
 }
 
@@ -219,6 +414,10 @@ fn request(cmd: &Command) -> Result<Request, String> {
             }),
             idempotency_key,
         ),
+        Command::Space(c) => space(c),
+        Command::Concept(c) => concept(c),
+        Command::Claim(c) => claim(c),
+        Command::Relation(c) => relation(c),
         Command::Raw => {
             let mut text = String::new();
             std::io::stdin()
@@ -227,5 +426,172 @@ fn request(cmd: &Command) -> Result<Request, String> {
             serde_json::from_str(text.trim())
                 .map_err(|e| format!("malformed request envelope: {e}"))
         }
+    }
+}
+
+/// A write's request. Options not given are left out, so the daemon's own
+/// defaults apply.
+fn write(name: &str, mut params: Value, k: &Option<String>) -> Result<Request, String> {
+    if let Value::Object(m) = &mut params {
+        m.retain(|_, v| !v.is_null());
+    }
+    Ok(Request::new(name, params).with_idempotency_key(&key(k)?))
+}
+
+fn space(cmd: &SpaceCommand) -> Result<Request, String> {
+    match cmd {
+        SpaceCommand::Create {
+            name,
+            idempotency_key,
+        } => write(
+            command::SPACE_CREATE,
+            json!({"name": name}),
+            idempotency_key,
+        ),
+        SpaceCommand::Show => Ok(Request::new(command::SPACE_SHOW, json!({}))),
+    }
+}
+
+fn concept(cmd: &ConceptCommand) -> Result<Request, String> {
+    match cmd {
+        ConceptCommand::Create {
+            label,
+            language,
+            candidate,
+            privacy,
+            idempotency_key,
+        } => write(
+            command::CONCEPT_CREATE,
+            json!({"label": label, "language": language, "candidate": candidate.then_some(true),
+                   "privacy_class": privacy}),
+            idempotency_key,
+        ),
+        ConceptCommand::Accept {
+            concept,
+            idempotency_key,
+        } => write(
+            command::CONCEPT_ACCEPT,
+            json!({"concept_id": concept}),
+            idempotency_key,
+        ),
+        ConceptCommand::Alias {
+            concept,
+            alias,
+            language,
+            idempotency_key,
+        } => write(
+            command::CONCEPT_ALIAS,
+            json!({"concept_id": concept, "alias": alias, "language": language}),
+            idempotency_key,
+        ),
+        ConceptCommand::Merge {
+            from,
+            into,
+            idempotency_key,
+        } => write(
+            command::CONCEPT_MERGE,
+            json!({"from": from, "into": into}),
+            idempotency_key,
+        ),
+        ConceptCommand::Unmerge {
+            concept,
+            idempotency_key,
+        } => write(
+            command::CONCEPT_UNMERGE,
+            json!({"concept_id": concept}),
+            idempotency_key,
+        ),
+        ConceptCommand::Show { concept } => Ok(Request::new(
+            command::CONCEPT_SHOW,
+            json!({"concept_id": concept}),
+        )),
+        ConceptCommand::Find { text, limit } => Ok(Request::new(
+            command::CONCEPT_FIND,
+            json!({"text": text, "limit": limit}),
+        )),
+        ConceptCommand::List { limit } => {
+            Ok(Request::new(command::CONCEPT_LIST, json!({"limit": limit})))
+        }
+    }
+}
+
+fn claim(cmd: &ClaimCommand) -> Result<Request, String> {
+    match cmd {
+        ClaimCommand::Create {
+            text,
+            claim_type,
+            about,
+            confidence_permille,
+            valid_from_ms,
+            valid_to_ms,
+            observed_at_ms,
+            privacy,
+            idempotency_key,
+        } => write(
+            command::CLAIM_CREATE,
+            json!({"text": text, "claim_type": claim_type, "subjects": about,
+                   "confidence_permille": confidence_permille, "valid_from": valid_from_ms,
+                   "valid_to": valid_to_ms, "observed_at": observed_at_ms,
+                   "privacy_class": privacy}),
+            idempotency_key,
+        ),
+        ClaimCommand::Supersede {
+            old,
+            new,
+            idempotency_key,
+        } => write(
+            command::CLAIM_SUPERSEDE,
+            json!({"old_claim_id": old, "new_claim_id": new}),
+            idempotency_key,
+        ),
+        ClaimCommand::Show { claim } => Ok(Request::new(
+            command::CLAIM_SHOW,
+            json!({"claim_id": claim}),
+        )),
+        ClaimCommand::List { about, limit } => {
+            let mut params = json!({"limit": limit});
+            if let Some(concept) = about {
+                params["concept_id"] = json!(concept);
+            }
+            Ok(Request::new(command::CLAIM_LIST, params))
+        }
+    }
+}
+
+fn relation(cmd: &RelationCommand) -> Result<Request, String> {
+    match cmd {
+        RelationCommand::Create {
+            relation_type,
+            from,
+            to,
+            strength_permille,
+            valid_from_ms,
+            valid_to_ms,
+            privacy,
+            idempotency_key,
+        } => write(
+            command::RELATION_CREATE,
+            json!({"relation_type": relation_type, "from": from, "to": to,
+                   "strength_permille": strength_permille, "valid_from": valid_from_ms,
+                   "valid_to": valid_to_ms, "privacy_class": privacy}),
+            idempotency_key,
+        ),
+        RelationCommand::Review {
+            relation,
+            decision,
+            idempotency_key,
+        } => write(
+            command::RELATION_REVIEW,
+            json!({"relation_id": relation, "decision": decision}),
+            idempotency_key,
+        ),
+        RelationCommand::Show { relation } => Ok(Request::new(
+            command::RELATION_SHOW,
+            json!({"relation_id": relation}),
+        )),
+        RelationCommand::List { of, limit } => Ok(Request::new(
+            command::RELATION_LIST,
+            json!({"of": of, "limit": limit}),
+        )),
     }
 }

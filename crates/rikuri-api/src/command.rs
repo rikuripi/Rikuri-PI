@@ -1,4 +1,5 @@
-//! Stage 00 commands and their parameters. Every parameter struct refuses
+//! The kernel's commands and their parameters: Stage 00, then knowledge
+//! (Stage Plan S01.14). Every parameter struct refuses
 //! unknown fields, so a misspelled or injected field is an error rather than
 //! silently ignored.
 //!
@@ -12,8 +13,28 @@
 //! | `task.complete` | yes | [`TaskComplete`] |
 //! | `state.show` | no | none |
 //! | `ledger.tail` | no | [`LedgerTail`] |
+//! | `space.create` | yes | [`SpaceCreate`] |
+//! | `space.show` | no | none |
+//! | `concept.create` | yes | [`ConceptCreate`] |
+//! | `concept.accept` | yes | [`ConceptRef`] |
+//! | `concept.alias` | yes | [`ConceptAlias`] |
+//! | `concept.merge` | yes | [`ConceptMerge`] |
+//! | `concept.unmerge` | yes | [`ConceptRef`] |
+//! | `concept.show` | no | [`ConceptRef`] |
+//! | `concept.find` | no | [`ConceptFind`] |
+//! | `concept.list` | no | [`ListLimit`] |
+//! | `claim.create` | yes | [`ClaimCreate`] |
+//! | `claim.supersede` | yes | [`ClaimSupersede`] |
+//! | `claim.show` | no | [`ClaimRef`] |
+//! | `claim.list` | no | [`ClaimList`] |
+//! | `relation.create` | yes | [`RelationCreate`] |
+//! | `relation.review` | yes | [`RelationReview`] |
+//! | `relation.show` | no | [`RelationRef`] |
+//! | `relation.list` | no | [`RelationList`] |
 
-use rikuri_domain::{PrivacyClass, RunId, TaskId, wire_enum};
+use rikuri_domain::{
+    AnyId, ClaimId, ConceptId, PrivacyClass, RelationId, RunId, TaskId, Timestamp, wire_enum,
+};
 use serde::{Deserialize, Serialize};
 
 pub const SYSTEM_INIT: &str = "system.init";
@@ -24,6 +45,24 @@ pub const TASK_STEP: &str = "task.step";
 pub const TASK_COMPLETE: &str = "task.complete";
 pub const STATE_SHOW: &str = "state.show";
 pub const LEDGER_TAIL: &str = "ledger.tail";
+pub const SPACE_CREATE: &str = "space.create";
+pub const SPACE_SHOW: &str = "space.show";
+pub const CONCEPT_CREATE: &str = "concept.create";
+pub const CONCEPT_ACCEPT: &str = "concept.accept";
+pub const CONCEPT_ALIAS: &str = "concept.alias";
+pub const CONCEPT_MERGE: &str = "concept.merge";
+pub const CONCEPT_UNMERGE: &str = "concept.unmerge";
+pub const CONCEPT_SHOW: &str = "concept.show";
+pub const CONCEPT_FIND: &str = "concept.find";
+pub const CONCEPT_LIST: &str = "concept.list";
+pub const CLAIM_CREATE: &str = "claim.create";
+pub const CLAIM_SUPERSEDE: &str = "claim.supersede";
+pub const CLAIM_SHOW: &str = "claim.show";
+pub const CLAIM_LIST: &str = "claim.list";
+pub const RELATION_CREATE: &str = "relation.create";
+pub const RELATION_REVIEW: &str = "relation.review";
+pub const RELATION_SHOW: &str = "relation.show";
+pub const RELATION_LIST: &str = "relation.list";
 
 /// Every command, in the order above.
 pub const ALL: &[&str] = &[
@@ -35,6 +74,24 @@ pub const ALL: &[&str] = &[
     TASK_COMPLETE,
     STATE_SHOW,
     LEDGER_TAIL,
+    SPACE_CREATE,
+    SPACE_SHOW,
+    CONCEPT_CREATE,
+    CONCEPT_ACCEPT,
+    CONCEPT_ALIAS,
+    CONCEPT_MERGE,
+    CONCEPT_UNMERGE,
+    CONCEPT_SHOW,
+    CONCEPT_FIND,
+    CONCEPT_LIST,
+    CLAIM_CREATE,
+    CLAIM_SUPERSEDE,
+    CLAIM_SHOW,
+    CLAIM_LIST,
+    RELATION_CREATE,
+    RELATION_REVIEW,
+    RELATION_SHOW,
+    RELATION_LIST,
 ];
 
 /// Commands that change canonical state and therefore need an idempotency
@@ -42,7 +99,21 @@ pub const ALL: &[&str] = &[
 pub fn is_consequential(command: &str) -> bool {
     matches!(
         command,
-        SYSTEM_INIT | TASK_CREATE | TASK_START | TASK_STEP | TASK_COMPLETE
+        SYSTEM_INIT
+            | TASK_CREATE
+            | TASK_START
+            | TASK_STEP
+            | TASK_COMPLETE
+            | SPACE_CREATE
+            | CONCEPT_CREATE
+            | CONCEPT_ACCEPT
+            | CONCEPT_ALIAS
+            | CONCEPT_MERGE
+            | CONCEPT_UNMERGE
+            | CLAIM_CREATE
+            | CLAIM_SUPERSEDE
+            | RELATION_CREATE
+            | RELATION_REVIEW
     )
 }
 
@@ -123,6 +194,193 @@ fn default_tail() -> u32 {
     20
 }
 
+// ----------------------------------------------------------- knowledge
+//
+// Names from a fixed list (a claim's type, a relation's type, a decision)
+// are plain text here; the kernel checks them against the knowledge layer's
+// own list. The words a person writes (names, labels, aliases, claim text)
+// are stored in the knowledge tables and never copied into events.
+
+/// `space.create`: the owner's personal knowledge space, once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpaceCreate {
+    /// 1–200 characters.
+    pub name: String,
+}
+
+/// `concept.create`: one idea, in the owner's space.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConceptCreate {
+    /// 1–200 characters.
+    pub label: String,
+    /// A tag such as `en` or `zh-Hant`; default `und` (undetermined).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// True for an idea still to be confirmed; default false (accepted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate: Option<bool>,
+    /// Defaults to `normal`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_class: Option<PrivacyClass>,
+}
+
+/// Commands about one concept: `concept.accept`, `concept.unmerge`,
+/// `concept.show`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConceptRef {
+    pub concept_id: ConceptId,
+}
+
+/// `concept.alias`: another name for the same concept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConceptAlias {
+    pub concept_id: ConceptId,
+    pub alias: String,
+    /// As in [`ConceptCreate`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+}
+
+/// `concept.merge`: `from` is the same idea as `into`. Reversible.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConceptMerge {
+    pub from: ConceptId,
+    pub into: ConceptId,
+}
+
+/// `concept.find`: concepts whose label or alias is exactly `text`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConceptFind {
+    pub text: String,
+    /// 1–200; default 50.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+/// `concept.list`: the owner's concepts, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListLimit {
+    /// 1–200; default 50.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+/// `claim.create`: a statement by the owner, about zero or more concepts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimCreate {
+    /// 1–4000 characters.
+    pub text: String,
+    /// `fact`, `hypothesis`, `definition`, `result`, `position` or `question`.
+    pub claim_type: String,
+    /// The concepts it is about.
+    #[serde(default)]
+    pub subjects: Vec<ConceptId>,
+    /// The owner's confidence, 0–1000 (1000 is certain).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence_permille: Option<u16>,
+    /// When the statement holds; either end may be unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_from: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_to: Option<Timestamp>,
+    /// When it was observed; default now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_at: Option<Timestamp>,
+    /// Defaults to the strictest class of its subjects, and may not be
+    /// less strict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_class: Option<PrivacyClass>,
+}
+
+/// `claim.supersede`: `new_claim_id` replaces `old_claim_id`, which stays
+/// readable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimSupersede {
+    pub old_claim_id: ClaimId,
+    pub new_claim_id: ClaimId,
+}
+
+/// `claim.show`: one claim and the claims set against it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimRef {
+    pub claim_id: ClaimId,
+}
+
+/// `claim.list`: the owner's claims, or those about one concept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimList {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concept_id: Option<ConceptId>,
+    /// 1–200; default 50.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+/// `relation.create`: the owner's own link between two concepts or claims.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelationCreate {
+    /// For example `supports`, `contradicts` or `part_of`.
+    pub relation_type: String,
+    /// A concept or claim ID.
+    pub from: AnyId,
+    /// A concept or claim ID.
+    pub to: AnyId,
+    /// 0–1000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strength_permille: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_from: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_to: Option<Timestamp>,
+    /// Defaults to the strictest class of its two ends, and may not be less
+    /// strict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_class: Option<PrivacyClass>,
+}
+
+/// `relation.review`: accept or reject a relation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelationReview {
+    pub relation_id: RelationId,
+    /// `accept` or `reject`.
+    pub decision: String,
+}
+
+/// `relation.show`: one relation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelationRef {
+    pub relation_id: RelationId,
+}
+
+/// `relation.list`: the relations of one concept or claim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelationList {
+    /// A concept or claim ID.
+    pub of: AnyId,
+    /// 1–200; default 50.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+fn default_limit() -> u32 {
+    50
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,7 +411,17 @@ mod tests {
                 &TASK_CREATE,
                 &TASK_START,
                 &TASK_STEP,
-                &TASK_COMPLETE
+                &TASK_COMPLETE,
+                &SPACE_CREATE,
+                &CONCEPT_CREATE,
+                &CONCEPT_ACCEPT,
+                &CONCEPT_ALIAS,
+                &CONCEPT_MERGE,
+                &CONCEPT_UNMERGE,
+                &CLAIM_CREATE,
+                &CLAIM_SUPERSEDE,
+                &RELATION_CREATE,
+                &RELATION_REVIEW
             ]
         );
     }

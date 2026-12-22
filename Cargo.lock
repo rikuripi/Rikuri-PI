@@ -622,6 +622,7 @@ dependencies = [
  "proptest",
  "rikuri-api",
  "rikuri-domain",
+ "rikuri-knowledge",
  "rikuri-ledger",
  "rikuri-storage",
  "rikuri-testkit",
