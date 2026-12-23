@@ -20,10 +20,15 @@ proptest = "1.11.0"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 tempfile = "3.27.0"
 blake3 = "1.8.7"
+# Content encryption (ADR 0020 §6, owner-approved 2026-12-23).
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+getrandom = "0.4.3"
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 rikuri-domain = { path = "crates/rikuri-domain" }
 rikuri-storage = { path = "crates/rikuri-storage" }
 rikuri-ledger = { path = "crates/rikuri-ledger" }
 rikuri-knowledge = { path = "crates/rikuri-knowledge" }
+rikuri-content = { path = "crates/rikuri-content" }
 rikuri-api = { path = "crates/rikuri-api" }
 rikuri-testkit = { path = "crates/rikuri-testkit" }
 rikurid = { path = "apps/rikurid" }

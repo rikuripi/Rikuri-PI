@@ -237,6 +237,10 @@ impl Store {
         // triggers on this connection. The tables' own BEFORE INSERT guards
         // hold on every connection.
         conn.pragma_update(None, "recursive_triggers", true)?;
+        // Deleted and overwritten rows are zeroed in the file. Forgetting
+        // erases keys (ADR 0020 §3), and SQLite would otherwise leave them
+        // readable in free space.
+        conn.pragma_update(None, "secure_delete", true)?;
         let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
         if check != "ok" {
             return Err(StorageError::Corrupt {
@@ -369,6 +373,20 @@ impl Store {
                 last_error: Some("health lock poisoned".into()),
                 ..StoreHealth::default()
             })
+    }
+
+    /// Moves every committed change into the database file and empties the
+    /// write-ahead log, which otherwise keeps earlier copies of changed
+    /// pages. With `secure_delete` on, content overwritten before this call
+    /// is afterwards in neither file (ADR 0020 §3).
+    pub fn clear_log(&self) -> Result<(), StorageError> {
+        self.refuse_reentry()?;
+        let conn = self.conn.lock().map_err(|_| StorageError::Poisoned)?;
+        let busy: bool = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        if busy {
+            return Err(StorageError::LogBusy);
+        }
+        Ok(())
     }
 
     /// The newest applied migration version of `component`. From inside a
