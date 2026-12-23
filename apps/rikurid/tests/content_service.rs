@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 const TEXT: &str = "the diary entry nobody else may read";
 
+#[cfg(test)]
 mod support {
     use super::*;
 

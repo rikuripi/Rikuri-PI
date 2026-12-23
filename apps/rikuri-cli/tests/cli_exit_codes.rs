@@ -108,3 +108,29 @@ fn a_refused_write_exits_5() {
     assert_eq!(out.status.code(), Some(5), "{out:?}");
     assert_eq!(envelope(&out).unwrap()["error"]["code"], "quarantined");
 }
+
+/// A text over the request limit is refused before anything is sent: there
+/// is no daemon here, and the answer is not "no daemon".
+#[test]
+fn a_text_that_does_not_fit_one_request_exits_3() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rikuri"))
+        .arg("--socket")
+        .arg(dir.path().join("nobody-listens.sock"))
+        .args(["content", "put"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let text = "x".repeat(rikuri_api::MAX_REQUEST_BYTES);
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(text.as_bytes()).unwrap();
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    let answer = envelope(&out).unwrap();
+    assert_eq!(answer["error"]["code"], "invalid_request");
+    assert!(!answer.to_string().contains("xxx"), "the text was echoed");
+}

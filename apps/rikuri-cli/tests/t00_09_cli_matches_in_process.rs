@@ -683,3 +683,79 @@ fn knowledge_subcommands_give_the_same_envelopes() {
     let health = read(&["system", "health"], command::SYSTEM_HEALTH, json!({}));
     assert_eq!(health["state"], "healthy", "{health}");
 }
+
+/// Encrypted content (S01.01): the text goes in on standard input, byte for
+/// byte, and comes back the same. The two homes have different random keys,
+/// and no answer depends on them.
+#[test]
+fn content_subcommands_give_the_same_envelopes() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli_home = dir.path().join("cli-home");
+    let socket = server::socket_path(&cli_home);
+    start_daemon(cli_home, socket.clone()).unwrap();
+    let inproc = Kernel::open(&dir.path().join("inproc-home"), deterministic()).unwrap();
+    let run = |s: &Step| same(&socket, &inproc, s).unwrap();
+    run(&step(
+        &["init"],
+        Request::new(command::SYSTEM_INIT, json!({})),
+    ));
+    run(&step(
+        &[
+            "space",
+            "create",
+            "--name",
+            "P",
+            "--idempotency-key",
+            "key-space-0001",
+        ],
+        Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+            .with_idempotency_key("key-space-0001"),
+    ));
+    let text = "  two lines,\n\tkept as given \u{1f512}\n";
+    let put = |text: &str| {
+        let mut s = step(
+            &[
+                "content",
+                "put",
+                "--privacy",
+                "private",
+                "--idempotency-key",
+                "key-put-000001",
+            ],
+            Request::new(
+                command::CONTENT_PUT,
+                json!({"text": text, "privacy_class": "private"}),
+            )
+            .with_idempotency_key("key-put-000001"),
+        );
+        s.stdin = Some(text.to_owned());
+        s
+    };
+    let stored = run(&put(text));
+    assert_eq!(stored["ok"], true, "{stored}");
+    assert_eq!(run(&put(text))["replayed"], true);
+    // even one missing newline is another text
+    let other = run(&put(text.trim_end()));
+    assert_eq!(other["error"]["code"], "idempotency_conflict", "{other}");
+    let content = str_at(&stored, "content_id").to_owned();
+    let unit = str_at(&stored, "deletion_unit_id").to_owned();
+    let show = step(
+        &["content", "show", "--content", &content],
+        Request::new(command::CONTENT_SHOW, json!({"content_id": content})),
+    );
+    assert_eq!(str_at(&run(&show), "text"), text);
+    let forgotten = run(&step(
+        &[
+            "content",
+            "forget",
+            "--unit",
+            &unit,
+            "--idempotency-key",
+            "key-forget-001",
+        ],
+        Request::new(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}))
+            .with_idempotency_key("key-forget-001"),
+    ));
+    assert_eq!(forgotten["result"]["erased"], true, "{forgotten}");
+    assert_eq!(run(&show)["error"]["code"], "invalid_state");
+}
