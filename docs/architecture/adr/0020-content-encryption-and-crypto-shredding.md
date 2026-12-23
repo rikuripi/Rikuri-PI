@@ -1,6 +1,6 @@
 # ADR-0020: Content encryption and crypto-shredding
 
-Status: Accepted by the owner 2026-12-23, by choosing the library (section 6) and merging [PR 103](https://github.com/rikuripi/Rikuri-PI/pull/103). Clarified the same day (section 3, "Where the keys are kept").
+Status: Accepted by the owner 2026-12-23, by choosing the library (section 6) and merging [PR 103](https://github.com/rikuripi/Rikuri-PI/pull/103). Clarified the same day (section 3, "Where the keys are kept"; section 7, the owner's choice of a key file; section 2, what a retry compares).
 Date: 2026-12-23
 Owners: Henry Chen (product owner, accepts); Stage 01 implementer
 Related requirements/tests: Stage Plan S01.01, S01.12, T01.09, T01.10; Architecture §8, §21, §21.3; [ADR 0002](0002-sqlite-current-state-model.md), [ADR 0004](0004-foundation-threat-model-assumptions.md) rule 8, [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md) §2
@@ -42,7 +42,7 @@ Stage 01 imports the owner's real chat history. It must not sit on disk in the c
 
 - Ciphertext is one file per content item under `content/encrypted-blobs/`, owner-only, named by content ID (Architecture §21).
 - The registry (keys, nonces, a BLAKE3 hash of the *ciphertext*) is in SQLite, in the same transaction as the state and event that use it.
-- **No hash of the plaintext is stored.** It would survive forgetting and let anyone holding a copy confirm that Rikuri once had it. An importer that needs to recognise a repeated file must use a keyed hash held under the unit's key (S01.03).
+- **No hash of the plaintext is stored.** It would survive forgetting and let anyone holding a copy confirm that Rikuri once had it. An importer that needs to recognise a repeated file must use a keyed hash held under the unit's key (S01.03). For the same reason the idempotency record of `content.put` leaves the text out of its request hash; a retry's text is compared with the stored content.
 - **Order on write:** file written and synced first, then the row commits. A crash between leaves an unreferenced ciphertext file, which is wasted space and not a leak; it is listed, not deleted automatically, because an older database put back by hand would make good files look unreferenced.
 
 ### 3. Forget
@@ -73,7 +73,13 @@ A backup made before a forget still holds the wrapped key. That is not solved he
 
 ### 7. Where the master key lives
 
-**Open, asked with the `rikurid` slice.** The library takes the key from its caller and does not store it. Proposed then: an owner-only key file outside the content and database directories, because a headless machine has no unlocked desktop keyring.
+**Decided by the owner 2026-12-23** (decision card, "A private key file"), over a passphrase typed at each start and the computer's keychain, which each need another library and which a headless machine cannot unlock by itself.
+
+- The key is one line of text in `HOME/keys/master.key`, readable only by the owner's account, apart from the database and the content.
+- Rikuri makes it, from the operating system's random source, the first time it opens a home that has no protected content. It never replaces one, and never makes a new one for a home that already has protected content: a missing key is reported, so that the owner can put the copy back.
+- A file that others can read, or that is not exactly a key, is refused.
+
+What this means: whoever can read the owner's files can read the content, as §5 says. A copy of the whole home holds both the lock and the key, so a backup of Rikuri must leave `keys/` out and the owner must keep the key's copy elsewhere (S01.10).
 
 ## Consequences
 

@@ -32,7 +32,7 @@ CREATE TRIGGER content_space_key_no_delete BEFORE DELETE ON content_space_key
 -- here are only ever appended, all have one size, and are erased in place by
 -- zeroes of the same length: a key exists in one place on disk (ADR 0020 §3).
 CREATE TABLE content_unit_key (
-    slot   INTEGER PRIMARY KEY AUTOINCREMENT,
+    slot   INTEGER PRIMARY KEY AUTOINCREMENT CHECK (slot > 0),
     sealed BLOB    NOT NULL CHECK (length(sealed) = 72)
 ) STRICT;
 CREATE TRIGGER content_unit_key_append_only BEFORE INSERT ON content_unit_key

@@ -659,6 +659,7 @@ dependencies = [
  "rikuri-domain",
  "rikuri-storage",
  "rikuri-testkit",
+ "serde",
  "tempfile",
  "thiserror",
  "zeroize",
@@ -732,8 +733,10 @@ dependencies = [
 name = "rikurid"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "proptest",
  "rikuri-api",
+ "rikuri-content",
  "rikuri-domain",
  "rikuri-knowledge",
  "rikuri-ledger",

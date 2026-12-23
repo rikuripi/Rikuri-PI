@@ -940,6 +940,9 @@ fn raw_sql_cannot_revive_replace_or_delete_a_unit_key_or_item() {
         "UPDATE content_unit_key SET slot = 9, sealed = zeroblob(72) WHERE slot = 1".into(),
         "DELETE FROM content_unit_key WHERE slot = 1".into(),
         "INSERT OR REPLACE INTO content_unit_key VALUES (2, randomblob(72))".into(),
+        "INSERT INTO content_unit_key VALUES (0, randomblob(72))".into(),
+        "INSERT INTO content_unit_key VALUES (-1, randomblob(72))".into(),
+        "INSERT INTO content_unit_key VALUES (-9, randomblob(72))".into(),
         "INSERT INTO content_unit_key (sealed) VALUES (zeroblob(71))".into(),
         format!("UPDATE content_item SET {erase} WHERE content_id = '{live}'"),
         format!(

@@ -1,5 +1,5 @@
 //! The kernel's commands and their parameters: Stage 00, then knowledge
-//! (Stage Plan S01.14). Every parameter struct refuses
+//! (Stage Plan S01.14) and encrypted content (S01.01). Every parameter struct refuses
 //! unknown fields, so a misspelled or injected field is an error rather than
 //! silently ignored.
 //!
@@ -32,9 +32,13 @@
 //! | `relation.correct` | yes | [`RelationCorrect`] |
 //! | `relation.show` | no | [`RelationRef`] |
 //! | `relation.list` | no | [`RelationList`] |
+//! | `content.put` | yes | [`ContentPut`] |
+//! | `content.show` | no | [`ContentShow`] |
+//! | `content.forget` | yes | [`ContentForget`] |
 
 use rikuri_domain::{
-    AnyId, ClaimId, ConceptId, PrivacyClass, RelationId, RunId, TaskId, Timestamp, wire_enum,
+    AnyId, ClaimId, ConceptId, ContentId, DeletionUnitId, PrivacyClass, RelationId, RunId, TaskId,
+    Timestamp, wire_enum,
 };
 use serde::{Deserialize, Serialize};
 
@@ -65,6 +69,9 @@ pub const RELATION_REVIEW: &str = "relation.review";
 pub const RELATION_CORRECT: &str = "relation.correct";
 pub const RELATION_SHOW: &str = "relation.show";
 pub const RELATION_LIST: &str = "relation.list";
+pub const CONTENT_PUT: &str = "content.put";
+pub const CONTENT_SHOW: &str = "content.show";
+pub const CONTENT_FORGET: &str = "content.forget";
 
 /// Every command, in the order above.
 pub const ALL: &[&str] = &[
@@ -95,6 +102,9 @@ pub const ALL: &[&str] = &[
     RELATION_CORRECT,
     RELATION_SHOW,
     RELATION_LIST,
+    CONTENT_PUT,
+    CONTENT_SHOW,
+    CONTENT_FORGET,
 ];
 
 /// Commands that change canonical state and therefore need an idempotency
@@ -118,6 +128,8 @@ pub fn is_consequential(command: &str) -> bool {
             | RELATION_CREATE
             | RELATION_REVIEW
             | RELATION_CORRECT
+            | CONTENT_PUT
+            | CONTENT_FORGET
     )
 }
 
@@ -400,6 +412,46 @@ pub struct RelationList {
     pub limit: u32,
 }
 
+// ------------------------------------------------------------- content
+
+/// `content.put`: a private text, stored encrypted in the owner's space with
+/// a deletion unit of its own.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContentPut {
+    /// Not empty; stored exactly as given. The whole request must fit in
+    /// [`crate::MAX_REQUEST_BYTES`].
+    pub text: String,
+    /// Defaults to `local_only`, the class of content nobody has classified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_class: Option<PrivacyClass>,
+}
+
+/// Never shows the text.
+impl std::fmt::Debug for ContentPut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ContentPut")
+            .field("bytes", &self.text.len())
+            .field("privacy_class", &self.privacy_class)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `content.show`: one stored text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContentShow {
+    pub content_id: ContentId,
+}
+
+/// `content.forget`: make everything in a deletion unit unreadable for good.
+/// It must hold content; other kinds of unit are refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContentForget {
+    pub deletion_unit_id: DeletionUnitId,
+}
+
 fn default_limit() -> u32 {
     50
 }
@@ -445,7 +497,9 @@ mod tests {
                 &CLAIM_SUPERSEDE,
                 &RELATION_CREATE,
                 &RELATION_REVIEW,
-                &RELATION_CORRECT
+                &RELATION_CORRECT,
+                &CONTENT_PUT,
+                &CONTENT_FORGET
             ]
         );
     }

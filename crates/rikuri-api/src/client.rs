@@ -16,9 +16,31 @@ pub const RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Sends `request` to the daemon listening on `socket` and returns its
 /// response. Any failure to connect, write or read a complete response is a
 /// client-side `daemon_unavailable` response: whether the command was applied
-/// is then unknown, and the caller retries with the same idempotency key.
+/// is then unknown, and the caller retries with the same idempotency key. A
+/// request over the size limit is never sent and is `invalid_request`.
 pub fn send(socket: &Path, request: &Request) -> Response {
-    match exchange(socket, request) {
+    let line = match serde_json::to_string(request) {
+        Ok(line) if line.len() <= MAX_REQUEST_BYTES => line,
+        Ok(line) => {
+            return Response::failure(
+                request.request_id.clone(),
+                ApiError::new(
+                    ErrorCode::InvalidRequest,
+                    format!(
+                        "the request is {} bytes and was not sent; the limit is {MAX_REQUEST_BYTES}",
+                        line.len()
+                    ),
+                ),
+            );
+        }
+        Err(e) => {
+            return Response::failure(
+                request.request_id.clone(),
+                ApiError::new(ErrorCode::InvalidRequest, e.to_string()),
+            );
+        }
+    };
+    match exchange(socket, line) {
         Ok(response) => response,
         Err(reason) => Response::failure(
             request.request_id.clone(),
@@ -30,14 +52,7 @@ pub fn send(socket: &Path, request: &Request) -> Response {
     }
 }
 
-fn exchange(socket: &Path, request: &Request) -> Result<Response, String> {
-    let mut line = serde_json::to_string(request).map_err(|e| e.to_string())?;
-    if line.len() > MAX_REQUEST_BYTES {
-        return Err(format!(
-            "request is {} bytes; the limit is {MAX_REQUEST_BYTES}",
-            line.len()
-        ));
-    }
+fn exchange(socket: &Path, mut line: String) -> Result<Response, String> {
     line.push('\n');
     let mut stream = UnixStream::connect(socket).map_err(|e| e.to_string())?;
     stream

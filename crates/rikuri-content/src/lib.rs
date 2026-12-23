@@ -3,7 +3,7 @@
 //! Every piece of sensitive content is one ciphertext file. Its key belongs
 //! to its deletion unit, that key is stored only wrapped by its space's key,
 //! and the space's key only wrapped by the master key, which the caller
-//! supplies and this crate never stores. Forgetting a unit erases its key in
+//! supplies, usually from its own file ([`master_key`]). Forgetting a unit erases its key in
 //! one transaction; [`ContentStore::purge`] then removes what is left on disk.
 //!
 //! Writes and reads take the caller's [`Tx`], so content commits together
@@ -12,10 +12,14 @@
 mod cipher;
 mod error;
 mod files;
+mod key_file;
+mod rows;
 mod schema;
 
 pub use cipher::{Cipher, KEY_BYTES, NONCE_BYTES, SecretKey, TAG_BYTES, XChaCha};
 pub use error::ContentError;
+pub use key_file::master_key;
+pub use rows::{AuditRow, ItemRow, UnitRow, audit, has_space_key, item, items, unit};
 pub use schema::MIGRATIONS;
 
 use std::path::Path;
@@ -434,6 +438,33 @@ impl ContentStore {
             }
         }
         Ok(found)
+    }
+
+    /// How many items should be readable, and which of them have no file.
+    pub fn missing(&self, tx: &Tx<'_>) -> Result<(usize, Vec<ContentId>), ContentError> {
+        let files: std::collections::BTreeSet<ContentId> = self
+            .files
+            .list()?
+            .iter()
+            .filter_map(|n| files::content_id_of(n))
+            .collect();
+        let mut live: Vec<ContentId> = parse_ids(
+            tx,
+            "SELECT content_id FROM content_item WHERE format IS NOT NULL ORDER BY content_id",
+            [],
+        )?;
+        let items = live.len();
+        live.retain(|id| !files.contains(id));
+        Ok((items, live))
+    }
+
+    /// Checks that this master key opens every space's key, so the wrong key
+    /// or a damaged one is found before content is asked for.
+    pub fn check_keys(&self, tx: &Tx<'_>) -> Result<(), ContentError> {
+        for space in parse_ids(tx, "SELECT space_id FROM content_space_key", [])? {
+            self.space_key(tx, space)?;
+        }
+        Ok(())
     }
 
     /// The unit's row. An intact unit of another space answers as not found.

@@ -1,5 +1,5 @@
 //! Ciphertext files: one per content item, owner-only, durable before
-//! anything refers to them.
+//! anything refers to them. The master key's file is written the same way.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -15,7 +15,7 @@ const TEMP_SUFFIX: &str = ".tmp";
 #[derive(Debug)]
 pub(crate) struct BlobDir(PathBuf);
 
-fn io(path: &Path, source: std::io::Error) -> ContentError {
+pub(crate) fn io(path: &Path, source: std::io::Error) -> ContentError {
     ContentError::Io {
         path: path.display().to_string(),
         source,
@@ -27,48 +27,55 @@ pub(crate) fn content_id_of(name: &str) -> Option<ContentId> {
     name.strip_suffix(SUFFIX)?.parse().ok()
 }
 
-impl BlobDir {
-    pub(crate) fn open(dir: &Path) -> Result<BlobDir, ContentError> {
-        if !dir.exists() {
-            let mut builder = fs::DirBuilder::new();
-            builder.recursive(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            let existing = dir.ancestors().find(|a| a.exists());
-            builder.create(dir).map_err(|e| io(dir, e))?;
-            // the new directories' own names must survive a power loss too
-            for parent in dir.ancestors().skip(1) {
-                let parent = if parent.as_os_str().is_empty() {
-                    Path::new(".")
-                } else {
-                    parent
-                };
-                sync_dir(parent).map_err(|e| io(parent, e))?;
-                if existing.is_none_or(|e| e == parent) {
-                    break;
-                }
-            }
-        }
+/// Makes sure `dir` exists, durably, and refuses one that group or others can
+/// access.
+pub(crate) fn owner_only_dir(dir: &Path) -> Result<(), ContentError> {
+    if !dir.exists() {
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(dir)
-                .map_err(|e| io(dir, e))?
-                .permissions()
-                .mode();
-            if mode & 0o077 != 0 {
-                return Err(io(
-                    dir,
-                    std::io::Error::new(
-                        ErrorKind::PermissionDenied,
-                        "group or others can access the content directory; Rikuri requires owner-only (chmod 700)",
-                    ),
-                ));
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        let existing = dir.ancestors().find(|a| a.exists());
+        builder.create(dir).map_err(|e| io(dir, e))?;
+        // the new directories' own names must survive a power loss too
+        for parent in dir.ancestors().skip(1) {
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            sync_dir(parent).map_err(|e| io(parent, e))?;
+            if existing.is_none_or(|e| e == parent) {
+                break;
             }
         }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(dir)
+            .map_err(|e| io(dir, e))?
+            .permissions()
+            .mode();
+        if mode & 0o077 != 0 {
+            return Err(io(
+                dir,
+                std::io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "group or others can access this directory; Rikuri requires owner-only (chmod 700)",
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+impl BlobDir {
+    pub(crate) fn open(dir: &Path) -> Result<BlobDir, ContentError> {
+        owner_only_dir(dir)?;
         Ok(BlobDir(dir.to_path_buf()))
     }
 
@@ -84,16 +91,7 @@ impl BlobDir {
             return Err(io(&path, ErrorKind::AlreadyExists.into()));
         }
         let temp = self.0.join(format!("{id}{TEMP_SUFFIX}"));
-        let written = write_new(&temp, bytes)
-            .and_then(|()| fs::rename(&temp, &path))
-            .and_then(|()| self.sync());
-        if let Err(e) = written {
-            // this call made them; a failed cleanup leaves an orphan, listed
-            let _ = fs::remove_file(&temp);
-            let _ = fs::remove_file(&path);
-            return Err(io(&path, e));
-        }
-        Ok(())
+        write_durably(&self.0, &temp, &path, bytes)
     }
 
     /// The file's bytes, or `None` if it is missing or longer than `max`.
@@ -141,6 +139,26 @@ impl BlobDir {
 
 fn sync_dir(dir: &Path) -> std::io::Result<()> {
     File::open(dir)?.sync_all()
+}
+
+/// Writes `path` in `dir` through `temp`: synced, renamed, directory synced.
+/// A failure removes what this call made.
+pub(crate) fn write_durably(
+    dir: &Path,
+    temp: &Path,
+    path: &Path,
+    bytes: &[u8],
+) -> Result<(), ContentError> {
+    let written = write_new(temp, bytes)
+        .and_then(|()| fs::rename(temp, path))
+        .and_then(|()| sync_dir(dir));
+    if let Err(e) = written {
+        // this call made them; a failed cleanup leaves an orphan, listed
+        let _ = fs::remove_file(temp);
+        let _ = fs::remove_file(path);
+        return Err(io(path, e));
+    }
+    Ok(())
 }
 
 fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

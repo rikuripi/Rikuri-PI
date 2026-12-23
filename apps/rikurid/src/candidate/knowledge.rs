@@ -136,16 +136,74 @@ impl Before {
 }
 
 /// What a command's event, answer and row count must be.
-struct Effect {
-    event: &'static str,
-    subjects: Vec<AnyId>,
-    inputs: Vec<AnyId>,
-    results: Vec<AnyId>,
-    metadata: Value,
+pub(super) struct Effect {
+    pub(super) event: &'static str,
+    pub(super) subjects: Vec<AnyId>,
+    pub(super) inputs: Vec<AnyId>,
+    pub(super) results: Vec<AnyId>,
+    pub(super) metadata: Value,
     /// The answer, without its event ID.
-    answer: Value,
-    /// Knowledge rows inserted or updated.
-    rows: usize,
+    pub(super) answer: Value,
+    /// Rows of the command's own tables inserted or updated.
+    pub(super) rows: usize,
+}
+
+impl Effect {
+    /// Compares the one event appended, the answer and the number of rows
+    /// changed with this effect.
+    pub(super) fn compare(
+        self,
+        owner: ActorId,
+        e: &Event,
+        done: &Done<'_>,
+        answer: &Value,
+        problems: &mut Vec<String>,
+    ) {
+        // Every field is listed, so one added to `Event` later fails to compile
+        // here until its spec is decided.
+        let event = Event {
+            seq: e.seq,
+            event_id: e.event_id,
+            schema_version: EVENT_SCHEMA,
+            recorded_at: e.recorded_at,
+            event_type: self.event.to_owned(),
+            status: EventStatus::Succeeded,
+            actor_id: owner,
+            project_id: None,
+            task_id: None,
+            run_id: None,
+            subject_ids: self.subjects,
+            input_refs: self.inputs,
+            result_refs: self.results,
+            security_decision_id: None,
+            cost_record_id: None,
+            idempotency_key: Some(done.key.to_owned()),
+            caused_by: None,
+            metadata: object(self.metadata),
+        };
+        expect(
+            problems,
+            format!("{} event {}", self.event, e.event_id),
+            &event,
+            e,
+        );
+        let mut expected = object(self.answer);
+        expected.insert("event_id".into(), json!(e.event_id));
+        let expected = Value::Object(expected);
+        if &expected != answer {
+            problems.push(format!(
+                "the answer differs from what the command wrote in: {}",
+                differing(&expected, answer)
+            ));
+        }
+        let rows = self.rows + 1 + usize::from(done.recorded);
+        if u64::try_from(rows) != Ok(done.changes) {
+            problems.push(format!(
+                "this command changes {rows} rows with its event and record, but {} rows changed",
+                done.changes
+            ));
+        }
+    }
 }
 
 /// The problems with what knowledge command `w` wrote, appended and answers,
@@ -184,50 +242,7 @@ pub(crate) fn check(
         ));
         return Ok(problems);
     };
-    // Every field is listed, so one added to `Event` later fails to compile
-    // here until its spec is decided.
-    let event = Event {
-        seq: e.seq,
-        event_id: e.event_id,
-        schema_version: EVENT_SCHEMA,
-        recorded_at: e.recorded_at,
-        event_type: effect.event.to_owned(),
-        status: EventStatus::Succeeded,
-        actor_id: *owner,
-        project_id: None,
-        task_id: None,
-        run_id: None,
-        subject_ids: effect.subjects,
-        input_refs: effect.inputs,
-        result_refs: effect.results,
-        security_decision_id: None,
-        cost_record_id: None,
-        idempotency_key: Some(done.key.to_owned()),
-        caused_by: None,
-        metadata: object(effect.metadata),
-    };
-    expect(
-        &mut problems,
-        format!("{} event {}", effect.event, e.event_id),
-        &event,
-        e,
-    );
-    let mut expected = object(effect.answer);
-    expected.insert("event_id".into(), json!(e.event_id));
-    let expected = Value::Object(expected);
-    if &expected != answer {
-        problems.push(format!(
-            "the answer differs from what the command wrote in: {}",
-            differing(&expected, answer)
-        ));
-    }
-    let rows = effect.rows + 1 + usize::from(done.recorded);
-    if u64::try_from(rows) != Ok(done.changes) {
-        problems.push(format!(
-            "this command changes {rows} rows with its event and record, but {} rows changed",
-            done.changes
-        ));
-    }
+    effect.compare(*owner, e, done, answer, &mut problems);
     Ok(problems)
 }
 

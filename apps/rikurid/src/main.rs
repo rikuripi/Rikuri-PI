@@ -47,6 +47,9 @@ fn run(log: &mut dyn Write) -> Result<(), String> {
             report.problems.join("; ")
         );
     }
+    if let Some(why) = kernel.content_problem() {
+        let _ = writeln!(log, "rikurid: WARNING stored content is unavailable: {why}");
+    }
     let socket = socket.unwrap_or_else(|| server::socket_path(&home));
     let listener =
         server::bind(&socket).map_err(|e| format!("cannot bind {}: {e}", socket.display()))?;

@@ -637,6 +637,112 @@ fn knowledge_cell(point: CrashPoint, target: &str) -> TestResult {
     Ok(())
 }
 
+/// S01.01: SIGKILL at every crash point of both content writes. After the
+/// restart and the retry there is one effect; a forgotten text's key and file
+/// are gone from the home; and the text is nowhere in the home or the log.
+#[test]
+fn s01_01_kill_9_at_every_point_of_every_content_write_then_one_effect() -> TestResult {
+    for &point in CrashPoint::ALL {
+        for target in [command::CONTENT_PUT, command::CONTENT_FORGET] {
+            content_cell(point, target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Every file under `dir`, with its bytes.
+fn files_under(dir: &Path) -> TestResult<Vec<(PathBuf, Vec<u8>)>> {
+    let mut found = vec![];
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            found.extend(files_under(&path)?);
+        } else if path.is_file() {
+            found.push((path.clone(), std::fs::read(&path)?));
+        }
+    }
+    Ok(found)
+}
+
+fn content_cell(point: CrashPoint, target: &str) -> TestResult {
+    let at = format!("{point}@{target}");
+    let dir = scratch()?;
+    let home = dir.path().join("home");
+    let mut d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
+    ok(
+        &d.send(&Request::new(command::SYSTEM_INIT, json!({}))),
+        "init",
+    )?;
+    let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+        .with_idempotency_key("content-space");
+    ok(&d.send(&space), "space")?;
+    let put = Request::new(command::CONTENT_PUT, json!({"text": TITLE}))
+        .with_idempotency_key("content-put-1");
+    let show = |r: &Value| {
+        Request::new(
+            command::CONTENT_SHOW,
+            json!({"content_id": r["content_id"]}),
+        )
+    };
+    let blobs = || files_under(&home.join("content"));
+
+    let mut stored = Value::Null;
+    let req = if target == command::CONTENT_PUT {
+        put.clone()
+    } else {
+        stored = ok(&d.send(&put), "put")?;
+        Request::new(
+            command::CONTENT_FORGET,
+            json!({"deletion_unit_id": stored["deletion_unit_id"]}),
+        )
+        .with_idempotency_key("content-forget")
+    };
+    let lost = send_and_kill(&mut d, &req, point, true)?;
+    assert_eq!(code(&lost), "daemon_unavailable", "{at}: {lost:?}");
+
+    d = Daemon::start(&home, &[])?;
+    assert_clean(&d, &format!("{at} after restart"))?;
+    if target == command::CONTENT_FORGET {
+        let shown = code(&d.send(&show(&stored)));
+        let expected = if after_commit(point) {
+            "invalid_state"
+        } else {
+            "" // it reads back
+        };
+        assert_eq!(shown, expected, "{at}");
+        // the start finished what the crash cut short
+        assert_eq!(blobs()?.is_empty(), after_commit(point), "{at}");
+    }
+    let retried = d.send(&req);
+    let result = ok(&retried, &format!("{at} retry"))?;
+    assert_eq!(retried.replayed, after_commit(point), "{at}");
+    let again = d.send(&req);
+    assert!(
+        again.replayed && again.result.as_ref() == Some(&result),
+        "{at}: {again:?}"
+    );
+    if target == command::CONTENT_PUT {
+        assert_eq!(ok(&d.send(&show(&result)), "show")?["text"], TITLE, "{at}");
+    } else {
+        assert_eq!(result["erased"], true, "{at}");
+        assert_eq!(code(&d.send(&show(&stored))), "invalid_state", "{at}");
+        assert_eq!(blobs()?.len(), 0, "{at}");
+    }
+    assert_clean(&d, &format!("{at} at the end"))?;
+    let events = ledger(&d)?;
+    let writes = if target == command::CONTENT_PUT { 1 } else { 2 };
+    assert_eq!(events.len(), 2 + writes, "{at}: {events:?}");
+
+    d.kill9()?;
+    for (path, bytes) in files_under(&home)? {
+        let found = bytes.windows(TITLE.len()).any(|w| w == TITLE.as_bytes());
+        assert!(!found, "{at}: the text is in {}", path.display());
+    }
+    let log = d.lines.iter().collect::<Vec<_>>().join("\n");
+    assert!(!log.contains(TITLE), "{at}: the text was logged: {log}");
+    Ok(())
+}
+
 #[test]
 fn t00_08_without_idempotency_the_same_crash_duplicates_and_w1_fails() -> TestResult {
     let dir = scratch()?;
