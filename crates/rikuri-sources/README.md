@@ -67,7 +67,7 @@ Architecture §19.1, §20.1, §20.3.1, §21–22; ADR 0017 §2 and §7; [ADR 002
 - Threat: private text or a title in the clear. Control: only content IDs in rows. Tests: `no_imported_text_is_in_the_database_or_its_log`, `debug_output_never_shows_text`.
 - Threat: part of a conversation survives a forget. Control: one deletion unit per source, held by the schema. Tests: `forgetting_a_source_takes_all_its_text_and_nothing_else`, `the_schema_refuses_links_that_do_not_belong_together`.
 - Threat: another space's records are seen or counted. Control: scope on every call, before the limit. Tests: `another_space_looks_exactly_like_nothing`, `lists_apply_the_scope_before_the_limit_and_page_by_id`.
-- Threat: history is rewritten. Control: write-once rows. Test: `no_row_can_be_changed_deleted_or_replaced`.
+- Threat: history is rewritten. Control: write-once rows. Tests: `no_row_can_be_changed_deleted_or_replaced`, `replace_is_refused_on_any_connection`.
 - Threat: text is shown under a wrong label after an edit of the database. Control: labels compared with the encrypted content's. Test: `an_edited_row_is_reported_as_damage`.
 
 ## Required tests
@@ -84,6 +84,7 @@ This file; rustdoc; the [Build Record](../../docs/build-records/2026-12-23-s01-0
 
 - A single message cannot be forgotten alone.
 - IDs, roles, times, sizes and the number of messages are not encrypted, and stay after a forget.
-- Swapping two messages of one source by editing the database is not noticed here. The daemon's check against the ledger is meant to cover it (next slice).
+- Some edits of the database file by another program are not noticed here: two messages of one source swapped, a changed role (which changes the reported origin, never the authority), a span moved. The daemon's check against the ledger is meant to cover them (next slice).
+- That only a chat holds a conversation, and that a forgotten source gets no new conversation, is checked by the operations and not by the schema.
 - Each message is one encrypted file, so a long conversation writes many small files. Measure it with S01.04.
 - Making or reading a span decrypts the whole text it points into.

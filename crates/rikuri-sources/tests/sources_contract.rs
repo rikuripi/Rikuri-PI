@@ -963,6 +963,22 @@ fn replace_is_refused_on_any_connection() {
     let w = world();
     let (a, _b) = (w.chat(), w.chat());
     let spare = w.capture(SourceKind::ChatgptConversation);
+    // so that a row can collide on its ID alone
+    let unused = |deletion_unit_id| {
+        let labels = rikuri_content::NewContent {
+            space_id: w.space,
+            deletion_unit_id,
+            created_by: w.owner,
+            privacy_class: PrivacyClass::LocalOnly,
+        };
+        w.store
+            .write(|tx| w.content.put(tx, &w.ids, T0_TIME, &labels, b"unused"))
+            .unwrap()
+            .content_id
+    };
+    let free_unit = rikuri_domain::DeletionUnitId::generate(&w.ids).unwrap();
+    unused(free_unit);
+    let free_text = unused(a.source.deletion_unit_id);
     let db = Connection::open(w.dir.path().join("state/rikuri.db")).unwrap();
     db.execute_batch("PRAGMA recursive_triggers = OFF").unwrap();
     let all = || -> Vec<i64> { TABLES.map(|t| w.count(t)).to_vec() };
@@ -971,10 +987,10 @@ fn replace_is_refused_on_any_connection() {
     let spare_source = spare.source.id;
     for (what, sql) in [
         ("a source by ID", format!("source SELECT source_id, space_id, 'markdown_note', privacy_class,
-            (SELECT max(deletion_unit_id) FROM content_unit), created_by, 0 FROM source WHERE source_id = '{source}'")),
+            '{free_unit}', created_by, 0 FROM source WHERE source_id = '{source}'")),
         ("a source by unit", format!("source SELECT 'source_x', space_id, kind, privacy_class,
             deletion_unit_id, created_by, 0 FROM source WHERE source_id = '{source}'")),
-        ("a version by ID", format!("source_version SELECT source_version_id, source_id, space_id, 2, content_id,
+        ("a version by ID", format!("source_version SELECT source_version_id, source_id, space_id, 2, '{free_text}',
             NULL, importer, 0, created_by, 0 FROM source_version WHERE source_version_id = '{version}'")),
         ("a version by original", format!("source_version SELECT 'srcver_x', source_id, space_id, 2, content_id,
             NULL, importer, 0, created_by, 0 FROM source_version WHERE source_version_id = '{version}'")),
@@ -986,7 +1002,7 @@ fn replace_is_refused_on_any_connection() {
         ("a conversation by source", format!("conversation SELECT 'conv_x', source_id, space_id,
             created_by, 0 FROM conversation WHERE conversation_id = '{conv}'")),
         ("a message by ID", format!("message SELECT message_id, conversation_id, source_id, space_id,
-            source_version_id, 3, NULL, 'user', NULL, content_id, created_by, 0 FROM message WHERE message_id = '{}'", a.answer.id)),
+            source_version_id, 3, NULL, 'user', NULL, '{free_text}', created_by, 0 FROM message WHERE message_id = '{}'", a.answer.id)),
         ("a message by text", format!("message SELECT 'msg_x', conversation_id, source_id, space_id,
             source_version_id, 3, NULL, 'user', NULL, content_id, created_by, 0 FROM message WHERE message_id = '{}'", a.answer.id)),
         ("a span by ID", format!("source_span SELECT source_span_id, source_id, space_id, message_id,
@@ -1131,7 +1147,7 @@ fn the_schema_refuses_links_that_do_not_belong_together() {
         (
             "content used twice",
             message(&conv, &src, &space, &ver, 3, "NULL", "user", &used),
-            "UNIQUE",
+            "already exists",
         ),
     ] {
         aborts(result, says, what);
@@ -1218,12 +1234,12 @@ fn the_schema_refuses_links_that_do_not_belong_together() {
         (
             "an original used twice",
             version_sql(&src, &space, 2, &used_original, "NULL", "NULL"),
-            "UNIQUE",
+            "already exists",
         ),
         (
             "a title used twice",
             version_sql(&src, &space, 2, &spare, &quoted(&used_title), "NULL"),
-            "UNIQUE",
+            "already exists",
         ),
     ] {
         aborts(result, says, what);
@@ -1362,7 +1378,7 @@ fn the_schema_refuses_links_that_do_not_belong_together() {
                 "local_only",
                 &a.source.deletion_unit_id.to_string(),
             ),
-            "UNIQUE",
+            "already exists",
         ),
         (
             "a space that does not exist",
@@ -1388,7 +1404,11 @@ fn the_schema_refuses_links_that_do_not_belong_together() {
     for (what, result, says) in [
         ("the control", conversation_sql(&note, &space), "accepted"),
         ("another space", conversation_sql(&note, &other_space), fk),
-        ("a second one", conversation_sql(&src, &space), "UNIQUE"),
+        (
+            "a second one",
+            conversation_sql(&src, &space),
+            "already exists",
+        ),
     ] {
         aborts(result, says, what);
     }
@@ -1398,36 +1418,39 @@ fn the_schema_refuses_links_that_do_not_belong_together() {
 /// shown under the wrong label.
 #[test]
 fn an_edited_row_is_reported_as_damage() {
-    let one = |table: &str, set: &str| format!("UPDATE {table} SET {set} WHERE rowid = 2");
-    // row 2 of `message` is the first chat's answer, of `source` the second's
+    // the second source is the second chat's, message 2 the first chat's answer
+    let source = |set: &str| {
+        format!("UPDATE source SET {set} WHERE source_id = (SELECT max(source_id) FROM source)")
+    };
+    let answer = |set: &str| {
+        format!(
+            "UPDATE message SET {set} WHERE ordinal = 2
+               AND source_id = (SELECT min(source_id) FROM source)"
+        )
+    };
     for (edit, second_chat) in [
-        (one("source", "privacy_class = 'normal'"), true),
+        (source("privacy_class = 'normal'"), true),
         (
-            one(
-                "source",
-                "deletion_unit_id = 'dunit_01JAAAAAAAAAAAAAAAAAAAAAAA'",
-            ),
+            source("deletion_unit_id = 'dunit_01JAAAAAAAAAAAAAAAAAAAAAAA'"),
             true,
         ),
         (
-            one("message", "created_by = 'actor_01JAAAAAAAAAAAAAAAAAAAAAAA'"),
+            answer("created_by = 'actor_01JAAAAAAAAAAAAAAAAAAAAAAA'"),
             false,
         ),
         (
-            one(
-                "message",
-                "content_id = 'content_01JAAAAAAAAAAAAAAAAAAAAAAA'",
+            answer("content_id = 'content_01JAAAAAAAAAAAAAAAAAAAAAAA'"),
+            false,
+        ),
+        (answer("role = 'root'"), false),
+        (answer("ordinal = -1"), false),
+        (answer("parent_message_id = 'x'"), false),
+        (answer("space_id = 'x'"), false),
+        (
+            answer(
+                "content_id = (SELECT content_id FROM source_version
+                     WHERE source_id = (SELECT max(source_id) FROM source))",
             ),
-            false,
-        ),
-        (one("message", "role = 'root'"), false),
-        (one("message", "ordinal = -1"), false),
-        (one("message", "parent_message_id = 'x'"), false),
-        (one("message", "space_id = 'x'"), false),
-        (
-            "DELETE FROM message WHERE rowid = 4; UPDATE message SET content_id =
-                 (SELECT content_id FROM source_version WHERE rowid = 2) WHERE rowid = 2"
-                .into(),
             false,
         ),
     ] {

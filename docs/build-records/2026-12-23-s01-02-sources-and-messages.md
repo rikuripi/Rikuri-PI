@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.02. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0017](../architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) §2, §7 (clarified here), [ADR 0020](../architecture/adr/0020-content-encryption-and-crypto-shredding.md); Architecture §19.1, §20.1, §20.3.1, §21–22; PRD KNOW-001 |
 | Risk tier | **High-risk**: canonical state, private data, a migration |
-| Status | Built; independent check next |
+| Status | Built; review round 1 repaired |
 
 ## 1. Plan — Task Contract
 
@@ -50,13 +50,23 @@
 
 **Rollback:** revert the merge. Nothing registers the migration, so no home has these tables.
 
-**Protected path:** ADR 0017 gains a dated clarification under §7. Risk: it narrows two choices the ADR left open (what a source is, where a quote is kept). No accepted sentence is removed.
+**Protected path:** ADR 0017 gains a dated clarification under §7. Risk: it settles what a source is, which the ADR left open, and **changes two things it had said**: a span does not store its quote, and a forgotten source's span rows stay (without text). The changed sentences stay in place and the clarification names them.
 
 ## 3. Debug
 
-No defect fix, so no red commit. The tests were written with the code; the mutants show whether they notice a break. Four tests failed on their first run through mistakes in the tests themselves (a miscounted character range, two fixtures that broke another rule first), not in the code.
+The tests were written with the code; the mutants show whether they notice a break. Four tests failed on their first run through mistakes in the tests themselves (a miscounted character range, two fixtures that broke another rule first), not in the code.
 
 The schema mutants found rules that repeated other rules (the space of a source's content, a foreign key beside a trigger). They were removed rather than tested twice.
+
+### Review round 1: one Important finding (repair cycle 1 of 2)
+
+**A stored row could be overwritten with `INSERT OR REPLACE` by a program that opens the database without `recursive_triggers`.** REPLACE deletes the old row, and the delete trigger that should refuse it fires only with that setting, which Rikuri's own connection has and SQLite's default does not. An answer could become a question, or a span move, with nothing reported. Nothing calls this crate, so no data was exposed.
+
+- **Red first:** `replace_is_refused_on_any_connection`, then the fix ([red run](evidence/2026-12-23-s01-02/red-run-verifier-1.txt)).
+- **Fix:** each table refuses an insert that collides on any of its keys, and is `WITHOUT ROWID`, because a REPLACE that names SQLite's hidden row number collides on that instead.
+- **Class:** a rule tested only on the connection that has the helpful setting. The ledger, knowledge and content tables already refuse a collision on their keys. They do have the hidden row number: see the backlog.
+- **Test changes after the red commit:** "UNIQUE" became "already exists" where the new rule answers first, and the fixture that damages rows names them by source and number, since row numbers are gone. Nothing was loosened. Three cases were made to collide on the ID alone, after the schema mutants showed that they also collided on another key; the final test still fails on the old schema.
+- **Nits fixed:** the ADR clarification names what it changes and that there is no `objects` row; the README lists the edits not noticed here and the two rules the schema does not hold; an importer error no longer repeats the rejected value.
 
 ## 4. Verify
 
@@ -70,9 +80,20 @@ Run in this cloud container, which has no live node.
 | Spans and authority | Pass | `a_span_must_be_a_passage_of_its_text`, `a_span_says_where_its_passage_came_from`, `every_role_keeps_its_name_and_none_has_authority` |
 | Forget | Pass | `forgetting_a_source_takes_all_its_text_and_nothing_else`, `a_forgotten_source_gets_no_conversation` |
 | Another space | Pass | `another_space_looks_exactly_like_nothing`, `lists_apply_the_scope_before_the_limit_and_page_by_id` |
-| Schema refusals | Pass | `no_row_can_be_changed_deleted_or_replaced`, `the_schema_refuses_links_that_do_not_belong_together` |
+| Schema refusals | Pass after the fix | `no_row_can_be_changed_deleted_or_replaced`, `replace_is_refused_on_any_connection`, `the_schema_refuses_links_that_do_not_belong_together` |
 
 - **Rust mutants** on the changed lines (`cargo mutants --in-diff`): 99, 54 caught, 43 unviable, 2 missed, both in `Debug` output that leaves text out. The test now looks at each type, and those mutants are caught.
-- **Schema mutants:** 48, each trigger, CHECK, UNIQUE, foreign key and trigger clause removed alone: 46 caught. Two stay: the UNIQUE on a version's and a message's number repeats what the numbering trigger refuses, and is kept because it is the index that ordered reads use.
-- **Full gate:** `scripts/quality/full-gate.sh` in this container: `RESULT: PASS (15 steps)`, exit 0. Only this record changed afterwards.
+- **Schema mutants,** each trigger, CHECK, UNIQUE, foreign key, `WITHOUT ROWID` and trigger clause removed alone: first version 48, 46 caught; with the fix 68, 61 caught. The 7 that stay are UNIQUE rules that repeat what a trigger already refuses; they are kept as the indexes those triggers and the ordered reads use.
+- **Full gate:** `scripts/quality/full-gate.sh` in this container: `RESULT: PASS (15 steps)`, exit 0, on the first version.
+- **Independent verifier, round 1** at `f745edd`: **FAIL**, the finding above. Everything else in "Done when" held, including its own probes of odd text (NUL, right-to-left, joined emoji), size limits and edited rows. Gate 15 of 15; 99 mutants, none missed.
 - **Not yet proven:** use through `rikurid`, kill -9 and crash points; power loss; the macOS run; speed with a real export; T01.06, T01.13 and T01.17.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| `rikurid` commands, events, crash points, audit, CLI | Deferred | Next slice of S01.02 | After the owner merges this one |
+| `idea`, `artifact` | Deferred, S01.02 stays unticked | No Stage 01 importer makes them | A later slice of S01.02 |
+| Relations from a span to a claim | Deferred | They change the `knowledge` tables | After the daemon slice |
+| Recognising a repeated import | Deferred | Needs its own decision (keyed hashes, ADR 0020 §2) | S01.03 |
+| A REPLACE that names SQLite's hidden row number can overwrite rows of older tables with a text key | Backlog | Shown on a table of the same shape, not on each table. Needs a program with the owner's file access and foreign keys that allow it; such a program can also remove the rules. A fix rebuilds live tables | With the next migration of each component |

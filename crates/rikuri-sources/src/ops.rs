@@ -343,8 +343,7 @@ fn check_version(new: &NewVersion<'_>) -> Result<(), SourceError> {
                 .all(|b| b.is_ascii_alphanumeric() || b".:_@/-".contains(&b));
         if !ok {
             return Err(SourceError::Invalid(format!(
-                "importer \"{}\" must be 1 to {MAX_IMPORTER_CHARS} characters of letters, digits and . _ : @ / -",
-                bounded(tag)
+                "an importer tag must be 1 to {MAX_IMPORTER_CHARS} characters of letters, digits and . _ : @ / -"
             )));
         }
     }
