@@ -275,6 +275,106 @@ fn relations_are_shown_listed_and_reviewed() {
 }
 
 #[test]
+fn a_correction_stands_beside_the_relation_it_corrects() {
+    let w = world();
+    let (a, b) = (
+        w.concept("tea"),
+        w.done(
+            command::CONCEPT_CREATE,
+            json!({"label": "sleep", "privacy_class": "private"}),
+        )["concept_id"]
+            .clone(),
+    );
+    let old = w.done(
+        command::RELATION_CREATE,
+        json!({"relation_type": "related_to", "from": a, "to": b, "strength_permille": 900,
+               "valid_from": 5, "valid_to": 9, "privacy_class": "local_only"}),
+    )["relation_id"]
+        .clone();
+    let show = |id: &Value| w.read(command::RELATION_SHOW, json!({"relation_id": id}));
+    let before = show(&old);
+    assert_eq!(before["corrected_by"], Value::Null);
+    let mut newest = old.clone();
+    let mut fix = |change: Value| {
+        let mut p = change;
+        p["relation_id"] = newest.clone();
+        let done = w.done(command::RELATION_CORRECT, p);
+        assert_eq!(done["corrects"], newest);
+        assert_eq!(done["status"], "accepted");
+        newest = done["relation_id"].clone();
+        let shown = show(&newest);
+        assert_eq!(shown["relation"]["corrects"], done["corrects"]);
+        let r = &shown["relation"];
+        // what no correction can touch
+        for field in ["relation_type", "from", "to", "privacy_class", "space_id"] {
+            assert_eq!(r[field], before["relation"][field], "{field}");
+        }
+        assert_ne!(r["deletion_unit"], before["relation"]["deletion_unit"]);
+        json!([r["strength_permille"], r["valid_from"], r["valid_to"]])
+    };
+    // only what is named changes
+    assert_eq!(fix(json!({"strength_permille": 300})), json!([300, 5, 9]));
+    assert_eq!(fix(json!({"valid_from": 6})), json!([300, 6, 9]));
+    assert_eq!(fix(json!({"valid_to": 8})), json!([300, 6, 8]));
+    assert_eq!(fix(json!({"clear": ["valid_to"]})), json!([300, 6, null]));
+    assert_eq!(
+        fix(json!({"clear": ["strength_permille", "valid_from"], "valid_to": 4})),
+        json!([null, null, 4])
+    );
+    // the first one is still there, crossed out, and says what replaced it
+    let after = show(&old);
+    assert_eq!(after["relation"]["status"], "rejected");
+    assert_eq!(after["relation"]["strength_permille"], 900);
+    assert!(after["corrected_by"].is_string());
+    let all = w.read(command::RELATION_LIST, json!({"of": a}));
+    let live = all["relations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["status"] == "accepted");
+    assert_eq!(names(&all, "relations", "id").len(), 6);
+    assert_eq!(live.count(), 1);
+
+    let events = w.rows("SELECT event_id FROM events");
+    let nobody = old
+        .as_str()
+        .unwrap()
+        .replace(|c: char| c.is_ascii_digit(), "7");
+    for (id, change, expected) in [
+        (&old, json!({"strength_permille": 1}), "invalid_state"),
+        (&newest, json!({}), "invalid_request"),
+        (&newest, json!({"valid_to": 4}), "invalid_request"),
+        (
+            &newest,
+            json!({"strength_permille": 1001}),
+            "invalid_request",
+        ),
+        (&newest, json!({"valid_from": 5}), "invalid_request"),
+        (&newest, json!({"clear": ["strength"]}), "invalid_request"),
+        (
+            &newest,
+            json!({"valid_to": 1, "clear": ["valid_to"]}),
+            "invalid_request",
+        ),
+        // the type and the ends are another relation's business
+        (&newest, json!({"to": a}), "invalid_request"),
+        (&json!(nobody), json!({"strength_permille": 1}), "not_found"),
+    ] {
+        let mut p = change.clone();
+        p["relation_id"] = id.clone();
+        let r = w.write(command::RELATION_CORRECT, p);
+        assert_eq!(code(&r), expected, "{change}: {r:?}");
+    }
+    let revive = w.write(
+        command::RELATION_REVIEW,
+        json!({"relation_id": old, "decision": "accept"}),
+    );
+    assert_eq!(code(&revive), "invalid_state", "{revive:?}");
+    assert_eq!(w.rows("SELECT event_id FROM events"), events);
+    w.clean();
+}
+
+#[test]
 fn lists_say_when_there_is_more() {
     let w = world();
     let ids: Vec<Value> = (0..3).map(|i| w.concept(&format!("c{i}"))).collect();
@@ -691,12 +791,16 @@ fn lifecycle(send: &mut dyn FnMut(Request) -> Value) {
         json!({"relation_id": r["relation_id"], "decision": "reject"}),
     );
     go(
+        command::RELATION_CORRECT,
+        json!({"relation_id": r["relation_id"], "strength_permille": 5}),
+    );
+    go(
         command::CLAIM_SUPERSEDE,
         json!({"old_claim_id": x, "new_claim_id": y}),
     );
 }
 
-const WRITES: [&str; 10] = [
+const WRITES: [&str; 11] = [
     command::SPACE_CREATE,
     command::CONCEPT_CREATE,
     command::CONCEPT_ACCEPT,
@@ -707,6 +811,7 @@ const WRITES: [&str; 10] = [
     command::CLAIM_SUPERSEDE,
     command::RELATION_CREATE,
     command::RELATION_REVIEW,
+    command::RELATION_CORRECT,
 ];
 
 /// The crash points sit where Test Strategy §5 puts them for these commands
@@ -818,6 +923,8 @@ proptest! {
                 command::CLAIM_SUPERSEDE => json!({"old_claim_id": pick("claim_id", op.a)?, "new_claim_id": pick("claim_id", op.b)?}),
                 command::RELATION_CREATE => json!({"relation_type": "contradicts",
                     "from": pick("claim_id", op.a)?, "to": pick("claim_id", op.b)?}),
+                command::RELATION_CORRECT => json!({"relation_id": pick("relation_id", op.a)?,
+                    "strength_permille": op.b}),
                 _ => json!({"relation_id": pick("relation_id", op.a)?,
                     "decision": if op.b % 2 == 0 { "accept" } else { "reject" }}),
             }))();
@@ -836,7 +943,8 @@ proptest! {
                 prop_assert!(again.replayed && again.result == r.result);
             }
             for (create, id) in [(command::CONCEPT_CREATE, "concept_id"),
-                (command::CLAIM_CREATE, "claim_id"), (command::RELATION_CREATE, "relation_id")] {
+                (command::CLAIM_CREATE, "claim_id"), (command::RELATION_CREATE, "relation_id"),
+                (command::RELATION_CORRECT, "relation_id")] {
                 if cmd == create {
                     made.entry(id).or_default().push(result[id].clone());
                 }
@@ -876,7 +984,7 @@ fn tampered(sql: &str) -> (World, Vec<String>) {
 }
 
 /// Two concepts, one an alias richer and one merged; two claims, one
-/// superseded; one rejected relation.
+/// superseded; one rejected relation, and one corrected.
 fn lifecycle_in(w: &World) {
     let (a, b) = (w.concept("a"), w.concept("b"));
     w.done(
@@ -889,6 +997,11 @@ fn lifecycle_in(w: &World) {
     w.done(
         command::RELATION_REVIEW,
         json!({"relation_id": r, "decision": "reject"}),
+    );
+    let part = w.relation("part_of", &x, &a);
+    w.done(
+        command::RELATION_CORRECT,
+        json!({"relation_id": part, "strength_permille": 5}),
     );
     w.done(
         command::CLAIM_SUPERSEDE,
@@ -905,7 +1018,8 @@ fn the_replay_finds_every_kind_of_drift() {
         DROP TRIGGER space_immutable; DROP TRIGGER concept_identity_immutable;
         DROP TRIGGER claim_content_immutable;
         DROP TRIGGER concept_alias_immutable; DROP TRIGGER claim_subject_immutable;
-        DROP TRIGGER rel_edge_immutable; DROP TRIGGER rel_review_kept;";
+        DROP TRIGGER rel_edge_immutable; DROP TRIGGER rel_review_kept;
+        DROP TRIGGER rel_corrects_immutable; DROP TRIGGER rel_corrected_stays_rejected;";
     let other = "actor_01ARZ3NDEKTSV4RRFFQ69G5FAV";
     for (sql, expected) in [
         // the state changed without an event
@@ -942,11 +1056,29 @@ fn the_replay_finds_every_kind_of_drift() {
             "in: superseded_by",
         ),
         ("DELETE FROM claim_subject", "in: made_from"),
-        ("UPDATE rel SET status = 'accepted'", "in: status"),
-        ("UPDATE rel SET reviewed_at_ms = 1", "in: reviewed_at"),
-        ("UPDATE rel SET reviewed_by = 'OTHER'", "in: reviewed_by"),
         (
-            "UPDATE rel SET from_claim_id = to_claim_id, to_claim_id = from_claim_id",
+            "UPDATE rel SET status = 'accepted' WHERE rel_type = 'contradicts'",
+            "in: status",
+        ),
+        (
+            "UPDATE rel SET reviewed_at_ms = 1 WHERE rel_type = 'contradicts'",
+            "in: reviewed_at",
+        ),
+        (
+            "UPDATE rel SET reviewed_by = 'OTHER' WHERE rel_type = 'contradicts'",
+            "in: reviewed_by",
+        ),
+        // a corrected relation revived, and a correction of something else
+        (
+            "UPDATE rel SET status = 'accepted' WHERE rel_type = 'part_of' AND corrects IS NULL",
+            "in: status",
+        ),
+        (
+            "UPDATE rel SET corrects = (SELECT rel_id FROM rel WHERE rel_type = 'contradicts') WHERE corrects IS NOT NULL",
+            "in: corrects",
+        ),
+        (
+            "UPDATE rel SET from_claim_id = to_claim_id, to_claim_id = from_claim_id WHERE rel_type = 'contradicts'",
             "in: made_from",
         ),
         (
@@ -966,10 +1098,13 @@ fn the_replay_finds_every_kind_of_drift() {
             "INSERT INTO claim SELECT 'claim_01ARZ3NDEKTSV4RRFFQ69G5FAV', space_id, text, claim_type, asserted_by, created_by, origin_node, status, superseded_by, confidence_permille, confidence_by, valid_from_ms, valid_to_ms, observed_at_ms, recorded_at_ms, privacy_class, deletion_unit_id FROM claim WHERE status = 'active'",
             "exists but the ledger never created it",
         ),
-        ("DELETE FROM rel", "which does not exist"),
+        (
+            "DELETE FROM rel WHERE rel_type = 'contradicts'",
+            "which does not exist",
+        ),
         // a row that no longer decodes
         (
-            "UPDATE rel SET created_by = 'nobody'",
+            "UPDATE rel SET created_by = 'nobody' WHERE rel_type = 'contradicts'",
             "consistency check could not run",
         ),
     ] {
@@ -980,6 +1115,20 @@ fn the_replay_finds_every_kind_of_drift() {
         let refused = w.write(command::CONCEPT_CREATE, json!({"label": "later"}));
         assert_eq!(code(&refused), "quarantined", "{sql}");
     }
+}
+
+/// A correction belongs to the person who made it, not to the author of the
+/// relation it corrects: with another author on record for the first, in the
+/// ledger and in the row, history still adds up.
+#[test]
+fn the_replay_gives_a_correction_its_own_author() {
+    let other = "actor_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    let (_, problems) = tampered(&format!(
+        "DROP TRIGGER events_no_update; DROP TRIGGER rel_edge_immutable;
+         UPDATE events SET actor_id = '{other}' WHERE event_type = 'relation.created';
+         UPDATE rel SET created_by = '{other}' WHERE corrects IS NULL;"
+    ));
+    assert!(problems.is_empty(), "{problems:?}");
 }
 
 /// The other direction: events the ledger holds that state does not follow.
@@ -1000,7 +1149,15 @@ fn the_replay_finds_events_that_cannot_have_happened() {
     let merged = the("concept", "concept_id", "merged");
     let old = the("claim", "claim_id", "superseded");
     let live = the("claim", "claim_id", "active");
-    let link = the("rel", "rel_id", "rejected");
+    let link = "(SELECT json_array(rel_id) FROM rel WHERE rel_type = 'contradicts')".to_owned();
+    let corrected = "(SELECT json_array(corrects) FROM rel WHERE corrects IS NOT NULL)".to_owned();
+    let pair = |second: &str, of: &str| {
+        format!("(SELECT json_array({of}, {second}) FROM rel WHERE corrects IS NOT NULL)")
+    };
+    let new = "'rel_01ARZ3NDEKTSV4RRFFQ69G5FAV'";
+    let twice = pair(new, "corrects");
+    let by_itself = pair("rel_id", "rel_id");
+    let by_a_concept = pair("'concept_01ARZ3NDEKTSV4RRFFQ69G5FAV'", "rel_id");
     let ghost = "'[\"concept_01ARZ3NDEKTSV4RRFFQ69G5FAV\"]'".to_owned();
     for (kind, subjects, metadata) in [
         ("concept.accepted", &accepted, "{}"),
@@ -1015,6 +1172,14 @@ fn the_replay_finds_events_that_cannot_have_happened() {
         ("relation.reviewed", &link, r#"{"status":"rejected"}"#),
         ("relation.reviewed", &link, "{}"),
         ("relation.reviewed", &live, r#"{"status":"accepted"}"#),
+        // a corrected relation stays rejected and is corrected once; a
+        // correction names two relations, the second a new one
+        ("relation.reviewed", &corrected, r#"{"status":"accepted"}"#),
+        ("relation.corrected", &twice, "{}"),
+        ("relation.corrected", &link, "{}"),
+        ("relation.corrected", &by_itself, "{}"),
+        ("relation.corrected", &by_a_concept, "{}"),
+        ("relation.corrected", &live, "{}"),
         ("concept.forgotten", &accepted, "{}"),
         ("claim.created", &"'[]'".to_owned(), "{}"),
         // an ID of another kind, no space
@@ -1061,7 +1226,7 @@ fn an_older_home_gains_the_tables_and_stays_healthy() {
     drop(k);
     let k = open_with(&home, Box::new(NoCrash));
     let state = ok(k.handle(&Request::new(command::STATE_SHOW, json!({}))));
-    assert_eq!(state["schema"]["knowledge"], 1, "{state}");
+    assert_eq!(state["schema"]["knowledge"], 2, "{state}");
     assert_eq!(state["tasks"][0]["title"], "t");
     lifecycle(&mut |req| ok(k.handle(&req)));
     let health = ok(k.handle(&Request::new(command::SYSTEM_HEALTH, json!({}))));

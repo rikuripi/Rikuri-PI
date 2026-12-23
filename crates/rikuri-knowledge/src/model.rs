@@ -224,6 +224,8 @@ pub struct Relation {
     pub created_at: Timestamp,
     pub privacy_class: PrivacyClass,
     pub deletion_unit: Option<DeletionUnitId>,
+    /// The earlier relation this one corrects, which stays rejected.
+    pub corrects: Option<RelationId>,
 }
 
 /// A claim that opposes another, with the relation that says so.
@@ -244,6 +246,17 @@ pub enum AuditRow {
     },
     Claim(Claim),
     Relation(Relation),
+}
+
+/// What a person's version of a relation says: these three replace the
+/// earlier relation's, whatever they were.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Correction {
+    pub strength_permille: Option<u16>,
+    pub valid_from: Option<Timestamp>,
+    pub valid_to: Option<Timestamp>,
+    pub corrected_by: ActorId,
+    pub deletion_unit: Option<DeletionUnitId>,
 }
 
 /// What a regeneration did.

@@ -17,10 +17,10 @@ use crate::model::{
     check_claim_text, check_label, check_language, check_period, check_permille, check_tag,
 };
 use crate::{
-    Alias, AuditRow, Claim, ClaimStatus, ClaimType, Concept, ConceptStatus, KnowledgeError,
-    MAX_LABEL_CHARS, MAX_PERMILLE, MAX_SPACE_NAME_CHARS, NewClaim, NewConcept, NewRelation, Node,
-    Opposing, Regeneration, Relation, RelationOrigin, RelationStatus, RelationType, ReviewDecision,
-    Space, SpaceScope,
+    Alias, AuditRow, Claim, ClaimStatus, ClaimType, Concept, ConceptStatus, Correction,
+    KnowledgeError, MAX_LABEL_CHARS, MAX_PERMILLE, MAX_SPACE_NAME_CHARS, NewClaim, NewConcept,
+    NewRelation, Node, Opposing, Regeneration, Relation, RelationOrigin, RelationStatus,
+    RelationType, ReviewDecision, Space, SpaceScope,
 };
 
 // ------------------------------------------------------------- queries
@@ -61,8 +61,10 @@ const CONTRADICTING: &str =
      UNION
      SELECT rel_id FROM rel WHERE space_id = ?2 AND to_claim_id = ?1 AND rel_type = 'contradicts'";
 
-/// The COALESCE terms are those of the unique index `rel_one_edge`.
-const FIND_EDGE: &str = "SELECT rel_id FROM rel WHERE space_id = ?1 AND rel_type = ?2
+/// The first row of an edge, whatever corrected it since. The terms are
+/// those of the unique index `rel_one_edge`.
+const FIND_EDGE: &str = "SELECT rel_id FROM rel WHERE corrects IS NULL
+       AND space_id = ?1 AND rel_type = ?2
        AND COALESCE(from_concept_id, '') = COALESCE(?3, '')
        AND COALESCE(from_claim_id, '') = COALESCE(?4, '')
        AND COALESCE(to_concept_id, '') = COALESCE(?5, '')
@@ -878,7 +880,7 @@ pub fn supersede_claim(
 const REL_COLS: &str = "rel_id, space_id, rel_type, from_concept_id, from_claim_id, \
      to_concept_id, to_claim_id, strength_permille, origin, status, asserted_by, created_by, \
      derived_by, reviewed_by, reviewed_at_ms, valid_from_ms, valid_to_ms, created_at_ms, \
-     privacy_class, deletion_unit_id";
+     privacy_class, deletion_unit_id, corrects";
 
 type RawRel = (
     (String, String, String),
@@ -891,6 +893,7 @@ type RawRel = (
     (Option<i64>, String, String, String, String),
     (Option<String>, Option<String>, Option<i64>),
     (Option<i64>, Option<i64>, i64, String, Option<String>),
+    Option<String>,
 );
 
 fn read_rel(r: &Row<'_>) -> rikuri_storage::rusqlite::Result<RawRel> {
@@ -900,6 +903,7 @@ fn read_rel(r: &Row<'_>) -> rikuri_storage::rusqlite::Result<RawRel> {
         (r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?),
         (r.get(12)?, r.get(13)?, r.get(14)?),
         (r.get(15)?, r.get(16)?, r.get(17)?, r.get(18)?, r.get(19)?),
+        r.get(20)?,
     ))
 }
 
@@ -910,6 +914,7 @@ fn decode_rel(raw: RawRel) -> Result<Relation, KnowledgeError> {
         (strength, origin, status, asserted, created),
         (derived, reviewer, reviewed_at),
         (from, to, at, class, unit),
+        corrects,
     ) = raw;
     let origin: RelationOrigin = parse("relation origin", &origin)?;
     if (origin == RelationOrigin::Derived) != derived.is_some() {
@@ -937,6 +942,7 @@ fn decode_rel(raw: RawRel) -> Result<Relation, KnowledgeError> {
         created_at: Timestamp(at),
         privacy_class: parse("relation privacy class", &class)?,
         deletion_unit: parse_opt::<DeletionUnitId>("relation deletion unit", unit)?,
+        corrects: parse_opt("corrected relation", corrects)?,
     })
 }
 
@@ -1096,6 +1102,7 @@ fn insert_relation(
     id: RelationId,
     now: Timestamp,
     new: &NewRelation<'_>,
+    corrects: Option<RelationId>,
 ) -> Result<Relation, KnowledgeError> {
     let status = match new.origin {
         RelationOrigin::Human => RelationStatus::Accepted,
@@ -1107,8 +1114,9 @@ fn insert_relation(
         "INSERT INTO rel (rel_id, space_id, rel_type, from_concept_id, from_claim_id,
              to_concept_id, to_claim_id, strength_permille, origin, status, asserted_by,
              created_by, derived_by, valid_from_ms, valid_to_ms, created_at_ms, privacy_class,
-             deletion_unit_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+             deletion_unit_id, corrects)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+             ?19)",
         params![
             id.to_string(),
             new.space_id.to_string(),
@@ -1128,6 +1136,7 @@ fn insert_relation(
             now.millis(),
             new.privacy_class.as_str(),
             new.deletion_unit.map(|u| u.to_string()),
+            corrects.map(|r| r.to_string()),
         ],
     )?;
     Ok(Relation {
@@ -1149,6 +1158,7 @@ fn insert_relation(
         created_at: now,
         privacy_class: new.privacy_class,
         deletion_unit: new.deletion_unit,
+        corrects,
     })
 }
 
@@ -1169,7 +1179,7 @@ pub fn add_relation(
         )));
     }
     let id = RelationId::generate(ids)?;
-    insert_relation(tx, id, now, new)
+    insert_relation(tx, id, now, new, None)
 }
 
 /// A relation inside the scope, or `None`.
@@ -1224,8 +1234,7 @@ pub fn review_relation(
     decision: ReviewDecision,
     reviewer: ActorId,
 ) -> Result<Relation, KnowledgeError> {
-    let mut rel =
-        relation_in_scope(tx, scope, id)?.ok_or(KnowledgeError::NotFound { kind: "relation" })?;
+    let rel = need_relation(tx, scope, id)?;
     let target = match decision {
         ReviewDecision::Accept => RelationStatus::Accepted,
         ReviewDecision::Reject => RelationStatus::Rejected,
@@ -1235,10 +1244,106 @@ pub fn review_relation(
             "this relation is already {target}"
         )));
     }
+    if target != RelationStatus::Rejected {
+        refuse_corrected(tx, id)?;
+    }
+    set_review(tx, now, rel, target, reviewer)
+}
+
+fn need_relation(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    id: RelationId,
+) -> Result<Relation, KnowledgeError> {
+    relation_in_scope(tx, scope, id)?.ok_or(KnowledgeError::NotFound { kind: "relation" })
+}
+
+fn correction(tx: &Tx<'_>, id: RelationId) -> Result<Option<RelationId>, KnowledgeError> {
+    let found = tx
+        .query_row(
+            "SELECT rel_id FROM rel WHERE corrects = ?1",
+            params![id.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    parse_opt("relation ID", found)
+}
+
+fn refuse_corrected(tx: &Tx<'_>, id: RelationId) -> Result<(), KnowledgeError> {
+    match correction(tx, id)? {
+        None => Ok(()),
+        Some(newer) => Err(KnowledgeError::Conflict(format!(
+            "this relation was corrected by {newer}; use that one"
+        ))),
+    }
+}
+
+/// The relation that corrects `id`, if one does.
+pub fn correction_of(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    id: RelationId,
+) -> Result<Option<RelationId>, KnowledgeError> {
+    need_relation(tx, scope, id)?;
+    correction(tx, id)
+}
+
+/// Stores a person's version of relation `id` beside it: the same edge with
+/// another strength or period, accepted. The earlier relation stays readable,
+/// rejected, and is never proposed or accepted again. Returns both, as they
+/// are now. A relation is corrected at most once; after that, its correction
+/// is the one to correct.
+pub fn correct_relation(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    ids: &dyn IdSource,
+    now: Timestamp,
+    id: RelationId,
+    to: &Correction,
+) -> Result<(Relation, Relation), KnowledgeError> {
+    let old = need_relation(tx, scope, id)?;
+    refuse_corrected(tx, id)?;
+    if (old.strength_permille, old.valid_from, old.valid_to)
+        == (to.strength_permille, to.valid_from, to.valid_to)
+    {
+        return Err(KnowledgeError::Invalid(
+            "a correction changes the strength or the period".into(),
+        ));
+    }
+    let new = NewRelation {
+        space_id: old.space_id,
+        kind: old.kind,
+        from: old.from,
+        to: old.to,
+        strength_permille: to.strength_permille,
+        origin: RelationOrigin::Human,
+        asserted_by: to.corrected_by,
+        created_by: to.corrected_by,
+        derived_by: None,
+        valid_from: to.valid_from,
+        valid_to: to.valid_to,
+        privacy_class: old.privacy_class,
+        deletion_unit: to.deletion_unit,
+    };
+    validate_relation(tx, scope, &new)?;
+    let new_id = RelationId::generate(ids)?;
+    // first, because a correction may only point at a rejected relation
+    let old = set_review(tx, now, old, RelationStatus::Rejected, to.corrected_by)?;
+    let new = insert_relation(tx, new_id, now, &new, Some(id))?;
+    Ok((old, new))
+}
+
+fn set_review(
+    tx: &Tx<'_>,
+    now: Timestamp,
+    mut rel: Relation,
+    target: RelationStatus,
+    reviewer: ActorId,
+) -> Result<Relation, KnowledgeError> {
     tx.execute(
         "UPDATE rel SET status = ?2, reviewed_by = ?3, reviewed_at_ms = ?4 WHERE rel_id = ?1",
         params![
-            id.to_string(),
+            rel.id.to_string(),
             target.as_str(),
             reviewer.to_string(),
             now.millis()
@@ -1294,7 +1399,8 @@ pub fn opposing_claims(
 /// nothing: an accepted, corrected or rejected row stays as it is, and a
 /// rejected edge is not proposed again. Unreviewed rows of the same
 /// extractor that are no longer proposed are removed. Human and imported
-/// rows, and any row a person has reviewed, are never touched.
+/// rows, and any row a person has reviewed, are never touched. A corrected
+/// edge is found by its first row, so it is not proposed again either.
 pub fn regenerate_derived(
     tx: &Tx<'_>,
     scope: &SpaceScope,
@@ -1381,7 +1487,7 @@ pub fn regenerate_derived(
             report.kept += 1;
         } else {
             let id = RelationId::generate(ids)?;
-            insert_relation(tx, id, now, p)?;
+            insert_relation(tx, id, now, p, None)?;
             report.inserted += 1;
         }
     }

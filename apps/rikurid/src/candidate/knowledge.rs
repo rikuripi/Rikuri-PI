@@ -80,7 +80,10 @@ impl Before {
         };
         let scope = SpaceScope::for_owner(tx, owner).map_err(knowledge_failure)?;
         let nodes: Vec<Node> = match w {
-            Write::CreateSpace { .. } | Write::CreateConcept { .. } | Write::Review { .. } => {
+            Write::CreateSpace { .. }
+            | Write::CreateConcept { .. }
+            | Write::Review { .. }
+            | Write::Correct { .. } => {
                 vec![]
             }
             Write::AcceptConcept { concept }
@@ -103,7 +106,7 @@ impl Before {
                     .extend(knowledge::get_claim(tx, &scope, id).map_err(knowledge_failure)?),
             }
         }
-        if let Write::Review { relation, .. } = w {
+        if let Write::Review { relation, .. } | Write::Correct { relation, .. } = w {
             before.relation =
                 knowledge::get_relation(tx, &scope, *relation).map_err(knowledge_failure)?;
         }
@@ -282,6 +285,7 @@ impl Spec<'_, '_> {
                 deletion_unit_size(self.tx, u)? != 0
                     || self.before.concepts.iter().any(|c| c.deletion_unit == unit)
                     || self.before.claims.iter().any(|c| c.deletion_unit == unit)
+                    || self.before.relation.iter().any(|r| r.deletion_unit == unit)
             }
         };
         if shared {
@@ -604,6 +608,7 @@ impl Spec<'_, '_> {
                     created_at: self.at(),
                     privacy_class: self.class(*privacy, problems),
                     deletion_unit: unit,
+                    corrects: None,
                 };
                 Self::row(problems, id, &expected, now.as_ref());
                 let end = |n: &Node| -> AnyId {
@@ -652,6 +657,61 @@ impl Spec<'_, '_> {
                     metadata: json!({ "status": status }),
                     answer: json!({"relation_id": id, "status": status}),
                     rows: 1,
+                })
+            }
+            Write::Correct {
+                relation: id,
+                strength,
+                valid_from,
+                valid_to,
+            } => {
+                let (Some(was), Some(new_id)) = (
+                    &before.relation,
+                    self.e.subject_ids.get(1).and_then(|i| i.downcast().ok()),
+                ) else {
+                    return Ok(None);
+                };
+                let crossed_out = Relation {
+                    status: RelationStatus::Rejected,
+                    reviewed_by: Some(self.owner),
+                    reviewed_at: Some(self.at()),
+                    ..was.clone()
+                };
+                Self::row(problems, *id, &crossed_out, relation(*id)?.as_ref());
+                let now = relation(new_id)?;
+                let unit = now.as_ref().and_then(|r| r.deletion_unit);
+                self.own_unit(new_id, unit, problems)?;
+                let expected = Relation {
+                    id: new_id,
+                    space_id: was.space_id,
+                    kind: was.kind,
+                    from: was.from,
+                    to: was.to,
+                    strength_permille: strength.of(was.strength_permille),
+                    origin: RelationOrigin::Human,
+                    status: RelationStatus::Accepted,
+                    asserted_by: self.owner,
+                    created_by: self.owner,
+                    derived_by: None,
+                    reviewed_by: None,
+                    reviewed_at: None,
+                    valid_from: valid_from.of(was.valid_from),
+                    valid_to: valid_to.of(was.valid_to),
+                    created_at: self.at(),
+                    privacy_class: was.privacy_class,
+                    deletion_unit: unit,
+                    corrects: Some(*id),
+                };
+                Self::row(problems, new_id, &expected, now.as_ref());
+                Some(Effect {
+                    event: "relation.corrected",
+                    subjects: vec![(*id).into(), new_id.into()],
+                    inputs: vec![],
+                    results: vec![new_id.into()],
+                    metadata: json!({}),
+                    answer: json!({"relation_id": new_id, "corrects": id,
+                                   "status": expected.status}),
+                    rows: 2,
                 })
             }
         })

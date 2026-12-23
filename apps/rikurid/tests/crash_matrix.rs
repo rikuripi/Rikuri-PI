@@ -13,7 +13,7 @@
 //!   Each stop also checks the progress the daemon printed, so a crash
 //!   point that moved fails here (W1 placement, 2026-10-09).
 //! - **S01.14**: the same for each knowledge write (`space.create` to
-//!   `relation.review`: 40 cells), with every row and event compared before
+//!   `relation.correct`: 44 cells), with every row and event compared before
 //!   and after, and the owner's words absent from the ledger.
 //! - **T00.08**: with idempotency off, the same kill and retry apply the
 //!   create twice, and the W1 oracle (the consistency replay) reports it.
@@ -499,7 +499,7 @@ fn t00_07_kill_9_at_every_point_of_every_command_then_one_effect() -> TestResult
 }
 
 /// The knowledge writes, each at least once, in an order each can follow.
-const KNOWLEDGE: [&str; 13] = [
+const KNOWLEDGE: [&str; 14] = [
     command::SPACE_CREATE,
     command::CONCEPT_CREATE,
     command::CONCEPT_CREATE,
@@ -511,6 +511,7 @@ const KNOWLEDGE: [&str; 13] = [
     command::CLAIM_CREATE,
     command::RELATION_CREATE,
     command::RELATION_REVIEW,
+    command::RELATION_CORRECT,
     command::CLAIM_SUPERSEDE,
     command::CONCEPT_MERGE,
 ];
@@ -530,8 +531,9 @@ fn knowledge_request(i: usize, results: &[Value]) -> TestResult<Request> {
         7 | 8 => json!({"text": TITLE, "claim_type": "fact", "subjects": [a, b]}),
         9 => json!({"relation_type": "contradicts", "from": x, "to": y}),
         10 => json!({"relation_id": id(9, "relation_id"), "decision": "reject"}),
-        11 => json!({"old_claim_id": x, "new_claim_id": y}),
-        12 => json!({"from": b, "into": a}),
+        11 => json!({"relation_id": id(9, "relation_id"), "strength_permille": 5}),
+        12 => json!({"old_claim_id": x, "new_claim_id": y}),
+        13 => json!({"from": b, "into": a}),
         other => return Err(format!("no step {other}").into()),
     };
     let key = format!("crash-knowledge-{i:02}");
@@ -564,7 +566,7 @@ fn s01_14_kill_9_at_every_point_of_every_knowledge_write_then_one_effect() -> Te
             }
         }
     }
-    assert_eq!(cells.len(), 40);
+    assert_eq!(cells.len(), 44);
     for (point, target) in cells {
         knowledge_cell(point, target)?;
     }

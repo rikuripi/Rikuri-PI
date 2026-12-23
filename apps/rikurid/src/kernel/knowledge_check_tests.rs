@@ -10,7 +10,7 @@ use rikuri_knowledge::{ClaimType, ConceptStatus, Node, RelationType, ReviewDecis
 use rikuri_storage::{StorageError, Tx};
 use serde_json::{Value, json};
 
-use super::knowledge::Write;
+use super::knowledge::{Change, Write};
 use super::plant;
 use super::{Idempotency, Kernel, KernelConfig, Planned};
 use crate::crash::NoCrash;
@@ -405,6 +405,111 @@ fn a_plan_that_does_something_else_is_refused() {
     });
     refused(&w.k, &accept, "accept did a review", "in: status");
     honest(&w.k, &accept);
+}
+
+fn correct(w: &World) -> Request {
+    keyed(
+        command::RELATION_CORRECT,
+        json!({"relation_id": w.relation, "strength_permille": 5, "valid_from": 1, "valid_to": 9}),
+    )
+}
+
+/// Both rows of a correction, the event's two IDs and the answer.
+#[test]
+fn a_correction_that_differs_from_its_spec_is_refused() {
+    let w = world();
+    let req = correct(&w);
+    let t = Timestamp;
+    let did = |strength, valid_from, valid_to| Write::Correct {
+        relation: id(&w.relation),
+        strength,
+        valid_from,
+        valid_to,
+    };
+    let (five, one, nine) = (Change::Set(5), Change::Set(t(1)), Change::Set(t(9)));
+    for (write, reason) in [
+        (did(Change::Set(6), one, nine), "in: strength_permille"),
+        (did(Change::Keep, one, nine), "in: strength_permille"),
+        (did(five, Change::Clear, nine), "in: valid_from"),
+        (did(five, one, Change::Set(t(8))), "in: valid_to"),
+        // the right relation was only rejected, or not touched at all
+        (
+            Write::Review {
+                relation: id(&w.relation),
+                decision: ReviewDecision::Reject,
+            },
+            "rows it could have written",
+        ),
+        (
+            Write::AcceptConcept {
+                concept: w.candidate,
+            },
+            "rows it could have written",
+        ),
+    ] {
+        let what = format!("{write:?}");
+        plant::swap(write);
+        refused(&w.k, &req, &what, reason);
+    }
+    let other = "'actor_01ARZ3NDEKTSV4RRFFQ69G5FAV'";
+    let new = |set: &str| format!("UPDATE rel SET {set} WHERE corrects IS NOT NULL");
+    let old = |set: &str| format!("UPDATE rel SET {set} WHERE corrects IS NULL");
+    for (statement, reason) in [
+        (old(&format!("reviewed_by = {other}")), "in: reviewed_by"),
+        (old("reviewed_at_ms = 7"), "in: reviewed_at"),
+        (old("strength_permille = 5"), "in: strength_permille"),
+        (new("status = 'rejected'"), "in: status"),
+        (new(&format!("asserted_by = {other}")), "in: asserted_by"),
+        (new(&format!("created_by = {other}")), "in: created_by"),
+        (new("created_at_ms = 7"), "in: created_at"),
+        (new("privacy_class = 'secret'"), "in: privacy_class"),
+        (new("rel_type = 'qualifies'"), "in: relation_type"),
+        (
+            new("from_claim_id = to_claim_id, to_claim_id = from_claim_id"),
+            "in: from, to",
+        ),
+        (
+            new("deletion_unit_id = NULL"),
+            "has no deletion unit of its own",
+        ),
+        (
+            new("deletion_unit_id = (SELECT deletion_unit_id FROM rel WHERE corrects IS NULL)"),
+            "has no deletion unit of its own",
+        ),
+        (
+            "UPDATE claim SET text = 'z' WHERE text = 'x'".into(),
+            "but 5 rows changed",
+        ),
+    ] {
+        let s = statement.clone();
+        plant::alter(move |tx, _| sql(tx, &s));
+        refused(&w.k, &req, &statement, reason);
+    }
+    type Defect = (fn(&mut Planned), &'static str);
+    let defects: [Defect; 4] = [
+        (
+            |p| {
+                p.events[0].subject_ids.pop();
+            },
+            "rows it could have written",
+        ),
+        (|p| p.events[0].result_refs.clear(), "in: result_refs"),
+        (
+            |p| {
+                p.events[0].metadata.insert("strength".into(), json!(5));
+            },
+            "in: metadata",
+        ),
+        (
+            |p| p.result["corrects"] = p.result["relation_id"].clone(),
+            "the answer differs from what the command wrote in: corrects",
+        ),
+    ];
+    for (defect, reason) in defects {
+        plant::alter(move |_, p| defect(p));
+        refused(&w.k, &req, reason, reason);
+    }
+    honest(&w.k, &req);
 }
 
 /// Changes a row the way a defect in the plan would, past the triggers.
