@@ -36,3 +36,41 @@
 - **What is not mentioned is kept.** `relation.correct` takes only what changes; `clear` removes a strength or date. A correction that changes nothing is refused.
 - **The correction keeps the privacy class** of the relation it corrects, and gets a deletion unit of its own.
 - **The ledger event holds the two IDs only**, not the numbers, like the other knowledge events.
+
+## 2. Build
+
+- `rikuri-knowledge`: migration 2 adds `rel.corrects`, lets an edge have one uncorrecting row plus its corrections, and adds the rules above as indexes and triggers. `correct_relation` rejects the old row and inserts the new one; `correction_of` finds it.
+- `rikuri-api`: `relation.correct` and its parameters. `rikurid`: the command, its candidate spec (exactly two rows, both compared) and its replay. `rikuri-cli`: `rikuri relation correct`.
+- A relation that was already rejected can be corrected too; its review then carries the time of the correction.
+
+**Migration and rollback.** The migration adds one empty column and rebuilds one index; no existing row changes. **It is not undone by reverting the merge.** Once this build has opened a home, an earlier build refuses to open it ("newer than this build supports"), changing nothing. To go back, restore a copy of the home made before the upgrade, or fix forward.
+
+## 3. Debug
+
+Testing found one defect in this change, before review: the replay of an impossible `relation.corrected` event, one naming the same relation twice, rewrote its own picture of the row and so reported a second, misleading problem. It already quarantined. The replay now refuses such an event before it changes anything (`the_replay_finds_events_that_cannot_have_happened`).
+
+Changes to existing tests: the schema version two tests expect is now 2; the raw-SQL drift cases name the relation they change, because the shared test home now holds three; the count of crash cells went from 40 to 44. None was loosened.
+
+## 4. Verify
+
+Run in this cloud container, which has no live node.
+
+| Done when | Result | Evidence |
+| --- | --- | --- |
+| The earlier row stays, rejected and otherwise unchanged, the owner's beside it | Pass | `a_corrected_guess_stays_crossed_out_beside_the_correction`, `a_correction_stands_beside_the_relation_it_corrects` |
+| Never proposed again; one relation per edge counts, by schema | Pass | The first test above; `correction_rules`, `the_schema_refuses_a_malformed_correction` |
+| Real binary, same envelopes; SIGKILL leaves none or all, a retry gives one effect | Pass | `knowledge_subcommands_give_the_same_envelopes`; `s01_14_kill_9_at_every_point_of_every_knowledge_write_then_one_effect`, 11 writes at 4 points |
+| A differing correction is refused; drift is found and quarantines | Pass | `a_correction_that_differs_from_its_spec_is_refused`; the two `the_replay_finds_…` tests |
+| A version 1 home with relations upgrades unchanged | Pass | `a_version_1_store_upgrades_with_its_relations_unchanged`; by hand with real binaries: a home made by `e1d4152`, a relation in it corrected by this build, health `healthy`; `e1d4152` then refused to open it and this build opened it again, healthy |
+| No surviving mutant on the changed lines | Pass after one added test | `cargo mutants`, whole workspace's tests: 59 mutants, 37 caught, 21 unviable, 1 missed (the correction's author in the replay). `the_replay_gives_a_correction_its_own_author` added; the 11 mutants of that function rerun: 11 caught |
+| Full gate | GATE_RESULT | `scripts/quality/full-gate.sh` |
+| Independent verifier | VERIFIER_RESULT | Below |
+| `Full gate (Ubuntu)` on the pull request | Not yet proven when this was written | The pull request's checks |
+
+## Skipped / Deferred / Resequenced — visible, never silent
+
+| Item | Disposition | Reason | Impact | Owner | Reactivation |
+|---|---|---|---|---|---|
+| Forgetting a relation that has a correction | Deferred | Forgetting does not exist yet | It has to delete the correction first | S01.10 | With forgetting |
+| A deletion unit shared between knowledge rows is not detected in general | Still deferred | Needs an index or a scan; this change checks the new row against the relation it corrects only | Forgetting one row could forget another, after a kernel defect | S01.10 | With forgetting |
+| The other deferred items of the second slice | Unchanged | See its record | Unchanged | Unchanged | Unchanged |
