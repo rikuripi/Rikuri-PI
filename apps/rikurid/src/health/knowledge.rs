@@ -220,8 +220,11 @@ impl KnowledgeHistory {
     /// The relation `id` is crossed out and the event's second subject, a new
     /// one of the same edge, stands beside it.
     fn correct(&mut self, id: AnyId, e: &Event) -> Option<()> {
-        let old = self.rows.get_mut(&id)?;
         let new = *e.subject_ids.get(1)?;
+        if new.prefix() != "rel" || self.rows.contains_key(&new) {
+            return None;
+        }
+        let old = self.rows.get_mut(&id)?;
         let Now::Relation {
             status,
             reviewed_by,
@@ -231,7 +234,7 @@ impl KnowledgeHistory {
         else {
             return None;
         };
-        if new.prefix() != "rel" || !self.corrected.insert(id) {
+        if !self.corrected.insert(id) {
             return None;
         }
         *status = RelationStatus::Rejected;
@@ -248,7 +251,8 @@ impl KnowledgeHistory {
             },
             ..old.clone()
         };
-        self.rows.insert(new, row).is_none().then_some(())
+        self.rows.insert(new, row);
+        Some(())
     }
 
     /// Compares every stored row with the row its events add up to.

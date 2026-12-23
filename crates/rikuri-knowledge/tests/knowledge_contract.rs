@@ -2017,7 +2017,7 @@ fn rows_whose_columns_disagree_are_reported_as_corrupt() {
 fn the_migration_is_recorded_and_reopening_is_a_no_op() {
     let w = world().unwrap();
     let v = w.store.read(|tx| tx.schema_version("knowledge")).unwrap();
-    assert_eq!(v, Some(1));
+    assert_eq!(v, Some(2));
     let c = concept(&w, &scope_of(&w, w.a), w.space_a, "kept", w.a);
     let path = w._dir.path().join("state/rikuri.db");
     let World { store, _dir, .. } = w;
@@ -2648,7 +2648,7 @@ fn every_column_is_immutable_except_the_named_ones() {
             tried += 1;
         }
     }
-    assert_eq!(tried, 5 + 8 + 6 + 15 + 3 + 17);
+    assert_eq!(tried, 5 + 8 + 6 + 15 + 3 + 18);
 }
 
 /// The limits and value lists the first schema test does not reach, each a
@@ -3137,4 +3137,413 @@ proptest! {
             }
         }
     }
+}
+
+// ------------------------------------------------------- corrections
+
+/// A correction of `id` by A at `at`, with this strength and period.
+#[cfg(test)]
+fn correct(
+    w: &World,
+    scope: &SpaceScope,
+    id: RelationId,
+    strength: Option<u16>,
+    period: (Option<i64>, Option<i64>),
+) -> Result<(rikuri_knowledge::Relation, rikuri_knowledge::Relation), KnowledgeError> {
+    w.store.write(|tx| {
+        rikuri_knowledge::correct_relation(
+            tx,
+            scope,
+            &w.ids,
+            Timestamp(now().0 + 5),
+            id,
+            &rikuri_knowledge::Correction {
+                strength_permille: strength,
+                valid_from: period.0.map(Timestamp),
+                valid_to: period.1.map(Timestamp),
+                corrected_by: w.a,
+                deletion_unit: None,
+            },
+        )
+    })
+}
+
+/// T01.18, "regenerating derived relations keeps human-corrected rows": the
+/// guess stays, crossed out, the person's version stands beside it, and no
+/// rebuild brings the guess back, from this extractor or another.
+#[test]
+fn a_corrected_guess_stays_crossed_out_beside_the_correction() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let x = claim(&w, &sa, w.space_a, "x", w.a);
+    let y = claim(&w, &sa, w.space_a, "y", w.a);
+    let mut p = derived(&w, RelationType::Contradicts, x.id, y.id);
+    p.strength_permille = Some(900);
+    p.valid_from = Some(Timestamp(1));
+    p.privacy_class = PrivacyClass::Private;
+    let regen = |tag: &'static str, p: &[NewRelation<'static>]| {
+        let mut p = p.to_vec();
+        p.iter_mut().for_each(|p| p.derived_by = Some(tag));
+        w.store
+            .write(|tx| {
+                rikuri_knowledge::regenerate_derived(tx, &sa, &w.ids, now(), w.space_a, tag, &p)
+            })
+            .unwrap()
+    };
+    let get = |id| {
+        w.store
+            .read(|tx| rikuri_knowledge::get_relation(tx, &sa, id))
+            .unwrap()
+            .unwrap()
+    };
+    let corrected_by = |id| {
+        w.store
+            .read(|tx| rikuri_knowledge::correction_of(tx, &sa, id))
+            .unwrap()
+    };
+    regen("v1", std::slice::from_ref(&p));
+    let guess = w
+        .store
+        .read(|tx| rikuri_knowledge::relations_of(tx, &sa, Node::Claim(x.id), 9))
+        .unwrap()
+        .remove(0);
+    assert_eq!(corrected_by(guess.id), None);
+
+    let (old, new) = correct(&w, &sa, guess.id, Some(300), (Some(1), None)).unwrap();
+    assert_eq!((&old, &new), (&get(guess.id), &get(new.id)));
+    assert_eq!(
+        old,
+        rikuri_knowledge::Relation {
+            status: RelationStatus::Rejected,
+            reviewed_by: Some(w.a),
+            reviewed_at: Some(Timestamp(now().0 + 5)),
+            ..guess.clone()
+        },
+        "nothing else of the guess changed"
+    );
+    assert_eq!(
+        new,
+        rikuri_knowledge::Relation {
+            id: new.id,
+            strength_permille: Some(300),
+            origin: RelationOrigin::Human,
+            status: RelationStatus::Accepted,
+            derived_by: None,
+            created_at: Timestamp(now().0 + 5),
+            corrects: Some(guess.id),
+            ..guess.clone()
+        }
+    );
+    assert_eq!(corrected_by(guess.id), Some(new.id));
+
+    // both are listed, and only the correction counts
+    let listed = w
+        .store
+        .read(|tx| rikuri_knowledge::relations_of(tx, &sa, Node::Claim(y.id), 9))
+        .unwrap();
+    assert_eq!(listed, [old, new.clone()]);
+    let against = w
+        .store
+        .read(|tx| rikuri_knowledge::opposing_claims(tx, &sa, x.id))
+        .unwrap();
+    assert_eq!(against.len(), 1);
+    assert_eq!(against[0].relation, new);
+
+    // rebuilds: with the guess, turned round, by another extractor, without
+    let turned = derived(&w, RelationType::Contradicts, y.id, x.id);
+    for (tag, p) in [
+        ("v1", vec![p.clone()]),
+        ("v1", vec![turned]),
+        ("v2", vec![p]),
+        ("v1", vec![]),
+    ] {
+        let r = regen(tag, &p);
+        let kept = u32::try_from(p.len()).unwrap();
+        assert_eq!((r.inserted, r.kept, r.removed), (0, kept, 0), "{tag}");
+    }
+    assert_eq!(count(&w, "rel"), 2);
+}
+
+#[test]
+fn correction_rules() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let x = claim(&w, &sa, w.space_a, "x", w.a);
+    let y = claim(&w, &sa, w.space_a, "y", w.a);
+    let (from, to) = (Node::Claim(x.id), Node::Claim(y.id));
+    let mine = new_rel(
+        w.space_a,
+        RelationType::Uses,
+        from,
+        to,
+        RelationOrigin::Human,
+        w.a,
+    );
+    let first = relate(&w, &sa, &mine).unwrap();
+    let none = (None, None);
+    let review = |id, decision| {
+        w.store
+            .write(|tx| rikuri_knowledge::review_relation(tx, &sa, now(), id, decision, w.a))
+    };
+
+    // refused, with nothing changed
+    let nobody = RelationId::generate(&w.ids).unwrap();
+    assert!(is_not_found(correct(&w, &sa, nobody, Some(1), none)));
+    assert!(is_not_found(correct(&w, &sb, first.id, Some(1), none)));
+    assert!(is_not_found(w.store.read(|tx| {
+        rikuri_knowledge::correction_of(tx, &sb, first.id)
+    })));
+    for (strength, period) in [
+        (None, none),                  // nothing changes
+        (Some(1001), none),            // out of range
+        (Some(1), (Some(9), Some(8))), // ends before it starts
+    ] {
+        let r = correct(&w, &sa, first.id, strength, period);
+        assert!(matches!(r, Err(KnowledgeError::Invalid(_))), "{r:?}");
+    }
+    let unchanged = w
+        .store
+        .read(|tx| rikuri_knowledge::get_relation(tx, &sa, first.id))
+        .unwrap();
+    assert_eq!(unchanged.as_ref(), Some(&first));
+
+    // each of the three values alone is a change; a correction is corrected
+    // in turn, and one already corrected is not
+    let mut newest = first.id;
+    for (strength, period) in [
+        (Some(1), none),
+        (Some(1), (Some(5), None)),
+        (Some(1), (Some(5), Some(6))),
+        (None, none),
+    ] {
+        let (_, new) = correct(&w, &sa, newest, strength, period).unwrap();
+        let again = correct(&w, &sa, newest, Some(77), none);
+        assert!(
+            matches!(again, Err(KnowledgeError::Conflict(_))),
+            "{again:?}"
+        );
+        let revive = review(newest, ReviewDecision::Accept);
+        assert!(
+            matches!(revive, Err(KnowledgeError::Conflict(_))),
+            "{revive:?}"
+        );
+        newest = new.id;
+    }
+    let live = "rel WHERE status = 'accepted'";
+    assert_eq!((count(&w, "rel"), count(&w, live)), (5, 1));
+
+    // the newest can be rejected and accepted again, or corrected while
+    // rejected; the edge still cannot be added a second time
+    review(newest, ReviewDecision::Reject).unwrap();
+    assert_eq!(count(&w, live), 0);
+    assert!(matches!(
+        relate(&w, &sa, &mine),
+        Err(KnowledgeError::AlreadyExists(_))
+    ));
+    review(newest, ReviewDecision::Accept).unwrap();
+    review(newest, ReviewDecision::Reject).unwrap();
+    let (_, last) = correct(&w, &sa, newest, Some(9), none).unwrap();
+    assert_eq!(last.status, RelationStatus::Accepted);
+    assert_eq!(count(&w, live), 1);
+    // rejecting the old one says nothing new
+    assert!(matches!(
+        review(newest, ReviewDecision::Reject),
+        Err(KnowledgeError::Conflict(_))
+    ));
+}
+
+/// The schema holds the chain by itself, whatever writes to it.
+#[test]
+fn the_schema_refuses_a_malformed_correction() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let [x, y, z] = ["x", "y", "z"].map(|t| claim(&w, &sa, w.space_a, t, w.a).id);
+    let edge = |from, to| {
+        let (from, to) = (Node::Claim(from), Node::Claim(to));
+        new_rel(
+            w.space_a,
+            RelationType::RelatedTo,
+            from,
+            to,
+            RelationOrigin::Human,
+            w.a,
+        )
+    };
+    let live = relate(&w, &sa, &edge(x, y)).unwrap().id;
+    let id = "rel_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    let row = |from, to, set: &[(&str, String)]| rel_insert(&w, id, from, to, set);
+    let points_at = |r: RelationId| ("corrects", format!("'{r}'"));
+    let refused = |sql: &str, reason: &str| {
+        let e = raw(&w, sql).unwrap_err().to_string();
+        assert!(e.contains(reason), "{sql}: {e}");
+    };
+    let edge_rule = "needs a rejected relation of the same edge";
+    refused(&row(x, y, &[points_at(live)]), edge_rule);
+    w.store
+        .write(|tx| {
+            let no = ReviewDecision::Reject;
+            rikuri_knowledge::review_relation(tx, &sa, now(), live, no, w.a)
+        })
+        .unwrap();
+    let theirs = claim(&w, &sb, w.space_b, "t", w.b).id;
+    for sql in [
+        row(x, z, &[points_at(live)]),
+        row(z, y, &[points_at(live)]),
+        row(y, x, &[points_at(live)]),
+        row(x, y, &[points_at(live), ("rel_type", "'uses'".into())]),
+        row(
+            theirs,
+            theirs,
+            &[points_at(live), ("space_id", format!("'{}'", w.space_b))],
+        ),
+        row(x, y, &[("corrects", format!("'{id}'"))]),
+    ] {
+        refused(&sql, edge_rule);
+    }
+    // only a person corrects
+    let imported = [
+        points_at(live),
+        ("origin", "'imported'".into()),
+        ("status", "'proposed'".into()),
+    ];
+    refused(&row(x, y, &imported), "CHECK");
+
+    // the control: exactly this row, once
+    let good = row(x, y, &[points_at(live)]);
+    raw(&w, &good).unwrap();
+    let second = good.replace(id, "rel_01ARZ3NDEKTSV4RRFFQ69G5FAW");
+    refused(&second, "already exists");
+    refused(
+        &second.replace("INSERT INTO", "INSERT OR REPLACE INTO"),
+        "already exists",
+    );
+    for (from, to) in [(x, y), (y, x)] {
+        let root = row(from, to, &[]).replace(id, "rel_01ARZ3NDEKTSV4RRFFQ69G5FAX");
+        refused(&root, "already exists");
+    }
+    for status in ["accepted", "proposed"] {
+        refused(
+            &format!("UPDATE rel SET status = '{status}' WHERE rel_id = '{live}'"),
+            "a corrected relation stays rejected",
+        );
+    }
+    refused(
+        &format!("UPDATE rel SET corrects = NULL WHERE rel_id = '{id}'"),
+        "never changes",
+    );
+    refused(
+        &format!("DELETE FROM rel WHERE rel_id = '{live}'"),
+        "FOREIGN KEY",
+    );
+    assert_eq!(count(&w, "rel"), 2);
+}
+
+/// A store at version 1, with a relation in every state, upgrades with each
+/// row as it was, and its relations can then be corrected.
+#[test]
+fn a_version_1_store_upgrades_with_its_relations_unchanged() {
+    use rikuri_storage::Migrations;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state/rikuri.db");
+    let open = |m: &'static Migrations| {
+        Store::open(&path, Box::new(FixtureClock::fixed(T0_TIME)), &[m]).unwrap()
+    };
+    static V1: Migrations = Migrations {
+        component: rikuri_knowledge::MIGRATIONS.component,
+        list: rikuri_knowledge::MIGRATIONS.list.split_at(1).0,
+    };
+    let dump = |store: &Store| {
+        store
+            .read(|tx| -> Result<Vec<String>, KnowledgeError> {
+                let mut st = tx.prepare(
+                    "SELECT json_array(rel_id, space_id, rel_type, from_claim_id, to_claim_id,
+                         strength_permille, origin, status, asserted_by, created_by, derived_by,
+                         reviewed_by, reviewed_at_ms, valid_from_ms, valid_to_ms, created_at_ms,
+                         privacy_class, deletion_unit_id) FROM rel ORDER BY rel_id",
+                )?;
+                let rows = st.query_map([], |r| r.get(0))?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            })
+            .unwrap()
+    };
+    let store = open(&V1);
+    let ids = FixtureIds::sequential(T0);
+    let a = ActorId::generate(&ids).unwrap();
+    let space = store
+        .write(|tx| rikuri_knowledge::create_personal_space(tx, &ids, now(), a, "A"))
+        .unwrap()
+        .id;
+    let scope = store.read(|tx| SpaceScope::for_owner(tx, a)).unwrap();
+    let k = store
+        .write(|tx| {
+            ["x", "y"]
+                .into_iter()
+                .map(|t| {
+                    let new = new_claim(space, t, &[], a);
+                    rikuri_knowledge::create_claim(tx, &scope, &ids, now(), &new).map(|c| c.id)
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .unwrap();
+    store
+        .write(|tx| -> Result<(), rikuri_storage::StorageError> {
+            for (i, (kind, origin, status, by, review)) in [
+                ("uses", "human", "accepted", "NULL", false),
+                ("part_of", "human", "rejected", "NULL", true),
+                ("supports", "derived", "proposed", "'m'", false),
+                ("qualifies", "derived", "rejected", "'m'", true),
+                ("contradicts", "imported", "accepted", "NULL", true),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let reviewer = if review {
+                    format!("'{a}', 3")
+                } else {
+                    "NULL, NULL".into()
+                };
+                tx.execute_batch(&format!(
+                    "INSERT INTO rel (rel_id, space_id, rel_type, from_claim_id, to_claim_id,
+                         strength_permille, origin, status, asserted_by, created_by, derived_by,
+                         reviewed_by, reviewed_at_ms, valid_from_ms, created_at_ms, privacy_class)
+                     VALUES ('rel_01ARZ3NDEKTSV4RRFFQ69G5FA{i}', '{space}', '{kind}', '{}', '{}',
+                         {i}, '{origin}', '{status}', '{a}', '{a}', {by}, {reviewer}, 1, 2,
+                         'private')",
+                    k[0], k[1]
+                ))?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let before = dump(&store);
+    assert_eq!(before.len(), 5);
+    drop(store);
+
+    let store = open(&rikuri_knowledge::MIGRATIONS);
+    assert_eq!(dump(&store), before);
+    let relations = store
+        .read(|tx| rikuri_knowledge::relations_of(tx, &scope, Node::Claim(k[0]), 99))
+        .unwrap();
+    assert_eq!(relations.len(), 5);
+    for r in relations {
+        assert_eq!(r.corrects, None);
+        let to = rikuri_knowledge::Correction {
+            strength_permille: Some(500),
+            valid_from: r.valid_from,
+            valid_to: r.valid_to,
+            corrected_by: a,
+            deletion_unit: None,
+        };
+        let (_, new) = store
+            .write(|tx| rikuri_knowledge::correct_relation(tx, &scope, &ids, now(), r.id, &to))
+            .unwrap();
+        assert_eq!((new.kind, new.privacy_class), (r.kind, r.privacy_class));
+    }
+    drop(store);
+    // and an earlier build refuses the newer store instead of misreading it
+    let old = Store::open(&path, Box::new(FixtureClock::fixed(T0_TIME)), &[&V1]);
+    assert!(
+        matches!(old, Err(rikuri_storage::StorageError::SchemaTooNew { .. })),
+        "an earlier build opened it"
+    );
 }

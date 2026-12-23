@@ -634,6 +634,37 @@ fn knowledge_subcommands_give_the_same_envelopes() {
         json!({"relation_id": r}),
     );
     assert_eq!(shown["relation"]["status"], "rejected");
+    let fixed = write(
+        &[
+            "relation",
+            "correct",
+            "--relation",
+            &r,
+            "--strength-permille",
+            "20",
+            "--valid-from-ms",
+            "-9",
+            "--valid-to-ms",
+            "9",
+        ],
+        command::RELATION_CORRECT,
+        json!({"relation_id": r, "strength_permille": 20, "valid_from": -9, "valid_to": 9}),
+    );
+    let r = text(&fixed["relation_id"]);
+    write(
+        &[
+            "relation",
+            "correct",
+            "--relation",
+            &r,
+            "--clear",
+            "valid_from",
+            "--clear",
+            "valid_to",
+        ],
+        command::RELATION_CORRECT,
+        json!({"relation_id": r, "clear": ["valid_from", "valid_to"]}),
+    );
     read(
         &["relation", "list", "--of", &x],
         command::RELATION_LIST,
