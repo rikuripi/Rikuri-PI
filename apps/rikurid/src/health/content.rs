@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use rikuri_content::{AuditRow, ItemRow, UnitRow};
-use rikuri_domain::{ContentId, DeletionUnitId};
+use rikuri_domain::{ContentId, DeletionUnitId, SpaceId};
 use rikuri_ledger::Event;
 use rikuri_storage::{StorageError, Tx};
 
@@ -40,26 +40,17 @@ impl ContentHistory {
                 let id: ContentId = e.subject_ids.first()?.downcast().ok()?;
                 let unit: DeletionUnitId = e.subject_ids.get(1)?.downcast().ok()?;
                 let space_id = text("space_id")?.parse().ok()?;
-                let item = ItemRow {
+                let privacy_class = text("privacy_class")?.parse().ok()?;
+                self.new_unit(unit, space_id, e)?;
+                self.new_item(ItemRow {
                     id,
                     deletion_unit_id: unit,
                     space_id,
                     created_by: e.actor_id,
-                    privacy_class: text("privacy_class")?.parse().ok()?,
+                    privacy_class,
                     created_at: e.recorded_at,
                     erased: false,
-                };
-                let row = UnitRow {
-                    id: unit,
-                    space_id,
-                    created_at: e.recorded_at,
-                    has_key: true,
-                    forgotten_at: None,
-                    purged_at: None,
-                };
-                self.held.entry(unit).or_default().push(id);
-                let fresh = self.items.insert(id, item).is_none();
-                (self.units.insert(unit, row).is_none() && fresh).then_some(())
+                })
             }
             "content.forgotten" => {
                 let unit = self
@@ -79,6 +70,42 @@ impl ContentHistory {
             }
             _ => None,
         }
+    }
+
+    /// `e` made `unit`, which must be new.
+    pub(super) fn new_unit(
+        &mut self,
+        unit: DeletionUnitId,
+        space_id: SpaceId,
+        e: &Event,
+    ) -> Option<()> {
+        let row = UnitRow {
+            id: unit,
+            space_id,
+            created_at: e.recorded_at,
+            has_key: true,
+            forgotten_at: None,
+            purged_at: None,
+        };
+        self.units.insert(unit, row).is_none().then_some(())
+    }
+
+    /// `item` was stored: a new one, in a unit that is not forgotten.
+    pub(super) fn new_item(&mut self, item: ItemRow) -> Option<()> {
+        let live = self.is_live(item.deletion_unit_id);
+        self.held
+            .entry(item.deletion_unit_id)
+            .or_default()
+            .push(item.id);
+        let fresh = self.items.insert(item.id, item).is_none();
+        (live && fresh).then_some(())
+    }
+
+    /// Whether `unit` exists and is not forgotten.
+    pub(super) fn is_live(&self, unit: DeletionUnitId) -> bool {
+        self.units
+            .get(&unit)
+            .is_some_and(|u| u.forgotten_at.is_none())
     }
 
     /// Compares every stored row with the row its events add up to.
@@ -106,7 +133,7 @@ impl ContentHistory {
     }
 }
 
-fn compare<T: PartialEq + serde::Serialize>(
+pub(super) fn compare<T: PartialEq + serde::Serialize>(
     id: impl std::fmt::Display,
     expected: Option<T>,
     now: &T,

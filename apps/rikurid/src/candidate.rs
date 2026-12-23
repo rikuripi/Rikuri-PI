@@ -24,10 +24,12 @@ use crate::health::{TaskHistory, check_task_history};
 
 mod content;
 mod knowledge;
+mod sources;
 mod spec;
 
 pub(crate) use content::{Before as ContentBefore, check as check_content, content_failure};
 pub(crate) use knowledge::{Before, Done, check as check_knowledge, knowledge_failure};
+pub(crate) use sources::{Before as SourceBefore, check as check_sources, source_failure};
 pub(crate) use spec::differing;
 
 /// The candidate check the kernel runs before committing task command

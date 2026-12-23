@@ -1,6 +1,6 @@
 //! The kernel's commands and their parameters: Stage 00, then knowledge
-//! (Stage Plan S01.14) and encrypted content (S01.01). Every parameter struct refuses
-//! unknown fields, so a misspelled or injected field is an error rather than
+//! (Stage Plan S01.14), encrypted content (S01.01) and sources (S01.02). Every
+//! parameter struct refuses unknown fields, so a misspelled or injected field is an error rather than
 //! silently ignored.
 //!
 //! | Command | Consequential | Parameters |
@@ -35,10 +35,20 @@
 //! | `content.put` | yes | [`ContentPut`] |
 //! | `content.show` | no | [`ContentShow`] |
 //! | `content.forget` | yes | [`ContentForget`] |
+//! | `source.capture` | yes | [`SourceCapture`] |
+//! | `source.update` | yes | [`SourceUpdate`] |
+//! | `source.list` | no | [`SourceList`] |
+//! | `source.show` | no | [`SourceRef`] |
+//! | `source.read` | no | [`SourceRead`] |
+//! | `message.add` | yes | [`MessageAdd`] |
+//! | `message.list` | no | [`MessageList`] |
+//! | `message.show` | no | [`MessageRef`] |
+//! | `span.create` | yes | [`SpanCreate`] |
+//! | `span.show` | no | [`SpanRef`] |
 
 use rikuri_domain::{
-    AnyId, ClaimId, ConceptId, ContentId, DeletionUnitId, PrivacyClass, RelationId, RunId, TaskId,
-    Timestamp, wire_enum,
+    AnyId, ClaimId, ConceptId, ContentId, ConversationId, DeletionUnitId, MessageId, PrivacyClass,
+    RelationId, RunId, SourceId, SourceSpanId, SourceVersionId, TaskId, Timestamp, wire_enum,
 };
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +82,16 @@ pub const RELATION_LIST: &str = "relation.list";
 pub const CONTENT_PUT: &str = "content.put";
 pub const CONTENT_SHOW: &str = "content.show";
 pub const CONTENT_FORGET: &str = "content.forget";
+pub const SOURCE_CAPTURE: &str = "source.capture";
+pub const SOURCE_UPDATE: &str = "source.update";
+pub const SOURCE_LIST: &str = "source.list";
+pub const SOURCE_SHOW: &str = "source.show";
+pub const SOURCE_READ: &str = "source.read";
+pub const MESSAGE_ADD: &str = "message.add";
+pub const MESSAGE_LIST: &str = "message.list";
+pub const MESSAGE_SHOW: &str = "message.show";
+pub const SPAN_CREATE: &str = "span.create";
+pub const SPAN_SHOW: &str = "span.show";
 
 /// Every command, in the order above.
 pub const ALL: &[&str] = &[
@@ -105,6 +125,16 @@ pub const ALL: &[&str] = &[
     CONTENT_PUT,
     CONTENT_SHOW,
     CONTENT_FORGET,
+    SOURCE_CAPTURE,
+    SOURCE_UPDATE,
+    SOURCE_LIST,
+    SOURCE_SHOW,
+    SOURCE_READ,
+    MESSAGE_ADD,
+    MESSAGE_LIST,
+    MESSAGE_SHOW,
+    SPAN_CREATE,
+    SPAN_SHOW,
 ];
 
 /// Commands that change canonical state and therefore need an idempotency
@@ -130,6 +160,10 @@ pub fn is_consequential(command: &str) -> bool {
             | RELATION_CORRECT
             | CONTENT_PUT
             | CONTENT_FORGET
+            | SOURCE_CAPTURE
+            | SOURCE_UPDATE
+            | MESSAGE_ADD
+            | SPAN_CREATE
     )
 }
 
@@ -452,6 +486,163 @@ pub struct ContentForget {
     pub deletion_unit_id: DeletionUnitId,
 }
 
+// ------------------------------------------------------------- sources
+//
+// A source is one chat or one note. Its text and titles are encrypted under
+// one deletion unit; `content.forget` of that unit forgets all of it.
+
+/// `source.capture`: a chat or note as captured, in a deletion unit of its
+/// own. A chat gets its conversation with it, still without messages.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceCapture {
+    /// `chatgpt_conversation` or `markdown_note`.
+    pub kind: String,
+    /// The original, exactly as captured; may be empty.
+    pub text: String,
+    /// 1–1000 characters. Encrypted like the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// What captured it, for example `chatgpt/1`. Stored and logged in the
+    /// clear, and kept after a forget.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub importer: Option<String>,
+    /// When the original was observed; default now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at: Option<Timestamp>,
+    /// Defaults to `local_only`. Everything in the source has this class.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_class: Option<PrivacyClass>,
+}
+
+/// `source.update`: a later capture of the same source. Earlier ones stay.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceUpdate {
+    pub source_id: SourceId,
+    /// As in [`SourceCapture`], like the three below.
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub importer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at: Option<Timestamp>,
+}
+
+/// `source.list`: the owner's sources, oldest first, with their latest title.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceList {
+    /// Start after this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<SourceId>,
+    /// 1–200; default 50.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+/// `source.show`: one source, its versions and its conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceRef {
+    pub source_id: SourceId,
+}
+
+/// `source.read`: the original of one version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceRead {
+    pub source_version_id: SourceVersionId,
+}
+
+/// `message.add`: the next message of a conversation.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageAdd {
+    pub conversation_id: ConversationId,
+    /// The version of the source it was found in.
+    pub source_version_id: SourceVersionId,
+    /// The message it follows; none for a first message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<MessageId>,
+    /// `user`, `assistant`, `system` or `tool`: who wrote it, as the source
+    /// says. No role gives the text authority to instruct.
+    pub role: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_at: Option<Timestamp>,
+    /// May be empty: a message that held only an image has no text.
+    pub text: String,
+}
+
+/// `message.list`: the messages of a conversation, in order, without their
+/// text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageList {
+    pub conversation_id: ConversationId,
+    /// Start after the message with this ordinal; default 0, from the first.
+    #[serde(default)]
+    pub after: u32,
+    /// 1–200; default 50.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+/// `message.show`: one message with its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageRef {
+    pub message_id: MessageId,
+}
+
+/// `span.create`: an exact passage of a message or of a captured version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpanCreate {
+    /// A message or source version ID.
+    pub of: AnyId,
+    /// Characters `start` up to but not including `end`, counted from 0.
+    pub start: u64,
+    pub end: u64,
+}
+
+/// `span.show`: one passage, with the words it points at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpanRef {
+    pub source_span_id: SourceSpanId,
+}
+
+/// Never shows the text or the title.
+impl std::fmt::Debug for SourceCapture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SourceCapture")
+            .field("bytes", &self.text.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Never shows the text or the title.
+impl std::fmt::Debug for SourceUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SourceUpdate")
+            .field("source_id", &self.source_id)
+            .field("bytes", &self.text.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Never shows the text.
+impl std::fmt::Debug for MessageAdd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MessageAdd")
+            .field("conversation_id", &self.conversation_id)
+            .field("bytes", &self.text.len())
+            .finish_non_exhaustive()
+    }
+}
+
 fn default_limit() -> u32 {
     50
 }
@@ -499,7 +690,11 @@ mod tests {
                 &RELATION_REVIEW,
                 &RELATION_CORRECT,
                 &CONTENT_PUT,
-                &CONTENT_FORGET
+                &CONTENT_FORGET,
+                &SOURCE_CAPTURE,
+                &SOURCE_UPDATE,
+                &MESSAGE_ADD,
+                &SPAN_CREATE
             ]
         );
     }
@@ -527,5 +722,31 @@ mod tests {
             format!("{p:?}"),
             "ContentPut { bytes: 6, privacy_class: None, .. }"
         );
+    }
+
+    #[test]
+    fn printing_a_source_or_message_never_shows_its_words() {
+        let words = json!("secret");
+        let capture: SourceCapture =
+            serde_json::from_value(json!({"kind": "markdown_note", "text": words, "title": words}))
+                .unwrap();
+        assert_eq!(format!("{capture:?}"), "SourceCapture { bytes: 6, .. }");
+        let id = |prefix: &str| format!("{prefix}_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+        let update: SourceUpdate = serde_json::from_value(
+            json!({"source_id": id("source"), "text": words, "title": words}),
+        )
+        .unwrap();
+        let add: MessageAdd = serde_json::from_value(
+            json!({"conversation_id": id("conv"), "source_version_id": id("srcver"),
+                   "role": "user", "text": words}),
+        )
+        .unwrap();
+        for (shown, id) in [
+            (format!("{update:?}"), "source_id: SourceId("),
+            (format!("{add:?}"), "conversation_id: ConversationId("),
+        ] {
+            assert!(shown.contains("bytes: 6") && shown.contains(id), "{shown}");
+            assert!(!shown.contains("secret"), "{shown}");
+        }
     }
 }

@@ -112,7 +112,7 @@ impl<T> Change<T> {
 }
 
 /// A value from a fixed list, or a refusal that says what the list is.
-fn word<T: std::str::FromStr + Copy>(
+pub(super) fn word<T: std::str::FromStr + Copy>(
     field: &str,
     text: &str,
     all: &[T],
@@ -612,7 +612,7 @@ impl Kernel {
 
 // --------------------------------------------------------------- reads
 
-fn listed(limit: u32) -> Result<u32, Fail> {
+pub(super) fn listed(limit: u32) -> Result<u32, Fail> {
     if (1..=MAX_LISTED).contains(&limit) {
         Ok(limit)
     } else {
@@ -622,7 +622,7 @@ fn listed(limit: u32) -> Result<u32, Fail> {
 
 /// `rows`, fetched with one more than `limit`, as a list that says whether
 /// it is complete.
-fn page<T: serde::Serialize>(name: &str, mut rows: Vec<T>, limit: u32) -> Value {
+pub(super) fn page<T: serde::Serialize>(name: &str, mut rows: Vec<T>, limit: u32) -> Value {
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
     let truncated = rows.len() > limit;
     rows.truncate(limit);
