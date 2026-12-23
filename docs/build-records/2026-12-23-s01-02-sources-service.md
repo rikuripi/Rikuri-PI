@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.02. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0017](../architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) §7, [ADR 0020](../architecture/adr/0020-content-encryption-and-crypto-shredding.md), ADR 0003, ADR 0005; [first slice](2026-12-23-s01-02-sources-and-messages.md) |
 | Risk tier | **High-risk**: canonical state, private data, a migration that existing homes receive |
-| Status | In progress |
+| Status | Done; waiting for the owner's merge |
 
 ## 1. Plan — Task Contract
 
@@ -42,7 +42,7 @@
 - The candidate check compares each new row and text with the request. The replay compares source events with source rows and with the encrypted items they stored, in both directions.
 - `rikuri` reads text from standard input. A title is an option, so it can stay in the shell's history.
 
-**Rollback:** revert the merge. **It is one-way for a home once a source is captured there.** The build before this one does not know the new events, so it refuses to write in that home (quarantine) and can still read what it knows. Tried with both builds on one home (§4). A home with no source captured was not tried on the older build.
+**Rollback:** revert the merge. **It is one-way for a home once a source is captured there.** The build before this one does not know the new events, so it refuses to write in that home (quarantine) and can still read what it knows. Tried with both builds on one home (§4). With nothing captured, the older build opened an upgraded home and wrote in it (tried by the verifier).
 
 ## 3. Debug
 
@@ -74,13 +74,18 @@ Run in this cloud container, which has no live node.
   - The older build then refused `task.create` with `quarantined`, and still answered `state.show`.
   - This build opened the home again with no quarantine. `content.forget` erased 4 items; the message answered `invalid_state`; the source's rows stayed with no title; one blob, the unrelated text, was left.
 - **Full gate** at `8c478ea`: `scripts/quality/full-gate.sh` `RESULT: PASS (15 steps)`, 466 tests, none failed.
-- **Rust mutants** on the changed lines at `8c478ea` (`cargo mutants --in-diff`): 143, 109 caught, 34 unviable, none missed, none timed out.
-- **Independent verifier:** pending.
+- **Rust mutants** on the changed lines at `8c478ea` (`cargo mutants --in-diff`): 143, 109 caught, 34 unviable, none missed, none timed out. Run without the `crash-injection` feature: with it, three CLI tests that expect a healthy daemon fail before any mutant is made, at least one of them older than this change. The crash matrix ran in the gate.
+- **Independent verifier, round 1** at `84f4aa7`: **PASS**, no Important finding. It ran its own gate (15 of 15) and mutants (none missed), odd text through the real programs, a SIGKILL, damaged title files, a search of the home for texts, titles and four other kinds of hash, and both builds on one home. Its four nits: titles come back without a provenance label and two reads grow with versions (both now stated in the README, and deferred below), the mutant settings, and a comma. Only documents changed afterwards.
 - **Not yet proven:** power loss; the macOS run; a real export; T01.06, T01.13 and T01.17.
 
 ## 5. Close Out
 
-Pending the independent check.
+- **Outcome:** through the running program, a chat or note can be stored, read back exactly, quoted by passage and forgotten as a whole.
+- **Limits used:** no repair cycle of two, one review round of two.
+- **Safety:** a home becomes one-way once a source is captured (§2). No live node, real chat or personal data was involved.
+- **Artifacts:** scratch copies, test homes and mutation output were outside the repository and removed. The first branch stays (§3); deleting it is the owner's decision.
+- **Status:** `DONE`, waiting for the owner's merge.
+- **Next:** S01.03, the importer contract, after the merge.
 
 ## Skipped / Deferred — visible, never silent
 
@@ -91,4 +96,6 @@ Pending the independent check.
 | `idea`, `artifact` | Deferred, S01.02 stays unticked | No Stage 01 importer makes them | A later slice of S01.02 |
 | Relations from a span to a claim | Deferred | They change the `knowledge` tables | A later slice of S01.02 |
 | `message.list` gives no text | Kept | A page of texts would pass the answer limit; `message.show` gives one | If a reader needs it |
+| Titles in lists carry no provenance label | Deferred | Nothing gives these lists to a model yet | Before anything does |
+| `source.show` has no pages; `source.list` reads every version | Deferred | 301 versions with long titles took 0.47 s and gave 1.3 MB | When imports make many versions |
 | The importer's tag is stored in clear | Kept | It names a program, not a person; the README says so | If an importer needs more in it |

@@ -10,7 +10,7 @@ The agent-facing contract of the Rikuri kernel: a versioned JSON envelope (one r
 
 - The envelope: `Request` (`v`, `command`, `params`, optional `request_id`, optional `idempotency_key`) and `Response` (exactly one of `result` and `error`, plus `replayed`).
 - The error vocabulary: `ErrorCode` with stable wire names, each with an exit code and a retryable flag; `ApiError` (code, message, retryable, optional details).
-- The command list (Stage 00, the Knowledge Service's since S01.14 stored content's since S01.01 and sources' since S01.02) and their parameter types (`command`), each refusing unknown fields.
+- The command list (Stage 00, the Knowledge Service's since S01.14, stored content's since S01.01 and sources' since S01.02) and their parameter types (`command`), each refusing unknown fields.
 - The local-socket client (`client::send`, Unix only), so every caller speaks the protocol the same way.
 - Limits: `ENVELOPE_VERSION`, `MAX_REQUEST_BYTES`, `client::RESPONSE_TIMEOUT`.
 
