@@ -5,7 +5,7 @@
 | Change | `relation.correct` and `rikuri relation correct`: a relation that is almost right is crossed out and the owner's version is stored beside it; knowledge schema version 2 |
 | Date | 2026-12-23 |
 | Author / agent session | Claude Code project session "Add commands to use Rikuri's knowledge" |
-| Branch | `claude/project-thread-u0kz4r` |
+| Branch | `claude/relation-correction-17979972397182` (first `claude/project-thread-u0kz4r`, whose remote still holds the merged second slice) |
 | Base | `e1d4152` (main at start, the merge of the second slice) |
 | Stage Gate | Foundation-0 Stage 01, S01.14. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0017](../architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md); PRD KNOW-012; Stage Plan S01.14, T01.18 ("regenerating derived relations keeps human-corrected and rejected rows") |
