@@ -14,8 +14,8 @@ use rikuri_domain::{
     Timestamp,
 };
 use rikuri_knowledge::{
-    self as knowledge, ClaimType, ConceptStatus, KnowledgeError, NewClaim, NewConcept, NewRelation,
-    Node, RelationOrigin, RelationType, ReviewDecision, SpaceScope,
+    self as knowledge, ClaimType, ConceptStatus, Correction, KnowledgeError, NewClaim, NewConcept,
+    NewRelation, Node, RelationOrigin, RelationType, ReviewDecision, SpaceScope,
 };
 use rikuri_ledger::{IdempotencyKey, NewEvent};
 use rikuri_storage::Tx;
@@ -84,6 +84,31 @@ pub(crate) enum Write {
         relation: RelationId,
         decision: ReviewDecision,
     },
+    Correct {
+        relation: RelationId,
+        strength: Change<u16>,
+        valid_from: Change<Timestamp>,
+        valid_to: Change<Timestamp>,
+    },
+}
+
+/// What a correction does to one value.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Change<T> {
+    Keep,
+    Clear,
+    Set(T),
+}
+
+impl<T> Change<T> {
+    /// The value after the change, given the one before.
+    pub(crate) fn of(self, before: Option<T>) -> Option<T> {
+        match self {
+            Change::Keep => before,
+            Change::Clear => None,
+            Change::Set(v) => Some(v),
+        }
+    }
 }
 
 /// A value from a fixed list, or a refusal that says what the list is.
@@ -226,6 +251,33 @@ pub(super) fn review(p: api::RelationReview) -> Result<Write, Fail> {
             ReviewDecision::ALL,
             ReviewDecision::as_str,
         )?,
+    })
+}
+
+pub(super) fn correct(p: api::RelationCorrect) -> Result<Write, Fail> {
+    const NAMES: [&str; 3] = ["strength_permille", "valid_from", "valid_to"];
+    if let Some(unknown) = p.clear.iter().find(|c| !NAMES.contains(&c.as_str())) {
+        return Err(invalid(format!(
+            "clear \"{}\" is not one of: {}",
+            rikuri_domain::bounded(unknown),
+            NAMES.join(", ")
+        ))
+        .into());
+    }
+    fn change<T>(p: &[String], name: &str, value: Option<T>) -> Result<Change<T>, Fail> {
+        match (value, p.iter().any(|c| c == name)) {
+            (Some(_), true) => Err(invalid(format!("{name} is both given and cleared")).into()),
+            (Some(v), false) => Ok(Change::Set(v)),
+            (None, true) => Ok(Change::Clear),
+            (None, false) => Ok(Change::Keep),
+        }
+    }
+    let [strength, from, to] = NAMES;
+    Ok(Write::Correct {
+        relation: p.relation_id,
+        strength: change(&p.clear, strength, p.strength_permille)?,
+        valid_from: change(&p.clear, from, p.valid_from)?,
+        valid_to: change(&p.clear, to, p.valid_to)?,
     })
 }
 
@@ -510,6 +562,41 @@ impl Kernel {
                     e,
                 )
             }
+            Write::Correct {
+                relation,
+                strength,
+                valid_from,
+                valid_to,
+            } => {
+                let was = knowledge::get_relation(tx, &scope, *relation)?
+                    .ok_or_else(|| not_found("relation"))?;
+                let (old, new) = knowledge::correct_relation(
+                    tx,
+                    &scope,
+                    ids,
+                    now,
+                    was.id,
+                    &Correction {
+                        strength_permille: strength.of(was.strength_permille),
+                        valid_from: valid_from.of(was.valid_from),
+                        valid_to: valid_to.of(was.valid_to),
+                        corrected_by: owner,
+                        deletion_unit: Some(unit()?),
+                    },
+                )?;
+                let mut e = event("relation.corrected")?;
+                about(
+                    &mut e,
+                    vec![old.id.into(), new.id.into()],
+                    vec![],
+                    vec![new.id.into()],
+                );
+                (
+                    json!({"relation_id": new.id, "corrects": old.id, "status": new.status,
+                           "event_id": e.event_id}),
+                    e,
+                )
+            }
         };
         Ok(Planned {
             result,
@@ -604,7 +691,8 @@ pub(super) fn show_relation(tx: &Tx<'_>, p: &api::RelationRef) -> Result<Value, 
     let (_, scope) = owner_scope(tx)?;
     let relation =
         knowledge::get_relation(tx, &scope, p.relation_id)?.ok_or_else(|| not_found("relation"))?;
-    Ok(json!({ "relation": relation }))
+    let corrected_by = knowledge::correction_of(tx, &scope, relation.id)?;
+    Ok(json!({"relation": relation, "corrected_by": corrected_by}))
 }
 
 pub(super) fn list_relations(tx: &Tx<'_>, p: &api::RelationList) -> Result<Value, Fail> {

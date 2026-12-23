@@ -253,5 +253,53 @@ CREATE TRIGGER rel_no_replace BEFORE INSERT ON rel
           AND COALESCE(to_claim_id, '') = COALESCE(NEW.from_claim_id, '')))
     BEGIN SELECT RAISE(ABORT, 'this relation already exists'); END;
 ",
+    }, Migration {
+        version: 2,
+        name: "relation corrections",
+        // A correction is a row of its own that points at the row it
+        // corrects. `rel_one_edge` now covers the first row of each edge
+        // (`corrects` is null), so an edge is still found, and proposed, once;
+        // each row is corrected at most once, so an edge is one chain; and
+        // every row but the last of a chain is rejected, so at most one counts.
+        sql: "
+ALTER TABLE rel ADD COLUMN corrects TEXT REFERENCES rel (rel_id)
+    CHECK (corrects IS NULL OR (origin = 'human' AND corrects <> rel_id));
+DROP INDEX rel_one_edge;
+CREATE UNIQUE INDEX rel_one_edge ON rel (
+    space_id, rel_type,
+    COALESCE(from_concept_id, ''), COALESCE(from_claim_id, ''),
+    COALESCE(to_concept_id, ''), COALESCE(to_claim_id, '')) WHERE corrects IS NULL;
+CREATE UNIQUE INDEX rel_one_correction ON rel (corrects) WHERE corrects IS NOT NULL;
+CREATE TRIGGER rel_corrects_immutable BEFORE UPDATE ON rel
+    WHEN NEW.corrects IS NOT OLD.corrects
+    BEGIN SELECT RAISE(ABORT, 'what a relation corrects never changes'); END;
+CREATE TRIGGER rel_correction_valid BEFORE INSERT ON rel
+    WHEN NEW.corrects IS NOT NULL AND NOT EXISTS (SELECT 1 FROM rel
+        WHERE rel_id = NEW.corrects AND space_id = NEW.space_id AND rel_type = NEW.rel_type
+          AND from_concept_id IS NEW.from_concept_id AND from_claim_id IS NEW.from_claim_id
+          AND to_concept_id IS NEW.to_concept_id AND to_claim_id IS NEW.to_claim_id
+          AND status = 'rejected')
+    BEGIN SELECT RAISE(ABORT, 'a correction needs a rejected relation of the same edge'); END;
+CREATE TRIGGER rel_corrected_stays_rejected BEFORE UPDATE ON rel
+    WHEN NEW.status <> 'rejected' AND EXISTS (SELECT 1 FROM rel WHERE corrects = OLD.rel_id)
+    BEGIN SELECT RAISE(ABORT, 'a corrected relation stays rejected'); END;
+DROP TRIGGER rel_no_replace;
+CREATE TRIGGER rel_no_replace BEFORE INSERT ON rel
+    WHEN EXISTS (SELECT 1 FROM rel WHERE rel_id = NEW.rel_id)
+      OR (NEW.corrects IS NOT NULL AND EXISTS (SELECT 1 FROM rel WHERE corrects = NEW.corrects))
+      OR (NEW.corrects IS NULL AND EXISTS (SELECT 1 FROM rel
+          WHERE corrects IS NULL AND space_id = NEW.space_id AND rel_type = NEW.rel_type
+          AND COALESCE(from_concept_id, '') = COALESCE(NEW.from_concept_id, '')
+          AND COALESCE(from_claim_id, '') = COALESCE(NEW.from_claim_id, '')
+          AND COALESCE(to_concept_id, '') = COALESCE(NEW.to_concept_id, '')
+          AND COALESCE(to_claim_id, '') = COALESCE(NEW.to_claim_id, '')))
+      OR (NEW.corrects IS NULL AND NEW.rel_type IN ('contradicts', 'related_to') AND EXISTS (SELECT 1 FROM rel
+          WHERE corrects IS NULL AND space_id = NEW.space_id AND rel_type = NEW.rel_type
+          AND COALESCE(from_concept_id, '') = COALESCE(NEW.to_concept_id, '')
+          AND COALESCE(from_claim_id, '') = COALESCE(NEW.to_claim_id, '')
+          AND COALESCE(to_concept_id, '') = COALESCE(NEW.from_concept_id, '')
+          AND COALESCE(to_claim_id, '') = COALESCE(NEW.from_claim_id, '')))
+    BEGIN SELECT RAISE(ABORT, 'this relation already exists'); END;
+",
     }],
 };

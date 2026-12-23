@@ -331,6 +331,7 @@ impl Kernel {
             command::CLAIM_SUPERSEDE => self.write(req, |p: command::ClaimSupersede| Ok(p.into())),
             command::RELATION_CREATE => self.write(req, knowledge::relation),
             command::RELATION_REVIEW => self.write(req, knowledge::review),
+            command::RELATION_CORRECT => self.write(req, knowledge::correct),
             command::SPACE_SHOW => self.read(req, |tx, _: &NoParams| knowledge::show_space(tx)),
             command::CONCEPT_SHOW => self.read(req, knowledge::show_concept),
             command::CONCEPT_FIND => self.read(req, knowledge::find_concepts),

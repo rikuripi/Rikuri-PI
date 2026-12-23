@@ -29,6 +29,7 @@
 //! | `claim.list` | no | [`ClaimList`] |
 //! | `relation.create` | yes | [`RelationCreate`] |
 //! | `relation.review` | yes | [`RelationReview`] |
+//! | `relation.correct` | yes | [`RelationCorrect`] |
 //! | `relation.show` | no | [`RelationRef`] |
 //! | `relation.list` | no | [`RelationList`] |
 
@@ -61,6 +62,7 @@ pub const CLAIM_SHOW: &str = "claim.show";
 pub const CLAIM_LIST: &str = "claim.list";
 pub const RELATION_CREATE: &str = "relation.create";
 pub const RELATION_REVIEW: &str = "relation.review";
+pub const RELATION_CORRECT: &str = "relation.correct";
 pub const RELATION_SHOW: &str = "relation.show";
 pub const RELATION_LIST: &str = "relation.list";
 
@@ -90,6 +92,7 @@ pub const ALL: &[&str] = &[
     CLAIM_LIST,
     RELATION_CREATE,
     RELATION_REVIEW,
+    RELATION_CORRECT,
     RELATION_SHOW,
     RELATION_LIST,
 ];
@@ -114,6 +117,7 @@ pub fn is_consequential(command: &str) -> bool {
             | CLAIM_SUPERSEDE
             | RELATION_CREATE
             | RELATION_REVIEW
+            | RELATION_CORRECT
     )
 }
 
@@ -359,7 +363,25 @@ pub struct RelationReview {
     pub decision: String,
 }
 
-/// `relation.show`: one relation.
+/// `relation.correct`: cross a relation out and store the owner's version
+/// beside it. What is not named here stays as it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelationCorrect {
+    pub relation_id: RelationId,
+    /// 0–1000.
+    #[serde(default)]
+    pub strength_permille: Option<u16>,
+    #[serde(default)]
+    pub valid_from: Option<Timestamp>,
+    #[serde(default)]
+    pub valid_to: Option<Timestamp>,
+    /// Which of the three to remove, by name.
+    #[serde(default)]
+    pub clear: Vec<String>,
+}
+
+/// `relation.show`: one relation, and the ID of the one that corrected it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RelationRef {
@@ -421,7 +443,8 @@ mod tests {
                 &CLAIM_CREATE,
                 &CLAIM_SUPERSEDE,
                 &RELATION_CREATE,
-                &RELATION_REVIEW
+                &RELATION_REVIEW,
+                &RELATION_CORRECT
             ]
         );
     }

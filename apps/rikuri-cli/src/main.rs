@@ -279,6 +279,24 @@ enum RelationCommand {
         #[arg(long)]
         idempotency_key: Option<String>,
     },
+    /// Fix a relation's strength or dates. The old one stays, crossed out,
+    /// with yours beside it. What you do not mention stays the same.
+    Correct {
+        #[arg(long)]
+        relation: String,
+        /// 0 to 1000.
+        #[arg(long)]
+        strength_permille: Option<u16>,
+        #[arg(long, allow_negative_numbers = true)]
+        valid_from_ms: Option<i64>,
+        #[arg(long, allow_negative_numbers = true)]
+        valid_to_ms: Option<i64>,
+        /// Remove strength_permille, valid_from or valid_to; repeat for more.
+        #[arg(long)]
+        clear: Vec<String>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
     Show {
         #[arg(long)]
         relation: String,
@@ -583,6 +601,19 @@ fn relation(cmd: &RelationCommand) -> Result<Request, String> {
         } => write(
             command::RELATION_REVIEW,
             json!({"relation_id": relation, "decision": decision}),
+            idempotency_key,
+        ),
+        RelationCommand::Correct {
+            relation,
+            strength_permille,
+            valid_from_ms,
+            valid_to_ms,
+            clear,
+            idempotency_key,
+        } => write(
+            command::RELATION_CORRECT,
+            json!({"relation_id": relation, "strength_permille": strength_permille,
+                   "valid_from": valid_from_ms, "valid_to": valid_to_ms, "clear": clear}),
             idempotency_key,
         ),
         RelationCommand::Show { relation } => Ok(Request::new(

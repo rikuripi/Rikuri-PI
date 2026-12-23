@@ -6,7 +6,7 @@
 //! relation's strength) cannot be compared. The schema refuses an update of
 //! those columns, but not a row deleted and written again with other words.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rikuri_domain::{ActorId, AnyId, ConceptId, Timestamp};
 use rikuri_knowledge::{AuditRow, ConceptStatus, Node, RelationStatus};
@@ -47,6 +47,7 @@ enum Now {
         status: RelationStatus,
         reviewed_by: Option<ActorId>,
         reviewed_at: Option<Timestamp>,
+        corrects: Option<AnyId>,
     },
 }
 
@@ -54,6 +55,8 @@ enum Now {
 #[derive(Default)]
 pub(super) struct KnowledgeHistory {
     rows: BTreeMap<AnyId, Known>,
+    /// Relations that were corrected: rejected for good.
+    corrected: BTreeSet<AnyId>,
 }
 
 impl KnowledgeHistory {
@@ -101,6 +104,7 @@ impl KnowledgeHistory {
                     status: text("status")?.parse().ok()?,
                     reviewed_by: None,
                     reviewed_at: None,
+                    corrects: None,
                 },
             )),
             _ => None,
@@ -117,6 +121,9 @@ impl KnowledgeHistory {
                 now,
             };
             return (id.prefix() == kind && self.rows.insert(id, row).is_none()).then_some(());
+        }
+        if e.event_type.as_str() == "relation.corrected" {
+            return self.correct(id, e);
         }
         let row = self.rows.get(&id)?;
         let next = match (e.event_type.as_str(), row.now.clone()) {
@@ -186,21 +193,62 @@ impl KnowledgeHistory {
             ) => Now::Claim {
                 superseded_by: Some(*e.subject_ids.get(1)?),
             },
-            ("relation.reviewed", Now::Relation { status, .. }) => {
+            (
+                "relation.reviewed",
+                Now::Relation {
+                    status, corrects, ..
+                },
+            ) => {
                 let decided = text("status")?.parse().ok()?;
-                if decided == status {
+                let undone = decided != RelationStatus::Rejected && self.corrected.contains(&id);
+                if decided == status || undone {
                     return None;
                 }
                 Now::Relation {
                     status: decided,
                     reviewed_by: Some(e.actor_id),
                     reviewed_at: Some(e.recorded_at),
+                    corrects,
                 }
             }
             _ => return None,
         };
         self.rows.get_mut(&id)?.now = next;
         Some(())
+    }
+
+    /// The relation `id` is crossed out and the event's second subject, a new
+    /// one of the same edge, stands beside it.
+    fn correct(&mut self, id: AnyId, e: &Event) -> Option<()> {
+        let old = self.rows.get_mut(&id)?;
+        let new = *e.subject_ids.get(1)?;
+        let Now::Relation {
+            status,
+            reviewed_by,
+            reviewed_at,
+            ..
+        } = &mut old.now
+        else {
+            return None;
+        };
+        if new.prefix() != "rel" || !self.corrected.insert(id) {
+            return None;
+        }
+        *status = RelationStatus::Rejected;
+        *reviewed_by = Some(e.actor_id);
+        *reviewed_at = Some(e.recorded_at);
+        let row = Known {
+            created_by: e.actor_id,
+            created_at: e.recorded_at,
+            now: Now::Relation {
+                status: RelationStatus::Accepted,
+                reviewed_by: None,
+                reviewed_at: None,
+                corrects: Some(id),
+            },
+            ..old.clone()
+        };
+        self.rows.insert(new, row).is_none().then_some(())
     }
 
     /// Compares every stored row with the row its events add up to.
@@ -286,6 +334,7 @@ fn known(row: AuditRow) -> (AnyId, Known) {
                         status: r.status,
                         reviewed_by: r.reviewed_by,
                         reviewed_at: r.reviewed_at,
+                        corrects: r.corrects.map(AnyId::from),
                     },
                 },
             )
