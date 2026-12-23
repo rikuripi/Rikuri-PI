@@ -135,6 +135,16 @@ fn a_missing_key_is_remade_only_while_nothing_is_protected() {
     h.check(&h.content()).unwrap();
 }
 
+/// Not being able to look is not the same as there being nothing.
+#[test]
+fn a_path_that_cannot_be_looked_at_is_not_called_missing() {
+    let h = home();
+    h.put(&h.new_content());
+    let unreadable = h.path().with_file_name("k".repeat(300));
+    let e = failure(master_key(&unreadable, &h.store));
+    assert!(matches!(e, ContentError::Io { .. }), "{e}");
+}
+
 #[test]
 fn a_leftover_of_an_interrupted_start_is_replaced() {
     let h = home();
@@ -173,6 +183,12 @@ fn a_file_that_is_not_exactly_a_private_key_file_is_refused_and_kept() {
     h.key().unwrap();
     fs::write(h.path(), &good).unwrap();
     assert_eq!(h.key().unwrap().as_bytes(), &[0xab; 32]);
+    // as is one with white space after it, up to the size limit
+    fs::write(h.path(), format!("{good:<256}")).unwrap();
+    assert_eq!(h.key().unwrap().as_bytes(), &[0xab; 32]);
+    fs::write(h.path(), format!("{good:<257}")).unwrap();
+    assert!(failure(h.key()).to_string().contains("does not hold"));
+    fs::write(h.path(), &good).unwrap();
 
     for mode in [0o640, 0o620, 0o604, 0o602, 0o610, 0o601] {
         fs::set_permissions(h.path(), fs::Permissions::from_mode(mode)).unwrap();

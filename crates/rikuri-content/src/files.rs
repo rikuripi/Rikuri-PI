@@ -53,6 +53,11 @@ pub(crate) fn owner_only_dir(dir: &Path) -> Result<(), ContentError> {
             }
         }
     }
+    check_owner_only(dir)
+}
+
+/// Refuses a directory that is gone or that group or others can access.
+pub(crate) fn check_owner_only(dir: &Path) -> Result<(), ContentError> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -74,6 +79,10 @@ pub(crate) fn owner_only_dir(dir: &Path) -> Result<(), ContentError> {
 }
 
 impl BlobDir {
+    pub(crate) fn check(&self) -> Result<(), ContentError> {
+        check_owner_only(&self.0)
+    }
+
     pub(crate) fn open(dir: &Path) -> Result<BlobDir, ContentError> {
         owner_only_dir(dir)?;
         Ok(BlobDir(dir.to_path_buf()))

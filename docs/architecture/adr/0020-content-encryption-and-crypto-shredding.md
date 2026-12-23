@@ -78,6 +78,7 @@ A backup made before a forget still holds the wrapped key. That is not solved he
 - The key is one line of text in `HOME/keys/master.key`, readable only by the owner's account, apart from the database and the content.
 - Rikuri makes it, from the operating system's random source, the first time it opens a home that has no protected content. It never replaces one, and never makes a new one for a home that already has protected content: a missing key is reported, so that the owner can put the copy back.
 - A file that others can read, or that is not exactly a key, is refused.
+- The file is checked at each start, before each new text is stored, and by health. If it goes wrong while Rikuri runs, new content stops; what is stored can still be read, from the key in memory, so that the owner can save it.
 
 What this means: whoever can read the owner's files can read the content, as §5 says. A copy of the whole home holds both the lock and the key, so a backup of Rikuri must leave `keys/` out and the owner must keep the key's copy elsewhere (S01.10).
 
@@ -93,11 +94,11 @@ This is the private-data boundary for content at rest and the mechanism behind `
 
 ## Data / migration impact
 
-One new migration component, `content`. `rikuri-storage` turns on `secure_delete` for every connection, which changes no stored format. Nothing calls the crate until `rikurid` registers it, so no existing store changes.
+One new migration component, `content`. `rikuri-storage` turns on `secure_delete` for every connection, which changes no stored format. Since the second slice `rikurid` registers it: a home gains the tables and the key file when it is first opened.
 
 ## Rollback or reversal path
 
-Until `rikurid` registers the component, revert the change. After content exists, going back means decrypting and re-storing it. A new cipher is a new format version with old items still readable.
+Revert the change: the build before it opens the home and leaves the content alone, unreadable to it. After content exists, going back means decrypting and re-storing it. A new cipher is a new format version with old items still readable.
 
 ## Follow-up tests
 

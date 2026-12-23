@@ -460,7 +460,7 @@ impl Kernel {
     ) -> Result<Applied, Fail> {
         let write = parse(params(req)?)?;
         let key = client_key(req)?;
-        let content = self.content.get()?;
+        let content = self.content.for_write(&write)?;
         let asked = Asked::Content(content, &write);
         let mut applied = self.consequential(req, &key, asked, |tx, now| {
             self.plan_content(tx, now, &key, content, &write)

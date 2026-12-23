@@ -467,6 +467,15 @@ impl ContentStore {
         Ok(())
     }
 
+    /// Checks that `key_file` still holds this master key and that it and the
+    /// content directory are still the owner's alone. Without that file, what
+    /// is stored from now on is lost when this process ends, so call this
+    /// before each `put`, not only at start.
+    pub fn check_files(&self, key_file: &Path) -> Result<(), ContentError> {
+        key_file::check(key_file, &self.master)?;
+        self.files.check()
+    }
+
     /// The unit's row. An intact unit of another space answers as not found.
     /// The key proves which space that is, so an edited space is reported as
     /// damage; a forgotten unit has no key left to prove it.

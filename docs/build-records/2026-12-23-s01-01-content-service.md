@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.01. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0020](../architecture/adr/0020-content-encryption-and-crypto-shredding.md), ADR 0003, ADR 0005; Stage Plan S01.01, T01.09 (the part without search and projection) |
 | Risk tier | **High-risk**: encryption keys, private data, canonical state, a migration that existing homes receive |
-| Status | In progress |
+| Status | Merged by the owner as [PR 106](https://github.com/rikuripi/Rikuri-PI/pull/106) before the independent review; the review's repair and result follow in [PR 107](https://github.com/rikuripi/Rikuri-PI/pull/107) |
 
 ## 1. Plan — Task Contract
 
@@ -60,6 +60,17 @@
   - Content's health check first ran in a read of its own, which succeeded where the replay had failed and hid that from the store's health. An existing test caught it. It now runs inside the replay's read.
   - The start warning cut off its reason after 64 bytes, before the useful part. A new test caught it.
 
+### Review round 1: one Important finding (repair cycle 1 of 2)
+
+**The key file was checked only at start.** If it was lost, damaged, replaced or shared while `rikurid` ran, health stayed Healthy and `content.put` went on succeeding with the key in memory. After the next stop that content could never be read again. This was in merged code; no real data is known to have been stored with it.
+
+- **Red first:** the test `a_key_problem_that_arises_while_running_is_noticed_before_anything_is_lost`, then the fix.
+- **Fix:** the file, its folder and the content folder are checked before each `content.put` and on `system.health`. A problem refuses new content, and health is Critical at once.
+- **Clarified "Done when":** a problem found *at start* stops all content commands, because there is no key. One that arises *while running* stops new content only. Reading and forgetting go on with the key in memory: that is the owner's last chance to save what is stored.
+- **What stays:** a file lost in the instant between the check and the commit is seen by the next check.
+- **Class:** a condition checked once at start and assumed afterwards. The content folder's permissions were the other case, fixed with it.
+- **Test change after the red commit:** one expected message says "not the key in use" instead of "not the key"; a type alias for Clippy.
+
 ## 4. Verify
 
 Run in this cloud container, which has no live node.
@@ -72,3 +83,20 @@ Run in this cloud container, which has no live node.
 | The key file: once, owner-only, never replaced; a problem stops content only | Pass | `crates/rikuri-content/tests/master_key.rs`, `a_key_problem_stops_content_only_and_says_why` |
 | A wrong effect is refused; drift quarantines | Pass | `src/kernel/content_check_tests.rs`, `the_replay_finds_every_kind_of_drift`, `the_replay_finds_events_that_cannot_have_happened`, `quarantine_stops_content_writes_and_erasing` |
 | An older home gains the tables and stays healthy | Pass | `an_older_home_gains_content_and_stays_healthy` |
+
+- **By hand, real `rikuri` and `rikurid`:** put, restart, show, search of the home for the text (none), then the build at `a6d35eb` on the same home (opens, healthy, creates a task, does not know `content.show`), then this build again: show, forget, `erased: true`, refused, no file left. With `keys/` moved away: the warning and refusals name the missing file, and tasks still read.
+- **Mutants** on the changed lines (`cargo mutants --in-diff`, tests of the four changed packages): 170, 127 caught, 38 unviable, 5 missed. Three are now closed with tests: printing a `content.put` never shows its text, a key path that cannot be looked at is not called missing, and the key file's size limit. Two stay: `|` for `^` on bits that never overlap is the same function, and which directories are synced shows only in a power cut.
+- **Test changes:** those three additions. No existing test was loosened.
+- **CI `Full gate (Ubuntu)`** on `14ce233`, before those three tests: [success](https://github.com/rikuripi/Rikuri-PI/actions/runs/51300121875/job/158472774102).
+- **Not yet proven:** power loss; the macOS run; timing side channels; speed with much content; T01.09 and T01.10 in full.
+- **Independent verifier, round 1** at `b05c083`: **FAIL**, the finding above. Everything else in "Done when" held against the real programs, including 60 random SIGKILLs during forgets, 12 rounds of SIGKILL under six concurrent puts, 260 puts with 121 forgets searched for leftover keys, and four daemons racing to make one key. Its gate passed 15 of 15; its mutation run missed only the two above.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| Recovery copy of the master key; backup without `keys/` | Deferred | S01.10 | Before real data is imported |
+| Health checks that a stored file exists, not that it is intact | Backlog (review nit) | Reading every file on each health call grows with the content. A damaged file is refused when read | S01.10 or T01.20 |
+| With `content_space_key` rows deleted by hand and the key file gone, a new key is made | Backlog (review nit) | Only hand-written SQL reaches it, and that content was already lost | With the next change to `key_file.rs` |
+| A named pipe put in place of a content file makes the daemon wait | Backlog (review nit) | Needs the owner's own account | With the next change to `files.rs` |
+| Forgetting needs some free disk space | Backlog (review nit) | It is reported, and nothing is lost | When space is managed |
