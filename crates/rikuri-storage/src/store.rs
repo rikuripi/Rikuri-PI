@@ -377,9 +377,22 @@ impl Store {
 
     /// Moves every committed change into the database file and empties the
     /// write-ahead log, which otherwise keeps earlier copies of changed
-    /// pages. With `secure_delete` on, content overwritten before this call
-    /// is afterwards in neither file (ADR 0020 §3).
+    /// pages. With `secure_delete` on, a value erased before this call is
+    /// afterwards no longer where it was stored, in either file (ADR 0020 §3).
+    ///
+    /// SQLite can leave copies of a row in unused page space when it moves
+    /// rows between pages, and those are not overwritten. A table whose rows
+    /// must be erasable has to keep them from moving (see `rikuri-content`).
+    /// A failure counts in the store's health as a failed write.
     pub fn clear_log(&self) -> Result<(), StorageError> {
+        let cleared = self.empty_log();
+        if let Some(error) = cleared.as_ref().err().and_then(StoreFailure::store_failure) {
+            self.record(self.clock.now(), false, Outcome::Failed(error));
+        }
+        cleared
+    }
+
+    fn empty_log(&self) -> Result<(), StorageError> {
         self.refuse_reentry()?;
         let conn = self.conn.lock().map_err(|_| StorageError::Poisoned)?;
         let busy: bool = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;

@@ -114,7 +114,8 @@ mod support {
         pub fn tamper(&self, sql: &str) {
             self.sql(&format!(
                 "DROP TRIGGER content_item_erase_only; DROP TRIGGER content_unit_forward_only;
-                 DROP TRIGGER content_space_key_no_update; {sql}"
+                 DROP TRIGGER content_space_key_no_update; DROP TRIGGER content_unit_key_erase_only;
+                 {sql}"
             ))
             .unwrap();
         }
@@ -123,7 +124,8 @@ mod support {
             self.store
                 .read(|tx| -> Result<_, ContentError> {
                     Ok(tx.query_row(
-                        "SELECT wrapped_key FROM content_unit WHERE deletion_unit_id = ?1",
+                        "SELECT substr(sealed, 25) FROM content_unit_key JOIN content_unit ON slot = key_slot
+                         WHERE deletion_unit_id = ?1",
                         params![unit.to_string()],
                         |r| r.get(0),
                     )?)
@@ -131,14 +133,19 @@ mod support {
                 .unwrap()
         }
 
+        /// The database file and its log, as bytes.
+        pub fn database_bytes(&self) -> Vec<u8> {
+            ["rikuri.db", "rikuri.db-wal"]
+                .iter()
+                .flat_map(|f| std::fs::read(self.dir.path().join("state").join(f)).unwrap())
+                .collect()
+        }
+
         /// Whether the database file or its log holds `needle`.
         pub fn database_holds(&self, needle: &[u8]) -> bool {
-            ["rikuri.db", "rikuri.db-wal"].iter().any(|f| {
-                std::fs::read(self.dir.path().join("state").join(f))
-                    .unwrap()
-                    .windows(needle.len())
-                    .any(|w| w == needle)
-            })
+            self.database_bytes()
+                .windows(needle.len())
+                .any(|w| w == needle)
         }
     }
 
@@ -482,6 +489,63 @@ fn editing_any_label_makes_content_unreadable_not_relabelled() {
     assert_eq!(w.get(id).unwrap(), TEXT);
 }
 
+/// Verifier round 1: an edited space read as "not found", with green health.
+#[test]
+fn an_edited_space_is_damage_whoever_asks() {
+    let w = world();
+    let (unit, other_unit) = (w.unit(), w.unit());
+    let id = w.put(unit, TEXT);
+    let other = SpaceId::generate(&w.ids).unwrap();
+    let theirs = NewContent {
+        space_id: other,
+        ..w.new_in(other_unit)
+    };
+    w.try_put(&theirs, TEXT).unwrap();
+    w.tamper("");
+    let damaged = |space: SpaceId, what: &str| {
+        let read = w.store.read(|tx| w.content.materialize(tx, space, id));
+        assert!(
+            matches!(read, Err(ContentError::Corrupt { .. })),
+            "{what}: {read:?}"
+        );
+        assert!(read.unwrap_err().store_failure().is_some());
+    };
+    let set = |table: &str, space: SpaceId| {
+        w.sql(&format!(
+            "UPDATE {table} SET space_id = '{space}' WHERE deletion_unit_id = '{unit}'"
+        ))
+        .unwrap();
+    };
+    set("content_item", other);
+    damaged(w.space, "item, owner");
+    damaged(other, "item, other");
+    set("content_unit", other);
+    damaged(w.space, "both, owner");
+    damaged(other, "both, other");
+    for space in [w.space, other] {
+        let add = w.try_put(
+            &NewContent {
+                space_id: space,
+                ..w.new_in(unit)
+            },
+            TEXT,
+        );
+        assert!(matches!(add, Err(ContentError::Corrupt { .. })), "{add:?}");
+    }
+    let forget = w
+        .store
+        .write(|tx| w.content.forget(tx, T0_TIME, w.space, unit));
+    assert!(
+        matches!(forget, Err(ContentError::Corrupt { .. })),
+        "{forget:?}"
+    );
+    set("content_item", w.space);
+    damaged(w.space, "unit, owner");
+    damaged(other, "unit, other");
+    set("content_unit", w.space);
+    assert_eq!(w.get(id).unwrap(), TEXT);
+}
+
 #[test]
 fn a_unit_key_moved_to_another_unit_or_space_does_not_unwrap() {
     let w = world();
@@ -489,9 +553,9 @@ fn a_unit_key_moved_to_another_unit_or_space_does_not_unwrap() {
     let id = w.put(a, TEXT);
     w.put(b, TEXT);
     w.tamper(&format!(
-        "UPDATE content_unit SET (nonce, wrapped_key) =
-             (SELECT nonce, wrapped_key FROM content_unit WHERE deletion_unit_id = '{b}')
-         WHERE deletion_unit_id = '{a}'"
+        "UPDATE content_unit_key SET sealed = (SELECT sealed FROM content_unit_key
+             WHERE slot = (SELECT key_slot FROM content_unit WHERE deletion_unit_id = '{b}'))
+         WHERE slot = (SELECT key_slot FROM content_unit WHERE deletion_unit_id = '{a}')"
     ));
     is_corrupt(w.get(id), "does not unwrap");
 }
@@ -706,6 +770,58 @@ fn after_a_purge_neither_the_database_nor_its_log_holds_the_key() {
     assert!(w.pending().is_empty());
 }
 
+/// Verifier round 1: with puts and forgets mixed, SQLite's page balancing left
+/// second copies of a key in unused page space, which no later erase reached.
+/// So a key must never have a second copy, even while it is live. The first
+/// two runs (seed, puts in six operations, operations per purge) are known to
+/// have failed then; the row sizes, and so the page layout, repeat exactly.
+#[test]
+fn mixed_puts_and_forgets_never_leave_a_second_copy_of_a_key() {
+    std::thread::scope(|threads| {
+        for (seed, puts, batch) in [(9u64, 4, 100), (45, 3, 50), (1, 4, 50), (2, 5, 10)] {
+            threads.spawn(move || {
+                let w = world();
+                let mut state = seed;
+                let mut roll = |n: usize| {
+                    state = state
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    usize::try_from(state >> 33).unwrap() % n
+                };
+                let mut live: Vec<(DeletionUnitId, Vec<u8>)> = Vec::new();
+                let mut gone: Vec<Vec<u8>> = Vec::new();
+                for round in 0..500 / batch {
+                    for _ in 0..batch {
+                        if live.is_empty() || roll(6) < puts {
+                            let unit = w.unit();
+                            w.put(unit, b"x");
+                            live.push((unit, w.wrapped_key(unit)));
+                        } else {
+                            let (unit, key) = live.swap_remove(roll(live.len()));
+                            w.forget(unit);
+                            gone.push(key);
+                        }
+                    }
+                    assert!(w.content.purge(&w.store).unwrap().failed.is_empty());
+                    w.store.clear_log().unwrap();
+                    let bytes = w.database_bytes();
+                    let mut seen = std::collections::HashMap::new();
+                    for at in bytes.windows(48) {
+                        *seen.entry(at).or_insert(0) += 1;
+                    }
+                    let copies = |k: &Vec<u8>| seen.get(k.as_slice()).copied().unwrap_or(0);
+                    for (unit, key) in &live {
+                        assert_eq!(copies(key), 1, "seed {seed} round {round}: live {unit}");
+                    }
+                    for key in &gone {
+                        assert_eq!(copies(key), 0, "seed {seed} round {round}: a purged key");
+                    }
+                }
+            });
+        }
+    });
+}
+
 #[test]
 fn a_purge_interrupted_after_the_forget_finishes_after_a_restart() {
     let w = world();
@@ -768,7 +884,6 @@ fn raw_sql_cannot_revive_replace_or_delete_a_unit_key_or_item() {
     let (gone, active) = (w.unit(), w.unit());
     let (old, live) = (w.put(gone, TEXT), w.put(active, TEXT));
     w.forget(gone);
-    let key = "format = 1, nonce = zeroblob(24), wrapped_key = zeroblob(48)";
     let erase = "format = NULL, nonce = NULL, ciphertext_hash = NULL";
     let hash = "0".repeat(64);
     let (space, actor) = (w.space, w.actor);
@@ -781,49 +896,51 @@ fn raw_sql_cannot_revive_replace_or_delete_a_unit_key_or_item() {
     };
     let full = format!("1, zeroblob(24), '{hash}'");
     let other = SpaceId::generate(&w.ids).unwrap();
+    w.sql("INSERT INTO content_unit_key (sealed) VALUES (zeroblob(72))")
+        .unwrap();
+    // slots: 1 the forgotten unit's, 2 the active one's, 3 free
+    let unit = |id: DeletionUnitId, rest: &str| {
+        format!("INSERT OR REPLACE INTO content_unit VALUES ('{id}', '{space}', 1, {rest})")
+    };
+    let set = |id: DeletionUnitId, change: &str| {
+        format!("UPDATE content_unit SET {change} WHERE deletion_unit_id = '{id}'")
+    };
     let refused = [
-        format!(
-            "UPDATE content_unit SET {key}, forgotten_at_ms = NULL WHERE deletion_unit_id = '{gone}'"
+        set(gone, "forgotten_at_ms = NULL"),
+        set(gone, "forgotten_at_ms = 5"),
+        set(gone, "forgotten_at_ms = 5, purged_at_ms = 5"),
+        set(gone, "key_slot = 3, purged_at_ms = 5"),
+        set(gone, "key_slot = NULL, format = NULL, purged_at_ms = 5"),
+        set(gone, "format = NULL, purged_at_ms = 5"),
+        set(active, "key_slot = 3"),
+        set(
+            active,
+            "key_slot = NULL, format = NULL, forgotten_at_ms = 5",
         ),
-        format!("UPDATE content_unit SET {key} WHERE deletion_unit_id = '{gone}'"),
-        format!("UPDATE content_unit SET forgotten_at_ms = 5 WHERE deletion_unit_id = '{gone}'"),
-        format!(
-            "UPDATE content_unit SET forgotten_at_ms = 5, purged_at_ms = 5 WHERE deletion_unit_id = '{gone}'"
+        set(active, "purged_at_ms = 5"),
+        set(active, "forgotten_at_ms = 5, purged_at_ms = 5"),
+        set(
+            gone,
+            &format!("deletion_unit_id = '{spare}', purged_at_ms = 5"),
         ),
-        format!("UPDATE content_unit SET {key} WHERE deletion_unit_id = '{active}'"),
-        format!("UPDATE content_unit SET forgotten_at_ms = 5 WHERE deletion_unit_id = '{active}'"),
-        format!("UPDATE content_unit SET purged_at_ms = 5 WHERE deletion_unit_id = '{active}'"),
-        format!(
-            "UPDATE content_unit SET forgotten_at_ms = 5, purged_at_ms = 5, format = NULL, nonce = NULL, wrapped_key = NULL WHERE deletion_unit_id = '{active}'"
-        ),
-        format!(
-            "UPDATE content_unit SET deletion_unit_id = '{spare}', purged_at_ms = 5 WHERE deletion_unit_id = '{gone}'"
-        ),
-        format!(
-            "UPDATE content_unit SET space_id = '{other}', purged_at_ms = 5 WHERE deletion_unit_id = '{gone}'"
-        ),
-        format!(
-            "UPDATE content_unit SET created_at_ms = 5, purged_at_ms = 5 WHERE deletion_unit_id = '{gone}'"
-        ),
+        set(gone, &format!("space_id = '{other}', purged_at_ms = 5")),
+        set(gone, "created_at_ms = 5, purged_at_ms = 5"),
         format!("DELETE FROM content_unit WHERE deletion_unit_id = '{gone}'"),
-        format!(
-            "INSERT OR REPLACE INTO content_unit VALUES ('{gone}', '{space}', 1, 1, zeroblob(24), zeroblob(48), NULL, NULL)"
-        ),
-        format!(
-            "INSERT INTO content_unit VALUES ('{spare}', '{space}', 1, NULL, NULL, NULL, NULL, NULL)"
-        ),
-        format!(
-            "INSERT INTO content_unit VALUES ('{spare}', '{space}', 1, 1, zeroblob(24), zeroblob(48), 1, NULL)"
-        ),
-        format!(
-            "INSERT INTO content_unit VALUES ('{spare}', '{space}', 1, 2, zeroblob(24), zeroblob(48), NULL, NULL)"
-        ),
-        format!(
-            "INSERT INTO content_unit VALUES ('{spare}', '{space}', 1, 1, zeroblob(23), zeroblob(48), NULL, NULL)"
-        ),
-        format!(
-            "INSERT INTO content_unit VALUES ('{spare}', '{space}', 1, 1, zeroblob(24), zeroblob(32), NULL, NULL)"
-        ),
+        unit(gone, "1, 3, NULL, NULL"),
+        unit(spare, "NULL, NULL, NULL, NULL"),
+        unit(spare, "1, NULL, NULL, NULL"),
+        unit(spare, "1, NULL, 5, NULL"),
+        unit(spare, "NULL, 3, NULL, NULL"),
+        unit(spare, "1, 3, NULL, 5"),
+        unit(spare, "2, 3, NULL, NULL"),
+        unit(spare, "1, 2, NULL, NULL"),
+        unit(spare, "1, 4, NULL, NULL"),
+        "UPDATE content_unit_key SET sealed = zeroblob(72) WHERE slot = 2".into(),
+        "UPDATE content_unit_key SET sealed = randomblob(72) WHERE slot = 1".into(),
+        "UPDATE content_unit_key SET slot = 9, sealed = zeroblob(72) WHERE slot = 1".into(),
+        "DELETE FROM content_unit_key WHERE slot = 1".into(),
+        "INSERT OR REPLACE INTO content_unit_key VALUES (2, randomblob(72))".into(),
+        "INSERT INTO content_unit_key (sealed) VALUES (zeroblob(71))".into(),
         format!("UPDATE content_item SET {erase} WHERE content_id = '{live}'"),
         format!(
             "UPDATE content_item SET format = 1, nonce = zeroblob(24), ciphertext_hash = '{hash}' WHERE content_id = '{old}'"
@@ -877,7 +994,7 @@ fn raw_sql_cannot_revive_replace_or_delete_a_unit_key_or_item() {
         "a".repeat(32)
     ))
     .unwrap();
-    w.sql(&format!("INSERT INTO content_unit VALUES ('{spare}', '{space}', 1, 1, zeroblob(24), zeroblob(48), NULL, NULL)")).unwrap();
+    w.sql(&unit(spare, "1, 3, NULL, NULL")).unwrap();
     w.sql(&item(fresh, active, space, &full)).unwrap();
     assert_eq!(w.get(live).unwrap(), TEXT);
 }
@@ -889,12 +1006,33 @@ fn a_purged_unit_stays_as_it_is_and_an_empty_tombstone_cannot_be_deleted() {
     w.forget(unit);
     let delete = format!("DELETE FROM content_unit WHERE deletion_unit_id = '{unit}'");
     assert!(w.sql(&delete).is_err());
+    let rename = format!(
+        "UPDATE content_unit SET deletion_unit_id = '{}', purged_at_ms = 5",
+        w.unit()
+    );
+    assert!(w.sql(&rename).is_err());
     w.content.purge(&w.store).unwrap();
     assert!(w.sql(&delete).is_err());
     for at in ["5", "NULL"] {
         let sql = format!("UPDATE content_unit SET purged_at_ms = {at}");
         assert!(w.sql(&sql).is_err(), "accepted: {sql}");
     }
+}
+
+#[test]
+fn a_unit_whose_key_is_still_there_cannot_be_marked_purged() {
+    let w = world();
+    let unit = w.unit();
+    w.put(unit, TEXT);
+    w.sql("UPDATE content_unit SET forgotten_at_ms = 5")
+        .unwrap();
+    let done = w.content.purge(&w.store).unwrap();
+    assert!(done.units.is_empty());
+    assert_eq!(done.failed.len(), 1);
+    assert_eq!(w.pending(), [unit]);
+    w.sql("UPDATE content_unit_key SET sealed = zeroblob(72)")
+        .unwrap();
+    assert_eq!(w.content.purge(&w.store).unwrap().units, [unit]);
 }
 
 /// On a connection without `recursive_triggers`, REPLACE removes a row
@@ -910,8 +1048,9 @@ fn replace_is_refused_on_any_connection() {
     let (space, actor) = (w.space, w.actor);
     for sql in [
         format!(
-            "INSERT OR REPLACE INTO content_unit VALUES ('{gone}', '{space}', 1, 1, zeroblob(24), zeroblob(48), NULL, NULL)"
+            "INSERT OR REPLACE INTO content_unit VALUES ('{gone}', '{space}', 1, NULL, NULL, 5, NULL)"
         ),
+        "INSERT OR REPLACE INTO content_unit_key VALUES (1, randomblob(72))".into(),
         format!(
             "INSERT OR REPLACE INTO content_space_key VALUES ('{space}', 1, '{}', zeroblob(24), zeroblob(48), 1)",
             "a".repeat(32)
@@ -923,9 +1062,54 @@ fn replace_is_refused_on_any_connection() {
     ] {
         let e = raw.execute_batch(&sql).unwrap_err().to_string();
         assert!(
-            e.contains("never replaced") || e.contains("new content needs"),
+            e.contains("never replaced")
+                || e.contains("only appended")
+                || e.contains("new content needs"),
             "{e}"
         );
     }
     assert_eq!(w.get(id).unwrap(), TEXT);
+}
+
+/// The same property for a key table large enough to have three levels of
+/// pages, where splitting works differently. The rows are written directly:
+/// 30,000 real units would take minutes.
+#[test]
+fn a_large_key_table_never_holds_a_second_copy_either() {
+    let w = world();
+    let key = |i: u64| {
+        let half = blake3::hash(&i.to_le_bytes());
+        [half.as_bytes(), half.as_bytes(), &half.as_bytes()[..8]].concat()
+    };
+    let (rows, step) = (30_000u64, 2_500);
+    for from in (0..rows).step_by(step) {
+        w.store
+            .write(|tx| -> Result<(), ContentError> {
+                for i in from..from + step as u64 {
+                    tx.execute(
+                        "INSERT INTO content_unit_key (sealed) VALUES (?1)",
+                        params![key(i)],
+                    )?;
+                }
+                // every third of all so far, some of them for the first time
+                tx.execute(
+                    "UPDATE content_unit_key SET sealed = zeroblob(72) WHERE slot % 3 = 0",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
+    w.store.clear_log().unwrap();
+    let bytes = w.database_bytes();
+    let mut seen = std::collections::HashMap::new();
+    for at in bytes.windows(8) {
+        *seen.entry(at).or_insert(0u32) += 1;
+    }
+    for i in 0..rows {
+        // a key's first 8 bytes occur three times in it
+        let expected = if (i + 1) % 3 == 0 { 0 } else { 3 };
+        let found = seen.get(&key(i)[..8]).copied().unwrap_or(0);
+        assert_eq!(found, expected, "key {i}");
+    }
 }
