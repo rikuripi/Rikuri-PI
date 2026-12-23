@@ -22,6 +22,7 @@ rikuri-content.workspace = true
 rikuri-domain.workspace = true
 rikuri-knowledge.workspace = true
 rikuri-ledger.workspace = true
+rikuri-sources.workspace = true
 rikuri-storage.workspace = true
 serde.workspace = true
 serde_json.workspace = true

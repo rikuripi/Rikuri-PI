@@ -1002,3 +1002,133 @@ fn scratch_homes_go_under_a_short_tmpdir_with_a_socket_that_fits() -> TestResult
     );
     Ok(())
 }
+
+/// The source writes, each at least once, in an order each can follow.
+const SOURCES: [&str; 5] = [
+    command::SOURCE_CAPTURE,
+    command::MESSAGE_ADD,
+    command::MESSAGE_ADD,
+    command::SOURCE_UPDATE,
+    command::SPAN_CREATE,
+];
+
+/// The request for step `i`, from the answers to the steps before it.
+fn source_request(i: usize, results: &[Value]) -> Request {
+    let id = |step: usize, field: &str| results.get(step).map(|r| r[field].clone());
+    let message = |parent: Option<Value>| {
+        let mut p = json!({"conversation_id": id(0, "conversation_id"), "role": "user",
+                           "source_version_id": id(0, "source_version_id"), "text": TITLE});
+        if let Some(m) = parent {
+            p["parent"] = m;
+        }
+        p
+    };
+    let params = match i {
+        0 => json!({"kind": "chatgpt_conversation", "text": TITLE, "title": TITLE}),
+        1 => message(None),
+        2 => message(id(1, "message_id")),
+        3 => json!({"source_id": id(0, "source_id"), "text": TITLE, "title": TITLE}),
+        _ => json!({"of": id(2, "message_id"), "start": 0, "end": 5}),
+    };
+    Request::new(SOURCES[i], params).with_idempotency_key(&format!("crash-source-{i:02}"))
+}
+
+/// Everything the owner can read of their sources, and every event.
+fn source_state(d: &Daemon) -> TestResult<Value> {
+    let read = |cmd: &str, params: Value| ok(&d.send(&Request::new(cmd, params)), cmd);
+    let list = read(command::SOURCE_LIST, json!({}))?;
+    let mut all = vec![json!(ledger(d)?)];
+    for s in list["sources"].as_array().into_iter().flatten() {
+        let shown = read(command::SOURCE_SHOW, json!({"source_id": s["id"]}))?;
+        let conversation = json!({"conversation_id": shown["conversation"]["id"]});
+        all.push(read(command::MESSAGE_LIST, conversation)?);
+        all.push(shown);
+    }
+    all.push(list);
+    Ok(json!(all))
+}
+
+/// S01.02: SIGKILL at every crash point of every source write. After the
+/// restart there is no change or the whole change, and after the retry one
+/// effect; and the words are nowhere in the home or the log.
+#[test]
+fn s01_02_kill_9_at_every_point_of_every_source_write_then_one_effect() -> TestResult {
+    for &point in CrashPoint::ALL {
+        for target in [
+            command::SOURCE_CAPTURE,
+            command::SOURCE_UPDATE,
+            command::MESSAGE_ADD,
+            command::SPAN_CREATE,
+        ] {
+            source_cell(point, target)?;
+        }
+    }
+    Ok(())
+}
+
+fn source_cell(point: CrashPoint, target: &str) -> TestResult {
+    let at = format!("{point}@{target}");
+    let dir = scratch()?;
+    let home = dir.path().join("home");
+    let mut d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
+    ok(
+        &d.send(&Request::new(command::SYSTEM_INIT, json!({}))),
+        "init",
+    )?;
+    let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+        .with_idempotency_key("source-space");
+    ok(&d.send(&space), "space")?;
+    let mut results = vec![];
+    let mut killed = false;
+    for (i, cmd) in SOURCES.into_iter().enumerate() {
+        let req = source_request(i, &results);
+        if killed || cmd != target {
+            results.push(ok(&d.send(&req), &format!("{at}: step {i}"))?);
+            continue;
+        }
+        killed = true;
+        let before = source_state(&d)?;
+        let lost = send_and_kill(&mut d, &req, point, true)?;
+        assert_eq!(code(&lost), "daemon_unavailable", "{at}: {lost:?}");
+
+        d = Daemon::start(&home, &[])?;
+        assert_clean(&d, &format!("{at} after restart"))?;
+        let found = source_state(&d)?;
+        assert_eq!(found != before, after_commit(point), "{at}: {found}");
+        let retried = d.send(&req);
+        let result = ok(&retried, &format!("{at} retry"))?;
+        assert_eq!(retried.replayed, after_commit(point), "{at}");
+        let applied = source_state(&d)?;
+        if after_commit(point) {
+            assert_eq!(applied, found, "{at}: the replay wrote something");
+        }
+        let again = d.send(&req);
+        assert!(
+            again.replayed && again.result.as_ref() == Some(&result),
+            "{at}: a second retry is not the same replay: {again:?}"
+        );
+        assert_eq!(source_state(&d)?, applied, "{at}");
+        results.push(result);
+    }
+    assert!(killed, "{at}: never reached");
+    let shown = Request::new(
+        command::SPAN_SHOW,
+        json!({"source_span_id": results[4]["source_span_id"]}),
+    );
+    assert_eq!(ok(&d.send(&shown), "span")?["text"], TITLE[..5], "{at}");
+    assert_clean(&d, &format!("{at} at the end"))?;
+    let events = ledger(&d)?;
+    assert_eq!(events.len(), 2 + SOURCES.len(), "{at}");
+    for (e, r) in events[2..].iter().zip(&results) {
+        assert_eq!(e["event_id"], r["event_id"], "{at}");
+    }
+
+    d.kill9()?;
+    for (path, bytes) in files_under(&home)? {
+        let found = bytes.windows(TITLE.len()).any(|w| w == TITLE.as_bytes());
+        assert!(!found, "{at}: the words are in {}", path.display());
+    }
+    let log = d.lines.iter().collect::<Vec<_>>().join("\n");
+    assert!(!log.contains(TITLE), "{at}: the words were logged: {log}");
+    Ok(())
+}

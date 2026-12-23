@@ -175,7 +175,7 @@ pub(crate) fn check(
 }
 
 /// The unit's row and all its items must be exactly these.
-fn rows(
+pub(super) fn rows(
     tx: &Tx<'_>,
     unit: &UnitRow,
     items: &[ItemRow],

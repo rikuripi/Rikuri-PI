@@ -303,6 +303,20 @@ pub fn list_messages(
     Ok(out)
 }
 
+/// How many messages a conversation has: also the ordinal of its last one.
+pub fn message_count(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    conversation: ConversationId,
+) -> Result<u32, SourceError> {
+    get_conversation(tx, scope, conversation)?;
+    Ok(tx.query_row(
+        "SELECT COALESCE(max(ordinal), 0) FROM message WHERE conversation_id = ?1",
+        params![conversation.to_string()],
+        |r| r.get(0),
+    )?)
+}
+
 /// A span of the scope.
 pub fn get_span(
     tx: &Tx<'_>,
@@ -311,6 +325,45 @@ pub fn get_span(
 ) -> Result<SourceSpan, SourceError> {
     let sql = "SELECT * FROM source_span WHERE source_span_id = ?1";
     find(tx, scope, "span", sql, &id, span_row)
+}
+
+/// A row given to [`audit`].
+#[derive(Debug)]
+pub enum AuditRow {
+    Source(Source),
+    Version(SourceVersion),
+    Conversation(Conversation),
+    Message(Message),
+    Span(SourceSpan),
+}
+
+/// Gives every row of every space to `each`: for the daemon's check of state
+/// against history.
+pub fn audit(tx: &Tx<'_>, mut each: impl FnMut(AuditRow)) -> Result<(), SourceError> {
+    type Decode = fn(&Row<'_>) -> Result<AuditRow, SourceError>;
+    let tables: [(&str, Decode); 5] = [
+        (SOURCES, |r| source_row(r).map(AuditRow::Source)),
+        ("SELECT * FROM source_version", |r| {
+            version_row(r).map(AuditRow::Version)
+        }),
+        ("SELECT * FROM conversation", |r| {
+            conversation_row(r).map(AuditRow::Conversation)
+        }),
+        ("SELECT * FROM message", |r| {
+            message_row(r).map(AuditRow::Message)
+        }),
+        ("SELECT * FROM source_span", |r| {
+            span_row(r).map(AuditRow::Span)
+        }),
+    ];
+    for (sql, decode) in tables {
+        let mut stmt = tx.prepare(sql)?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            each(decode(r)?);
+        }
+    }
+    Ok(())
 }
 
 // -------------------------------------------------------------- writes
@@ -556,11 +609,7 @@ impl Writer<'_, '_> {
                 ));
             }
         }
-        let ordinal: u32 = self.tx.query_row(
-            "SELECT COALESCE(max(ordinal), 0) + 1 FROM message WHERE conversation_id = ?1",
-            params![conversation.id.to_string()],
-            |r| r.get(0),
-        )?;
+        let ordinal = message_count(self.tx, self.scope, conversation.id)? + 1;
         let content_id = self.put(
             source.space_id,
             source.deletion_unit_id,

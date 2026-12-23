@@ -756,6 +756,7 @@ dependencies = [
  "rikuri-domain",
  "rikuri-knowledge",
  "rikuri-ledger",
+ "rikuri-sources",
  "rikuri-storage",
  "rikuri-testkit",
  "serde",
