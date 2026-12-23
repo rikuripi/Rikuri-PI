@@ -72,3 +72,9 @@ Run in this cloud container, which has no live node.
 | The key file: once, owner-only, never replaced; a problem stops content only | Pass | `crates/rikuri-content/tests/master_key.rs`, `a_key_problem_stops_content_only_and_says_why` |
 | A wrong effect is refused; drift quarantines | Pass | `src/kernel/content_check_tests.rs`, `the_replay_finds_every_kind_of_drift`, `the_replay_finds_events_that_cannot_have_happened`, `quarantine_stops_content_writes_and_erasing` |
 | An older home gains the tables and stays healthy | Pass | `an_older_home_gains_content_and_stays_healthy` |
+
+- **By hand, real `rikuri` and `rikurid`:** put, restart, show, search of the home for the text (none), then the build at `a6d35eb` on the same home (opens, healthy, creates a task, does not know `content.show`), then this build again: show, forget, `erased: true`, refused, no file left. With `keys/` moved away: the warning and refusals name the missing file, and tasks still read.
+- **Mutants** on the changed lines (`cargo mutants --in-diff`, tests of the four changed packages): 170, 127 caught, 38 unviable, 5 missed. Three are now closed with tests: printing a `content.put` never shows its text, a key path that cannot be looked at is not called missing, and the key file's size limit. Two stay: `|` for `^` on bits that never overlap is the same function, and which directories are synced shows only in a power cut.
+- **Test changes:** those three additions. No existing test was loosened.
+- **CI `Full gate (Ubuntu)`** on `14ce233`, before those three tests: [success](https://github.com/rikuripi/Rikuri-PI/actions/runs/51300121875/job/158472774102).
+- **Not yet proven:** power loss; the macOS run; timing side channels; speed with much content; T01.09 and T01.10 in full.

@@ -516,4 +516,16 @@ mod tests {
         );
         assert!("passed".parse::<Outcome>().is_err());
     }
+
+    #[test]
+    fn printing_a_content_put_never_shows_the_text() {
+        let p = ContentPut {
+            text: "secret".into(),
+            privacy_class: None,
+        };
+        assert_eq!(
+            format!("{p:?}"),
+            "ContentPut { bytes: 6, privacy_class: None, .. }"
+        );
+    }
 }
