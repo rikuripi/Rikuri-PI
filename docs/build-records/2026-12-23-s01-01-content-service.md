@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.01. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0020](../architecture/adr/0020-content-encryption-and-crypto-shredding.md), ADR 0003, ADR 0005; Stage Plan S01.01, T01.09 (the part without search and projection) |
 | Risk tier | **High-risk**: encryption keys, private data, canonical state, a migration that existing homes receive |
-| Status | Merged by the owner as [PR 106](https://github.com/rikuripi/Rikuri-PI/pull/106) before the independent review; the review's repair and result follow in [PR 107](https://github.com/rikuripi/Rikuri-PI/pull/107) |
+| Status | Merged by the owner as [PR 106](https://github.com/rikuripi/Rikuri-PI/pull/106) before the independent review, then [PR 107](https://github.com/rikuripi/Rikuri-PI/pull/107) with the review's repair. Review round 2 passed. S01.01 is not complete: see "Not yet proven" |
 
 ## 1. Plan — Task Contract
 
@@ -90,6 +90,16 @@ Run in this cloud container, which has no live node.
 - **CI `Full gate (Ubuntu)`** on `14ce233`, before those three tests: [success](https://github.com/rikuripi/Rikuri-PI/actions/runs/51300121875/job/158472774102).
 - **Not yet proven:** power loss; the macOS run; timing side channels; speed with much content; T01.09 and T01.10 in full.
 - **Independent verifier, round 1** at `b05c083`: **FAIL**, the finding above. Everything else in "Done when" held against the real programs, including 60 random SIGKILLs during forgets, 12 rounds of SIGKILL under six concurrent puts, 260 puts with 121 forgets searched for leftover keys, and four daemons racing to make one key. Its gate passed 15 of 15; its mutation run missed only the two above.
+- **After the fix**, at `f261712`: `scripts/quality/full-gate.sh` `RESULT: PASS (15 steps)`; CI `Full gate (Ubuntu)` [success](https://github.com/rikuripi/Rikuri-PI/actions/runs/51364698160/job/158693735442); 9 mutants on the fix's lines, 5 caught, 4 unviable, none missed.
+- **Independent verifier, round 2** at `f261712`: **PASS**, no Important finding open. It repeated each way of losing or spoiling the key file with the real programs, confirmed that the red commit fails for the right reason, and found the clarified "Done when" sound. The owner merged PR 107 while this pass was running; what was merged is what it checked.
+
+## 5. Close Out
+
+- **Outcome:** the owner can store a private text in Rikuri, read it back, and make it unreadable for good.
+- **Limits used:** one repair cycle of two, two review rounds of two.
+- **Safety:** existing homes gain the content tables and a key file when first opened by this build. No live node was involved. Losing `keys/master.key` still loses the content, so real data waits for the recovery copy (S01.10).
+- **Artifacts:** scratch clones, homes and mutation output were outside the repository.
+- **Next:** the recovery copy of the master key (S01.10) before any real import; S01.02 sources can go on beside it.
 
 ## Skipped / Deferred — visible, never silent
 
@@ -100,3 +110,5 @@ Run in this cloud container, which has no live node.
 | With `content_space_key` rows deleted by hand and the key file gone, a new key is made | Backlog (review nit) | Only hand-written SQL reaches it, and that content was already lost | With the next change to `key_file.rs` |
 | A named pipe put in place of a content file makes the daemon wait | Backlog (review nit) | Needs the owner's own account | With the next change to `files.rs` |
 | Forgetting needs some free disk space | Backlog (review nit) | It is reported, and nothing is lost | When space is managed |
+| A retry of a stored `content.put` is refused while the key file is bad | Backlog (review nit) | It is marked retryable, and gives the first answer once the file is back | With the next change to `kernel/content.rs` |
+| On a home with no content, a lost key file is reported as if content needed it | Backlog (review nit) | Wording only; a restart makes a new key | Same |
