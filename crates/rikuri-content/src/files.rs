@@ -258,4 +258,13 @@ mod tests {
         assert_eq!(fs::read(&mine).unwrap(), b"mine");
         assert_eq!(fs::read(&temp).unwrap(), b"mine too");
     }
+
+    #[test]
+    fn a_failed_later_step_is_reported_and_undoes_the_one_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let (taken, temp) = (dir.path().join("taken"), dir.path().join("temp"));
+        fs::create_dir(&taken).unwrap(); // a file cannot be renamed over it
+        assert!(write_durably(dir.path(), &temp, &taken, b"new").is_err());
+        assert!(taken.is_dir() && !temp.exists());
+    }
 }
