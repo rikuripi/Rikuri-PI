@@ -105,6 +105,11 @@ pub enum StorageError {
     Reentrant,
 
     #[error(
+        "the database's log could not be emptied because something else is reading the database; try again"
+    )]
+    LogBusy,
+
+    #[error(
         "{path} is already open by another store (another rikurid?); a database has one writer"
     )]
     InUse { path: String },

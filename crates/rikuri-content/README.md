@@ -1,0 +1,96 @@
+# rikuri-content — Module Contract
+
+Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templates_v1.1.md#template-c--module-contract). Stage Plan item S01.01, first slice (library).
+
+## Purpose
+
+Keeps sensitive content encrypted on disk, one key per deletion unit, and makes forgetting a unit real by erasing that key ([ADR 0020](../../docs/architecture/adr/0020-content-encryption-and-crypto-shredding.md)).
+
+## Owns
+
+- The `content` tables: `content_space_key`, `content_unit` (the key registry; a forgotten unit's row is its tombstone) and `content_item`.
+- The encrypted content directory: one owner-only ciphertext file per item, named `<content ID>.blob`.
+- The key hierarchy (master key → space key → deletion-unit key), wrapping, nonces, and what each ciphertext is bound to.
+- The lifecycle: `put`, `materialize`, `forget`, `purge`.
+
+## Must not own
+
+- The master key's storage. The caller supplies it.
+- Who may read or forget. The caller decides; this crate checks only that the content belongs to the space the caller names.
+- Ledger events, idempotency, the command boundary (`rikurid`).
+- Removing indexes, projections, claims or other rows made from the content (their owners, S01.07, S01.08, S01.10).
+- Backups and restore (ADR 0014, S01.10, S01.11).
+
+## Trust level / boundary
+
+Trusted kernel code inside `rikurid`. It does not trust what is on disk: a file, row or wrapped key that is not exactly what was stored is `Corrupt`. Decrypted content is data and carries no authority.
+
+## Canonical data touched
+
+Its three tables and its directory. Migration `content` v1. Until `rikurid` registers it, no database has these tables and v1 may be edited in place.
+
+## Public contracts / interfaces
+
+- `ContentStore::open(dir, master key)`; `open_with` takes another `Cipher`, for tests.
+- `put(tx, ids, now, NewContent, bytes)` → `ContentRef`. Makes the space's and unit's keys on first use. At most 64 MiB.
+- `materialize(tx, space, content ID)` → `Plaintext` (bytes, author, privacy class).
+- `forget(tx, now, space, unit)` → `Forgotten { at, items, newly }`. Repeatable. A unit that never held content gets a tombstone too; the caller checks that the ID is a real unit.
+- `purge(store)` → `Purged { units, failed }`. Call it after a forget commits and once at start.
+- `pending_purge(tx)`, `orphans(tx)`.
+- `MIGRATIONS`, `ContentError`, `Cipher`, `XChaCha`, `SecretKey`.
+
+`put`, `materialize` and `forget` take the caller's `Tx`, so they commit with the caller's state and event.
+
+## Allowed dependencies
+
+`rikuri-domain`, `rikuri-storage`, `blake3`, `chacha20poly1305`, `getrandom`, `zeroize` (approved by the owner 2026-12-23, [review](../../docs/build-records/evidence/2026-12-23-s01-01/dependency-review.md)), `thiserror`. Only `src/cipher.rs` uses the cipher and random source.
+
+## Forbidden dependencies
+
+`rikurid`, `rikuri-ledger`, `rikuri-knowledge`, any network, async runtime or provider crate.
+
+## Failure and degraded behavior
+
+- Every failure is a typed `ContentError` with no content or key in it.
+- A crash or rollback after a file is written leaves an orphan file: encrypted, unreferenced, listed by `orphans`, never deleted.
+- A crash between `forget` and the end of `purge` leaves the unit in `pending_purge`. Its content is already unreadable; the next purge finishes.
+- A file that cannot be deleted keeps its unit pending and does not stop the others.
+- Another process reading the database during a purge gives `LogBusy`; nothing is marked purged.
+- The wrong master key is `WrongMasterKey`, not `Corrupt`.
+
+## Health / last-success signal
+
+Operations run in the store's transactions, so failures of the disk, keys, randomness or stored data count in `Store::health()`, and refusals do not. `pending_purge` not emptying means something forgotten is still on disk. File deletion happens outside a transaction, so its failures are reported only by `Purged::failed` and `pending_purge`. `rikurid` must show both when it calls this crate.
+
+## Architecture / ADR links
+
+- Architecture §8, §21, §21.3. [ADR 0020](../../docs/architecture/adr/0020-content-encryption-and-crypto-shredding.md), [ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) §2, [ADR 0004](../../docs/architecture/adr/0004-foundation-threat-model-assumptions.md) rule 8.
+
+## Threat / control links
+
+- Threat: content read from a copied disk or database. Control: encryption, no plaintext hash. Test: `nothing_on_disk_holds_the_text_or_a_hash_of_it`.
+- Threat: a file or row is changed, swapped or relabelled. Control: authenticated labels, ciphertext hash. Tests: `a_damaged_swapped_or_missing_file_is_refused`, `a_swapped_file_is_refused_even_with_its_row_edited_to_match`, `editing_any_label_makes_content_unreadable_not_relabelled`, `a_unit_key_moved_to_another_unit_or_space_does_not_unwrap`.
+- Threat: a forgotten key survives in the database's free space or log. Control: `secure_delete`, `Store::clear_log`. Test: `after_a_purge_neither_the_database_nor_its_log_holds_the_key`.
+- Threat: forgotten content comes back. Control: one-way schema triggers. Tests: `raw_sql_cannot_revive_replace_or_delete_a_unit_key_or_item`, `a_forgotten_unit_cannot_be_read_or_added_to_and_others_are_untouched`.
+- Threat: a crash half-forgets. Control: one transaction, then a repeatable purge. Tests: `a_rolled_back_forget_forgets_nothing`, `a_purge_interrupted_after_the_forget_finishes_after_a_restart`.
+- Threat: content of another space is read or revealed. Control: the space is part of every lookup. Test: `another_space_cannot_read_add_to_or_forget_a_unit`.
+
+## Required tests
+
+- [x] unit and contract — `tests/content_contract.rs`
+- [x] published cipher vector — `the_cipher_matches_the_published_vector_and_refuses_every_changed_byte`
+- [x] property — `what_is_stored_reads_back`
+- [ ] through `rikurid`, with crash points and kill -9 — next slice
+- [ ] T01.09, T01.10 — need search, projection and backup
+
+## Documentation / help entry points
+
+This file; ADR 0020; rustdoc.
+
+## Known limitations / explicit debt
+
+- **No production caller yet.** This crate is not complete until `rikurid` uses it.
+- No master-key change (rotation). The schema refuses it; it needs a migration and comes with backup and recovery (S01.10).
+- Memory wiping is best effort: keys and plaintext are wiped when dropped, but copies the compiler or the operating system made (registers, swap) are not.
+- Out of reach of `purge`: filesystem snapshots, blocks an SSD has retired, copies outside Rikuri (ADR 0020 §5).
+- Owner-only permissions are enforced on Unix only, as in `rikuri-storage`.

@@ -1,0 +1,140 @@
+//! Ciphertext files: one per content item, owner-only, durable before
+//! anything refers to them.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
+
+use rikuri_domain::ContentId;
+
+use crate::ContentError;
+
+const SUFFIX: &str = ".blob";
+const TEMP_SUFFIX: &str = ".tmp";
+
+#[derive(Debug)]
+pub(crate) struct BlobDir(PathBuf);
+
+fn io(path: &Path, source: std::io::Error) -> ContentError {
+    ContentError::Io {
+        path: path.display().to_string(),
+        source,
+    }
+}
+
+/// The content ID a file name stands for, if it is one of ours.
+pub(crate) fn content_id_of(name: &str) -> Option<ContentId> {
+    name.strip_suffix(SUFFIX)?.parse().ok()
+}
+
+impl BlobDir {
+    pub(crate) fn open(dir: &Path) -> Result<BlobDir, ContentError> {
+        if !dir.exists() {
+            let mut builder = fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder.create(dir).map_err(|e| io(dir, e))?;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(dir)
+                .map_err(|e| io(dir, e))?
+                .permissions()
+                .mode();
+            if mode & 0o077 != 0 {
+                return Err(io(
+                    dir,
+                    std::io::Error::new(
+                        ErrorKind::PermissionDenied,
+                        "group or others can access the content directory; Rikuri requires owner-only (chmod 700)",
+                    ),
+                ));
+            }
+        }
+        Ok(BlobDir(dir.to_path_buf()))
+    }
+
+    fn path(&self, id: ContentId) -> PathBuf {
+        self.0.join(format!("{id}{SUFFIX}"))
+    }
+
+    /// Writes a new file and returns once it would survive a power loss:
+    /// temporary name, sync, rename, directory sync. Never replaces a file.
+    pub(crate) fn write(&self, id: ContentId, bytes: &[u8]) -> Result<(), ContentError> {
+        let path = self.path(id);
+        if path.exists() {
+            return Err(io(&path, ErrorKind::AlreadyExists.into()));
+        }
+        let temp = self.0.join(format!("{id}{TEMP_SUFFIX}"));
+        let written = write_new(&temp, bytes)
+            .and_then(|()| fs::rename(&temp, &path))
+            .and_then(|()| self.sync());
+        if let Err(e) = written {
+            // this call made them; a failed cleanup leaves an orphan, listed
+            let _ = fs::remove_file(&temp);
+            let _ = fs::remove_file(&path);
+            return Err(io(&path, e));
+        }
+        Ok(())
+    }
+
+    /// The file's bytes, or `None` if it is missing or longer than `max`.
+    pub(crate) fn read(&self, id: ContentId, max: usize) -> Result<Option<Vec<u8>>, ContentError> {
+        let path = self.path(id);
+        let file = match File::open(&path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(io(&path, e)),
+        };
+        let mut bytes = Vec::new();
+        file.take(max as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| io(&path, e))?;
+        Ok((bytes.len() <= max).then_some(bytes))
+    }
+
+    /// Deletes the files that exist and makes that durable.
+    pub(crate) fn remove(&self, ids: &[ContentId]) -> Result<(), ContentError> {
+        for id in ids {
+            let path = self.path(*id);
+            match fs::remove_file(&path) {
+                Err(e) if e.kind() != ErrorKind::NotFound => return Err(io(&path, e)),
+                _ => {}
+            }
+        }
+        self.sync().map_err(|e| io(&self.0, e))
+    }
+
+    /// Every name in the directory, sorted.
+    pub(crate) fn list(&self) -> Result<Vec<String>, ContentError> {
+        let mut names = Vec::new();
+        for entry in fs::read_dir(&self.0).map_err(|e| io(&self.0, e))? {
+            let entry = entry.map_err(|e| io(&self.0, e))?;
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    fn sync(&self) -> std::io::Result<()> {
+        File::open(&self.0)?.sync_all()
+    }
+}
+
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
