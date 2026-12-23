@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.01. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0020](../architecture/adr/0020-content-encryption-and-crypto-shredding.md) (proposed here); Architecture §21.3; Stage Plan S01.01, S01.12, T01.09, T01.10 |
 | Risk tier | **High-risk**: private data, deletion, a migration, a new third-party dependency |
-| Status | Slice merged by the owner 2026-12-23 ([PR 103](https://github.com/rikuripi/Rikuri-PI/pull/103)); the fixes from review are in the follow-up pull request |
+| Status | Slice merged by the owner 2026-12-23 ([PR 103](https://github.com/rikuripi/Rikuri-PI/pull/103)); the fixes from review merged the same day ([PR 104](https://github.com/rikuripi/Rikuri-PI/pull/104)). Slice DONE; S01.01 stays open |
 
 ## 1. Plan — Task Contract
 
@@ -66,7 +66,7 @@ Also from that pass: `clear_log` failures now count in the store's health; new d
 - **Red first:** the failing tests are the commit before the fix ([red run](evidence/2026-12-23-s01-01/red-run-verifier-1.txt)). My first version of the residue test passed on the defective code. A search over seeds found two runs that fail, and those are the fixed seeds.
 - **The stronger check:** the test now requires every live key to be in the raw file exactly once, so a stray copy is seen before anything is forgotten.
 - **Class:** "erased" was assumed from a setting and tested in one order of operations only.
-- **Test changes after the red commit, with reasons:** the helper that reads a wrapped key and the raw-SQL cases follow the new table; the table-size, unerased-key and renamed-tombstone tests were added. None was loosened.
+- **Test changes after the red commit, with reasons:** the helper that reads a wrapped key and the raw-SQL cases follow the new table; the table-size, unerased-key and renamed-tombstone tests were added. One raw-SQL case is no longer refused: marking a unit forgotten without erasing its key, because the key now lives in another table. `purge` then refuses to call the unit purged. Nothing else was loosened.
 
 ## 4. Verify
 
@@ -87,12 +87,16 @@ Run in this cloud container, which has no live node.
 - **Full gate, first version:** `scripts/quality/full-gate.sh` on this change, in this container: `RESULT: PASS (15 steps)`, exit 0. Afterwards one stray empty scratch file was removed and this record updated; no code changed. CI runs it again on the pull request.
 - **Full gate, with the fixes:** `RESULT: PASS (15 steps)`, exit 0; only this line was written afterwards.
 - **Independent verifier, round 1** at `e89a629`: **FAIL**, two Important findings (defects 1 and 2). Gate 15 of 15, no other Important finding.
-- **Independent verifier, round 2:** (pending)
+- **Independent verifier, round 2** at `f8f7140`: **PASS**, no Important finding open. Its own workload, 600 runs of 700 operations: no residue on the fixed code, and still found on the red commit. Gate 15 of 15. CI `Full gate (Ubuntu)`: [success](https://github.com/rikuripi/Rikuri-PI/actions/runs/51288453842/job/158433287901). The owner merged while this pass was running
 - **Not yet proven:** kill -9 and crash points (no daemon command yet); power loss; the macOS run; timing side channels; speed on the reference machine; T01.09 and T01.10 in full.
 
 ## 5. Close Out
 
-(pending)
+- **Outcome:** content can be stored encrypted and forgotten for good, by a library that nothing calls yet.
+- **Limits used:** one repair cycle of two, two review rounds of two.
+- **Safety:** no data was stored by either version. No live node was involved.
+- **Artifacts:** scratch clones, sweeps and mutation output were outside the repository.
+- **Next:** the `rikurid` slice. It starts with the owner's answer on where the master key is kept.
 
 ## Skipped / Deferred / Resequenced — visible, never silent
 
@@ -101,3 +105,4 @@ Run in this cloud container, which has no live node.
 | `rikurid` commands, events, crash points, health, and the master key's home | Deferred | Next slice of S01.01; the key's home is an owner question | Henry Chen | After this merges |
 | Master-key change and recovery copy | Deferred | Belongs with backup | Henry Chen | S01.10, before real data is imported |
 | Items over 64 MiB | Deferred | Needs a chunked format; no Stage 01 source needs it so far | Henry Chen | A real import that hits the limit |
+| Schema refuses a zero or negative key slot | Backlog, next slice | Found in review round 2. `content_unit_key` refuses an out-of-order positive slot only, so ADR 0020 §3's "the schema enforces each of these" is not complete. Only hand-written SQL can reach it; the crate never names a slot | Henry Chen | With the `rikurid` slice, before the migration is registered |
