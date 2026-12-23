@@ -38,12 +38,15 @@ pub enum ContentError {
     WrongMasterKey,
     /// Content is protected by a master key whose file is gone.
     #[error(
-        "the master key file {path} is missing, and stored content needs it; put your copy back"
+        "the master key file {path} is missing, and stored content needs it; put it back from your spare key"
     )]
     MasterKeyMissing { path: String },
     /// The master key's file cannot be used.
     #[error("the master key file {path} is refused: {reason}")]
     MasterKeyFile { path: String, reason: &'static str },
+    /// A spare key cannot be saved or used.
+    #[error("the spare key {path} is refused: {reason}")]
+    SpareKey { path: String, reason: &'static str },
     /// A stored key, row or file fails its check: damaged, swapped or edited.
     #[error("stored content is invalid ({what}): {reason}")]
     Corrupt { what: String, reason: &'static str },
@@ -79,6 +82,7 @@ impl StoreFailure for ContentError {
             | ContentError::Corrupt { .. } => Some(bounded(&self.to_string())),
             ContentError::TooLarge { .. }
             | ContentError::NotFound { .. }
+            | ContentError::SpareKey { .. }
             | ContentError::Forgotten { .. } => None,
         }
     }

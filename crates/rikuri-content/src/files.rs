@@ -79,6 +79,11 @@ pub(crate) fn check_owner_only(dir: &Path) -> Result<(), ContentError> {
 }
 
 impl BlobDir {
+    /// For checking keys only: there are no files behind it.
+    pub(crate) fn none() -> BlobDir {
+        BlobDir(PathBuf::new())
+    }
+
     pub(crate) fn check(&self) -> Result<(), ContentError> {
         check_owner_only(&self.0)
     }
@@ -151,25 +156,53 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 /// Writes `path` in `dir` through `temp`: synced, renamed, directory synced.
-/// A failure removes what this call made.
+/// A failure removes only what this call made.
 pub(crate) fn write_durably(
     dir: &Path,
     temp: &Path,
     path: &Path,
     bytes: &[u8],
 ) -> Result<(), ContentError> {
-    let written = write_new(temp, bytes)
-        .and_then(|()| fs::rename(temp, path))
-        .and_then(|()| sync_dir(dir));
-    if let Err(e) = written {
-        // this call made them; a failed cleanup leaves an orphan, listed
-        let _ = fs::remove_file(temp);
-        let _ = fs::remove_file(path);
-        return Err(io(path, e));
-    }
-    Ok(())
+    write_new(temp, bytes)
+        .and_then(|()| undo(temp, fs::rename(temp, path)))
+        .and_then(|()| undo(path, sync_dir(dir)))
+        .map_err(|e| io(path, e))
 }
 
+/// Removes `made`, which the caller just made, if the step after it failed.
+/// If that fails too, a file is left: an orphan, listed.
+fn undo(made: &Path, step: std::io::Result<()>) -> std::io::Result<()> {
+    if step.is_err() {
+        let _ = fs::remove_file(made);
+    }
+    step
+}
+
+/// Writes a file that must not exist yet, synced with its directory. A
+/// failure removes only what this call made.
+pub(crate) fn create_durably(path: &Path, bytes: &[u8]) -> Result<(), ContentError> {
+    write_new(path, bytes)
+        .and_then(|()| undo(path, sync_dir(parent(path))))
+        .map_err(|e| io(path, e))
+}
+
+/// Renames `from` to `to`, durably.
+pub(crate) fn move_durably(from: &Path, to: &Path) -> Result<(), ContentError> {
+    fs::rename(from, to)
+        .and_then(|()| sync_dir(parent(to)))
+        .map_err(|e| io(from, e))
+}
+
+/// The directory `path` is in.
+pub(crate) fn parent(path: &Path) -> &Path {
+    match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    }
+}
+
+/// Creates `path`, never replacing one. Only once it is created does a
+/// failure remove it.
 fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -179,6 +212,59 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         options.mode(0o600);
     }
     let mut file = options.open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
+    undo(path, file.write_all(bytes).and_then(|()| file.sync_all()))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    const CHILD: &str = "RIKURI_TEST_OUT_OF_FILES";
+    const NAME: &str = "files::tests::a_failed_open_deletes_nothing";
+
+    /// The open fails for want of a file handle, with the file there. Runs
+    /// itself again under a small limit, so no other test is starved.
+    #[test]
+    fn a_failed_open_deletes_nothing() {
+        if std::env::var_os(CHILD).is_none() {
+            let out = Command::new("sh")
+                .args(["-c", "ulimit -n 64 && exec \"$0\" --exact \"$1\""])
+                .arg(std::env::current_exe().unwrap())
+                .arg(NAME)
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "{said}");
+            assert!(said.contains("1 passed"), "{said}");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (mine, temp) = (dir.path().join("mine"), dir.path().join("temp"));
+        fs::write(&mine, "mine").unwrap();
+        fs::write(&temp, "mine too").unwrap();
+        let mut held = vec![];
+        while let Ok(f) = File::open("/dev/null") {
+            held.push(f);
+        }
+        let created = create_durably(&mine, b"new");
+        let written = write_durably(dir.path(), &temp, &mine, b"new");
+        drop(held);
+        for r in [created, written] {
+            let e = r.unwrap_err().to_string();
+            assert!(e.contains("open files"), "{e}");
+        }
+        assert_eq!(fs::read(&mine).unwrap(), b"mine");
+        assert_eq!(fs::read(&temp).unwrap(), b"mine too");
+    }
+
+    #[test]
+    fn a_failed_later_step_is_reported_and_undoes_the_one_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let (taken, temp) = (dir.path().join("taken"), dir.path().join("temp"));
+        fs::create_dir(&taken).unwrap(); // a file cannot be renamed over it
+        assert!(write_durably(dir.path(), &temp, &taken, b"new").is_err());
+        assert!(taken.is_dir() && !temp.exists());
+    }
 }
