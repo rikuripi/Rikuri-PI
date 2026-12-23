@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.02. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0017](../architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) §2, §7 (clarified here), [ADR 0020](../architecture/adr/0020-content-encryption-and-crypto-shredding.md); Architecture §19.1, §20.1, §20.3.1, §21–22; PRD KNOW-001 |
 | Risk tier | **High-risk**: canonical state, private data, a migration |
-| Status | In progress |
+| Status | Built; independent check next |
 
 ## 1. Plan — Task Contract
 
@@ -72,6 +72,7 @@ Run in this cloud container, which has no live node.
 | Another space | Pass | `another_space_looks_exactly_like_nothing`, `lists_apply_the_scope_before_the_limit_and_page_by_id` |
 | Schema refusals | Pass | `no_row_can_be_changed_deleted_or_replaced`, `the_schema_refuses_links_that_do_not_belong_together` |
 
-- **Rust mutants** on the changed lines (`cargo mutants --in-diff`): 99, 54 caught, 43 unviable, 2 missed, both in `Debug` output that leaves text out. The test now looks at each type.
+- **Rust mutants** on the changed lines (`cargo mutants --in-diff`): 99, 54 caught, 43 unviable, 2 missed, both in `Debug` output that leaves text out. The test now looks at each type, and those mutants are caught.
 - **Schema mutants:** 48, each trigger, CHECK, UNIQUE, foreign key and trigger clause removed alone: 46 caught. Two stay: the UNIQUE on a version's and a message's number repeats what the numbering trigger refuses, and is kept because it is the index that ordered reads use.
+- **Full gate:** `scripts/quality/full-gate.sh` in this container: `RESULT: PASS (15 steps)`, exit 0. Only this record changed afterwards.
 - **Not yet proven:** use through `rikurid`, kill -9 and crash points; power loss; the macOS run; speed with a real export; T01.06, T01.13 and T01.17.
