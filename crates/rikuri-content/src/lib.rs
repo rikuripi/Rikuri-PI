@@ -15,12 +15,14 @@ mod files;
 mod key_file;
 mod rows;
 mod schema;
+mod spare;
 
 pub use cipher::{Cipher, KEY_BYTES, NONCE_BYTES, SecretKey, TAG_BYTES, XChaCha};
 pub use error::ContentError;
 pub use key_file::master_key;
 pub use rows::{AuditRow, ItemRow, UnitRow, audit, has_space_key, item, items, unit};
 pub use schema::MIGRATIONS;
+pub use spare::{Restored, check_spare, restore_spare, save_spare, spare_was_saved};
 
 use std::path::Path;
 
@@ -153,6 +155,16 @@ impl ContentStore {
     /// group or others can access is refused.
     pub fn open(dir: &Path, master: SecretKey) -> Result<ContentStore, ContentError> {
         ContentStore::open_with(dir, master, Box::new(XChaCha))
+    }
+
+    /// For checking `master` against the stored keys, without the content.
+    pub(crate) fn without_files(master: SecretKey) -> ContentStore {
+        ContentStore {
+            files: BlobDir::none(),
+            master_id: master_key_id(&master),
+            master,
+            cipher: Box::new(XChaCha),
+        }
     }
 
     /// [`ContentStore::open`] with another cipher. For tests that make

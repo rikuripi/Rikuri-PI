@@ -533,7 +533,10 @@ fn a_lost_file_is_critical_and_an_unreferenced_one_is_only_reported() {
     fs::write(kernel::blob_dir(&w.home()).join("stray"), b"x").unwrap();
     let health = w.health("content");
     assert_eq!(health["state"], "healthy");
-    assert_eq!(health["detail"], "1 stored item(s); 1 unreferenced file(s)");
+    assert_eq!(
+        health["detail"],
+        "1 stored item(s); 1 unreferenced file(s); no spare key was ever saved (rikurid key save FILE)"
+    );
     assert_eq!(health["work_completed"], 1);
     fs::remove_file(w.blob(&stored)).unwrap();
     w.health("content");

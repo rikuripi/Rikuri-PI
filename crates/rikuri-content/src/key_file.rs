@@ -37,14 +37,31 @@ pub fn master_key(path: &Path, store: &Store) -> Result<SecretKey, ContentError>
     }
     let mut key = SecretKey([0u8; KEY_BYTES]);
     XChaCha.random(&mut key.0)?;
+    place(path, &key)?;
+    // what later starts will read, not what was meant to be written
+    read(path)?.ok_or_else(|| files::io(path, ErrorKind::NotFound.into()))
+}
+
+/// Writes `key` to `path`, where the caller has seen that nothing is.
+pub(crate) fn place(path: &Path, key: &SecretKey) -> Result<(), ContentError> {
+    let dir = path.parent().unwrap_or(Path::new("."));
     let temp = path.with_extension("tmp");
-    // left by a crash before the rename: a key that was never used
+    // left by a crash before the rename: never the only copy of a key in use
     if temp.exists() {
         fs::remove_file(&temp).map_err(|e| files::io(&temp, e))?;
     }
-    files::write_durably(dir, &temp, path, line(&key).as_bytes())?;
-    // what later starts will read, not what was meant to be written
-    read(path)?.ok_or_else(|| files::io(path, ErrorKind::NotFound.into()))
+    files::write_durably(dir, &temp, path, line(key).as_bytes())
+}
+
+/// Whether the file is one that group or others can access.
+pub(crate) fn is_shared(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o077 != 0)
+    }
+    #[cfg(not(unix))]
+    false
 }
 
 /// Checks that the file still holds `key`, and only for the owner. Makes and
@@ -63,7 +80,7 @@ pub(crate) fn check(path: &Path, key: &SecretKey) -> Result<(), ContentError> {
 }
 
 /// Whether any space already has a key wrapped by some master key.
-fn protects_content(tx: &Tx<'_>) -> Result<bool, ContentError> {
+pub(crate) fn protects_content(tx: &Tx<'_>) -> Result<bool, ContentError> {
     Ok(
         tx.query_row("SELECT EXISTS (SELECT 1 FROM content_space_key)", [], |r| {
             r.get(0)
@@ -72,19 +89,26 @@ fn protects_content(tx: &Tx<'_>) -> Result<bool, ContentError> {
 }
 
 fn line(key: &SecretKey) -> Zeroizing<String> {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut line = Zeroizing::new(String::with_capacity(LABEL.len() + 2 * KEY_BYTES + 1));
     line.push_str(LABEL);
-    for b in key.as_bytes() {
-        line.push(char::from(DIGITS[usize::from(b >> 4)]));
-        line.push(char::from(DIGITS[usize::from(b & 15)]));
+    for digit in hex(key) {
+        line.push(digit);
     }
     line.push('\n');
     line
 }
 
+/// The key's 64 hexadecimal digits.
+pub(crate) fn hex(key: &SecretKey) -> impl Iterator<Item = char> + '_ {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    key.as_bytes()
+        .iter()
+        .flat_map(|b| [b >> 4, b & 15])
+        .map(|d| char::from(DIGITS[usize::from(d)]))
+}
+
 /// The key in the file, `None` if there is no file.
-fn read(path: &Path) -> Result<Option<SecretKey>, ContentError> {
+pub(crate) fn read(path: &Path) -> Result<Option<SecretKey>, ContentError> {
     let refused = |reason| ContentError::MasterKeyFile {
         path: path.display().to_string(),
         reason,
@@ -124,6 +148,10 @@ fn parse(bytes: &[u8]) -> Option<SecretKey> {
         .trim_end()
         .strip_prefix(LABEL)?
         .as_bytes();
+    from_hex(digits)
+}
+
+pub(crate) fn from_hex(digits: &[u8]) -> Option<SecretKey> {
     if digits.len() != 2 * KEY_BYTES {
         return None;
     }

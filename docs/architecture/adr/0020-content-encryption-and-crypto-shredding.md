@@ -1,6 +1,6 @@
 # ADR-0020: Content encryption and crypto-shredding
 
-Status: Accepted by the owner 2026-12-23, by choosing the library (section 6) and merging [PR 103](https://github.com/rikuripi/Rikuri-PI/pull/103). Clarified the same day (section 3, "Where the keys are kept"; section 7, the owner's choice of a key file; section 2, what a retry compares).
+Status: Accepted by the owner 2026-12-23, by choosing the library (section 6) and merging [PR 103](https://github.com/rikuripi/Rikuri-PI/pull/103). Clarified the same day (section 3, "Where the keys are kept"; section 7, the owner's choice of a key file; section 2, what a retry compares; section 8, the spare key).
 Date: 2026-12-23
 Owners: Henry Chen (product owner, accepts); Stage 01 implementer
 Related requirements/tests: Stage Plan S01.01, S01.12, T01.09, T01.10; Architecture §8, §21, §21.3; [ADR 0002](0002-sqlite-current-state-model.md), [ADR 0004](0004-foundation-threat-model-assumptions.md) rule 8, [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md) §2
@@ -65,7 +65,7 @@ A backup made before a forget still holds the wrapped key. That is not solved he
 - Someone with the owner's account while Rikuri runs can read what Rikuri can read (ADR 0004).
 - Copies exported outside Rikuri, unmanaged backups, filesystem snapshots, disk blocks freed by deleting a file or emptying the log, and blocks an SSD has retired are out of reach. Using a key found there still needs the master key.
 - Titles, IDs, times, authors and file sizes are not encrypted. Text in typed tables, such as concept labels and claims, is not covered by this ADR; full-disk encryption is the answer for a stolen machine.
-- Losing the master key loses the content. A recovery copy is required before real data is imported (S01.10).
+- Losing the master key loses the content. A spare key (§8) is required before real data is imported.
 
 ### 6. Library
 
@@ -80,7 +80,16 @@ A backup made before a forget still holds the wrapped key. That is not solved he
 - A file that others can read, or that is not exactly a key, is refused.
 - The file is checked at each start, before each new text is stored, and by health. If it goes wrong while Rikuri runs, new content stops; what is stored can still be read, from the key in memory, so that the owner can save it.
 
-What this means: whoever can read the owner's files can read the content, as §5 says. A copy of the whole home holds both the lock and the key, so a backup of Rikuri must leave `keys/` out and the owner must keep the key's copy elsewhere (S01.10).
+What this means: whoever can read the owner's files can read the content, as §5 says. A copy of the whole home holds both the lock and the key, so a backup of Rikuri must leave `keys/` out (S01.10) and the owner must keep the spare elsewhere (§8).
+
+### 8. The spare key
+
+The owner asked for it before anything else (decision card, "Spare key first", 2026-12-23), because losing one file lost everything.
+
+- `rikurid key save FILE` writes the master key as readable text with a check value, for paper, a USB stick or a password manager. It is not locked: whoever holds it and the home can read the content. It never overwrites a file and refuses a place inside the home, where both would be lost together.
+- `rikurid key check FILE` proves that a spare opens the stored content. `rikurid key restore FILE` does the same and then puts the key file back. A key file already there is moved aside, never deleted.
+- These commands work on the files with the daemon stopped. The key is never offered through the daemon's socket, and never printed.
+- Health says when content is stored and no spare was ever saved. It cannot know whether the spare still exists.
 
 ## Consequences
 
