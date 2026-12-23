@@ -131,14 +131,19 @@ mod support {
                 .unwrap()
         }
 
+        /// The database file and its log, as bytes.
+        pub fn database_bytes(&self) -> Vec<u8> {
+            ["rikuri.db", "rikuri.db-wal"]
+                .iter()
+                .flat_map(|f| std::fs::read(self.dir.path().join("state").join(f)).unwrap())
+                .collect()
+        }
+
         /// Whether the database file or its log holds `needle`.
         pub fn database_holds(&self, needle: &[u8]) -> bool {
-            ["rikuri.db", "rikuri.db-wal"].iter().any(|f| {
-                std::fs::read(self.dir.path().join("state").join(f))
-                    .unwrap()
-                    .windows(needle.len())
-                    .any(|w| w == needle)
-            })
+            self.database_bytes()
+                .windows(needle.len())
+                .any(|w| w == needle)
         }
     }
 
@@ -482,6 +487,63 @@ fn editing_any_label_makes_content_unreadable_not_relabelled() {
     assert_eq!(w.get(id).unwrap(), TEXT);
 }
 
+/// Verifier round 1: an edited space read as "not found", with green health.
+#[test]
+fn an_edited_space_is_damage_whoever_asks() {
+    let w = world();
+    let (unit, other_unit) = (w.unit(), w.unit());
+    let id = w.put(unit, TEXT);
+    let other = SpaceId::generate(&w.ids).unwrap();
+    let theirs = NewContent {
+        space_id: other,
+        ..w.new_in(other_unit)
+    };
+    w.try_put(&theirs, TEXT).unwrap();
+    w.tamper("");
+    let damaged = |space: SpaceId, what: &str| {
+        let read = w.store.read(|tx| w.content.materialize(tx, space, id));
+        assert!(
+            matches!(read, Err(ContentError::Corrupt { .. })),
+            "{what}: {read:?}"
+        );
+        assert!(read.unwrap_err().store_failure().is_some());
+    };
+    let set = |table: &str, space: SpaceId| {
+        w.sql(&format!(
+            "UPDATE {table} SET space_id = '{space}' WHERE deletion_unit_id = '{unit}'"
+        ))
+        .unwrap();
+    };
+    set("content_item", other);
+    damaged(w.space, "item, owner");
+    damaged(other, "item, other");
+    set("content_unit", other);
+    damaged(w.space, "both, owner");
+    damaged(other, "both, other");
+    for space in [w.space, other] {
+        let add = w.try_put(
+            &NewContent {
+                space_id: space,
+                ..w.new_in(unit)
+            },
+            TEXT,
+        );
+        assert!(matches!(add, Err(ContentError::Corrupt { .. })), "{add:?}");
+    }
+    let forget = w
+        .store
+        .write(|tx| w.content.forget(tx, T0_TIME, w.space, unit));
+    assert!(
+        matches!(forget, Err(ContentError::Corrupt { .. })),
+        "{forget:?}"
+    );
+    set("content_item", w.space);
+    damaged(w.space, "unit, owner");
+    damaged(other, "unit, other");
+    set("content_unit", w.space);
+    assert_eq!(w.get(id).unwrap(), TEXT);
+}
+
 #[test]
 fn a_unit_key_moved_to_another_unit_or_space_does_not_unwrap() {
     let w = world();
@@ -704,6 +766,58 @@ fn after_a_purge_neither_the_database_nor_its_log_holds_the_key() {
         assert_eq!(w.get(ids[i]).is_ok(), !forgotten, "unit {i}");
     }
     assert!(w.pending().is_empty());
+}
+
+/// Verifier round 1: with puts and forgets mixed, SQLite's page balancing left
+/// second copies of a key in unused page space, which no later erase reached.
+/// So a key must never have a second copy, even while it is live. The first
+/// two runs (seed, puts in six operations, operations per purge) are known to
+/// have failed then; the row sizes, and so the page layout, repeat exactly.
+#[test]
+fn mixed_puts_and_forgets_never_leave_a_second_copy_of_a_key() {
+    std::thread::scope(|threads| {
+        for (seed, puts, batch) in [(9u64, 4, 100), (45, 3, 50), (1, 4, 50), (2, 5, 10)] {
+            threads.spawn(move || {
+                let w = world();
+                let mut state = seed;
+                let mut roll = |n: usize| {
+                    state = state
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    usize::try_from(state >> 33).unwrap() % n
+                };
+                let mut live: Vec<(DeletionUnitId, Vec<u8>)> = Vec::new();
+                let mut gone: Vec<Vec<u8>> = Vec::new();
+                for round in 0..500 / batch {
+                    for _ in 0..batch {
+                        if live.is_empty() || roll(6) < puts {
+                            let unit = w.unit();
+                            w.put(unit, b"x");
+                            live.push((unit, w.wrapped_key(unit)));
+                        } else {
+                            let (unit, key) = live.swap_remove(roll(live.len()));
+                            w.forget(unit);
+                            gone.push(key);
+                        }
+                    }
+                    assert!(w.content.purge(&w.store).unwrap().failed.is_empty());
+                    w.store.clear_log().unwrap();
+                    let bytes = w.database_bytes();
+                    let mut seen = std::collections::HashMap::new();
+                    for at in bytes.windows(48) {
+                        *seen.entry(at).or_insert(0) += 1;
+                    }
+                    let copies = |k: &Vec<u8>| seen.get(k.as_slice()).copied().unwrap_or(0);
+                    for (unit, key) in &live {
+                        assert_eq!(copies(key), 1, "seed {seed} round {round}: live {unit}");
+                    }
+                    for key in &gone {
+                        assert_eq!(copies(key), 0, "seed {seed} round {round}: a purged key");
+                    }
+                }
+            });
+        }
+    });
 }
 
 #[test]

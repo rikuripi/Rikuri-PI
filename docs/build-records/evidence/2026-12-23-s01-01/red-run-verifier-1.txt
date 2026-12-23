@@ -1,0 +1,23 @@
+test an_edited_space_is_damage_whoever_asks ... FAILED
+test mixed_puts_and_forgets_never_leave_a_second_copy_of_a_key ... FAILED
+thread 'an_edited_space_is_damage_whoever_asks' (679) panicked at crates/rikuri-content/tests/content_contract.rs:505:9:
+item, owner: Err(NotFound { kind: "content" })
+thread '<unnamed>' (689) panicked at crates/rikuri-content/tests/content_contract.rs:812:25:
+assertion `left == right` failed: seed 9 round 0: live dunit_01M3250V00000000000000001Z
+  left: 2
+thread '<unnamed>' (690) panicked at crates/rikuri-content/tests/content_contract.rs:812:25:
+assertion `left == right` failed: seed 45 round 7: live dunit_01M3250V0000000000000000AZ
+  left: 2
+thread 'mixed_puts_and_forgets_never_leave_a_second_copy_of_a_key' (688) panicked at crates/rikuri-content/tests/content_contract.rs:778:5:
+a scoped thread panicked
+test result: FAILED. 30 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.36s
+test a_log_something_else_is_reading_is_reported_not_called_clear ... FAILED
+thread 'a_log_something_else_is_reading_is_reported_not_called_clear' (704) panicked at crates/rikuri-storage/tests/clear_log.rs:69:5:
+  left: 0
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

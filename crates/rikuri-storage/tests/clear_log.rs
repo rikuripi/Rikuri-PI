@@ -65,6 +65,9 @@ fn a_log_something_else_is_reading_is_reported_not_called_clear() {
         .write(|tx| -> Result<_, StorageError> { Ok(tx.execute_batch("CREATE TABLE t (k)")?) })
         .unwrap();
     assert!(matches!(store.clear_log(), Err(StorageError::LogBusy)));
+    let health = store.health();
+    assert_eq!(health.writes.consecutive_failures, 1);
+    assert!(health.last_error.unwrap().contains("log"));
     drop(other);
     store.clear_log().unwrap();
 }
