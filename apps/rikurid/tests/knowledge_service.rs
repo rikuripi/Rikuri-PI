@@ -1117,6 +1117,20 @@ fn the_replay_finds_every_kind_of_drift() {
     }
 }
 
+/// A correction belongs to the person who made it, not to the author of the
+/// relation it corrects: with another author on record for the first, in the
+/// ledger and in the row, history still adds up.
+#[test]
+fn the_replay_gives_a_correction_its_own_author() {
+    let other = "actor_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    let (_, problems) = tampered(&format!(
+        "DROP TRIGGER events_no_update; DROP TRIGGER rel_edge_immutable;
+         UPDATE events SET actor_id = '{other}' WHERE event_type = 'relation.created';
+         UPDATE rel SET created_by = '{other}' WHERE corrects IS NULL;"
+    ));
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
 /// The other direction: events the ledger holds that state does not follow.
 #[test]
 fn the_replay_finds_events_that_cannot_have_happened() {
