@@ -216,3 +216,48 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     file.write_all(bytes)?;
     file.sync_all()
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    const CHILD: &str = "RIKURI_TEST_OUT_OF_FILES";
+    const NAME: &str = "files::tests::a_failed_open_deletes_nothing";
+
+    /// The open fails for want of a file handle, with the file there. Runs
+    /// itself again under a small limit, so no other test is starved.
+    #[test]
+    fn a_failed_open_deletes_nothing() {
+        if std::env::var_os(CHILD).is_none() {
+            let out = Command::new("sh")
+                .args(["-c", "ulimit -n 64 && exec \"$0\" --exact \"$1\""])
+                .arg(std::env::current_exe().unwrap())
+                .arg(NAME)
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "{said}");
+            assert!(said.contains("1 passed"), "{said}");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (mine, temp) = (dir.path().join("mine"), dir.path().join("temp"));
+        fs::write(&mine, "mine").unwrap();
+        fs::write(&temp, "mine too").unwrap();
+        let mut held = vec![];
+        while let Ok(f) = File::open("/dev/null") {
+            held.push(f);
+        }
+        let created = create_durably(&mine, b"new");
+        let written = write_durably(dir.path(), &temp, &mine, b"new");
+        drop(held);
+        for r in [created, written] {
+            let e = r.unwrap_err().to_string();
+            assert!(e.contains("open files"), "{e}");
+        }
+        assert_eq!(fs::read(&mine).unwrap(), b"mine");
+        assert_eq!(fs::read(&temp).unwrap(), b"mine too");
+    }
+}
