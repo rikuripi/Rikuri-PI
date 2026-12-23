@@ -46,13 +46,26 @@ pub enum Restored {
 /// Writes the master key in `key_file` to the new file `spare`, once it is
 /// known to open what `store` holds.
 pub fn save_spare(key_file: &Path, spare: &Path, store: &Store) -> Result<(), ContentError> {
-    let key = key_file::read(key_file)?.ok_or_else(|| ContentError::MasterKeyMissing {
-        path: key_file.display().to_string(),
-    })?;
+    let Some(key) = key_file::read(key_file)? else {
+        if store.read(key_file::protects_content)? {
+            return Err(ContentError::MasterKeyMissing {
+                path: key_file.display().to_string(),
+            });
+        }
+        return Err(refused(
+            spare,
+            "there is no key yet; starting rikurid makes one",
+        ));
+    };
     opens(&key, store)?;
     files::create_durably(spare, text(&key).as_bytes())?;
-    if read(spare)?.as_bytes() != key.as_bytes() {
-        return Err(refused(spare, "it does not read back as written"));
+    if !read(spare).is_ok_and(|k| k.as_bytes() == key.as_bytes()) {
+        // this call made it: an unlocked key must not be left unmentioned
+        let _ = fs::remove_file(spare);
+        return Err(refused(
+            spare,
+            "it did not read back as written; make sure no file is left there",
+        ));
     }
     note(key_file, &key);
     Ok(())
@@ -167,6 +180,13 @@ fn text(key: &SecretKey) -> Zeroizing<String> {
 }
 
 fn read(spare: &Path) -> Result<SecretKey, ContentError> {
+    // a pipe would wait for ever, with the store locked
+    if !fs::metadata(spare)
+        .map_err(|e| files::io(spare, e))?
+        .is_file()
+    {
+        return Err(refused(spare, "it is not a file"));
+    }
     let mut bytes = Zeroizing::new(Vec::with_capacity(2 * MAX_FILE_BYTES as usize));
     File::open(spare)
         .and_then(|f| f.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
@@ -182,7 +202,7 @@ fn read(spare: &Path) -> Result<SecretKey, ContentError> {
 fn parse(bytes: &[u8]) -> Result<SecretKey, &'static str> {
     let at = bytes
         .windows(LABEL.len())
-        .position(|w| w == LABEL.as_bytes())
+        .position(|w| w.eq_ignore_ascii_case(LABEL.as_bytes()))
         .ok_or("it does not hold a Rikuri spare key")?;
     let mut digits = Zeroizing::new(Vec::with_capacity(bytes.len()));
     digits.extend(

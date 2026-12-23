@@ -55,8 +55,11 @@ pub fn run(command: KeyCommand, home: &Path, spare: &Path) -> Result<String, Str
                 )
             })
         }
-        KeyCommand::Check => rikuri_content::check_spare(spare, &key_file, &store)
-            .map(|()| format!("{shown} is good: it opens what is stored here")),
+        KeyCommand::Check => {
+            outside(home, spare)?;
+            rikuri_content::check_spare(spare, &key_file, &store)
+                .map(|()| format!("{shown} is good: it is the key of this Rikuri home"))
+        }
         KeyCommand::Restore => {
             rikuri_content::restore_spare(spare, &key_file, &store).map(|r| match r {
                 Restored::AlreadyThere => {
@@ -87,7 +90,10 @@ fn outside(home: &Path, spare: &Path) -> Result<(), String> {
         p.canonicalize()
             .map_err(|e| format!("cannot use {}: {e}", p.display()))
     };
-    if real(dir)?.starts_with(real(home)?) {
+    let dir = real(dir)?;
+    // `keys` may be a link to another place, and is missing if it was lost
+    let keys = master_key_path(home).parent().map(real);
+    if dir.starts_with(real(home)?) || matches!(&keys, Some(Ok(k)) if dir.starts_with(k)) {
         return Err("the spare key must not be kept inside the Rikuri home".into());
     }
     Ok(())

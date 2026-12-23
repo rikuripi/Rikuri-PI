@@ -156,37 +156,34 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 /// Writes `path` in `dir` through `temp`: synced, renamed, directory synced.
-/// A failure removes what this call made.
+/// A failure removes only what this call made.
 pub(crate) fn write_durably(
     dir: &Path,
     temp: &Path,
     path: &Path,
     bytes: &[u8],
 ) -> Result<(), ContentError> {
-    let written = write_new(temp, bytes)
-        .and_then(|()| fs::rename(temp, path))
-        .and_then(|()| sync_dir(dir));
-    if let Err(e) = written {
-        // this call made them; a failed cleanup leaves an orphan, listed
-        let _ = fs::remove_file(temp);
-        let _ = fs::remove_file(path);
-        return Err(io(path, e));
+    write_new(temp, bytes)
+        .and_then(|()| undo(temp, fs::rename(temp, path)))
+        .and_then(|()| undo(path, sync_dir(dir)))
+        .map_err(|e| io(path, e))
+}
+
+/// Removes `made`, which the caller just made, if the step after it failed.
+/// If that fails too, a file is left: an orphan, listed.
+fn undo(made: &Path, step: std::io::Result<()>) -> std::io::Result<()> {
+    if step.is_err() {
+        let _ = fs::remove_file(made);
     }
-    Ok(())
+    step
 }
 
 /// Writes a file that must not exist yet, synced with its directory. A
 /// failure removes only what this call made.
 pub(crate) fn create_durably(path: &Path, bytes: &[u8]) -> Result<(), ContentError> {
-    match write_new(path, bytes).and_then(|()| sync_dir(parent(path))) {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            if e.kind() != ErrorKind::AlreadyExists {
-                let _ = fs::remove_file(path);
-            }
-            Err(io(path, e))
-        }
-    }
+    write_new(path, bytes)
+        .and_then(|()| undo(path, sync_dir(parent(path))))
+        .map_err(|e| io(path, e))
 }
 
 /// Renames `from` to `to`, durably.
@@ -204,6 +201,8 @@ pub(crate) fn parent(path: &Path) -> &Path {
     }
 }
 
+/// Creates `path`, never replacing one. Only once it is created does a
+/// failure remove it.
 fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -213,8 +212,7 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         options.mode(0o600);
     }
     let mut file = options.open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
+    undo(path, file.write_all(bytes).and_then(|()| file.sync_all()))
 }
 
 #[cfg(all(test, unix))]

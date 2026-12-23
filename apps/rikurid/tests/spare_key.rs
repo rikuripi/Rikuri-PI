@@ -218,6 +218,7 @@ fn a_spare_may_be_typed_in_by_hand() {
     // shared, as on a USB stick; capitals, dashes, other breaks, no last one
     let typed = w.dir.path().join("typed.txt");
     let halves = code.to_uppercase();
+    let label = "Rikuri-Spare-Key-1";
     let (a, b) = halves.split_at(33);
     fs::write(&typed, format!("my notes\r\n{label} {a}-\r\n\t{b}")).unwrap();
     mode(&typed, 0o644);
@@ -268,6 +269,7 @@ fn a_spare_that_is_not_right_is_refused_and_changes_nothing() {
             w.refused("restore", &bad, reason);
         }
         w.refused("restore", &w.dir.path().join("nowhere"), "nowhere");
+        w.refused("restore", Path::new("/dev/zero"), "not a file");
     }
     // as large as is allowed is still read
     let pad = " ".repeat(16 * 1024 - spare.len());
@@ -294,6 +296,18 @@ fn saving_overwrites_nothing_and_stays_out_of_the_home() {
         w.refused("save", &inside, "inside the Rikuri home");
         assert!(!inside.exists());
     }
+    // nor does one that got there otherwise count as a spare
+    let stray = w.home().join("stray");
+    fs::write(&stray, "x").unwrap();
+    w.refused("check", &stray, "inside the Rikuri home");
+    // the keys folder may be a link to another place
+    let keys = w.key_file().parent().unwrap().to_path_buf();
+    let moved = w.dir.path().join("moved");
+    fs::rename(&keys, &moved).unwrap();
+    symlink(&moved, &keys).unwrap();
+    w.refused("save", &moved.join("spare"), "inside the Rikuri home");
+    w.good("save", &w.dir.path().join("beside"));
+
     // a stick that is not plugged in must not become a folder on this disk
     let absent = w.dir.path().join("stick/spare.txt");
     w.refused("save", &absent, "cannot use");
@@ -413,6 +427,7 @@ fn a_home_without_content_takes_only_the_key_in_use() {
     w.refused("restore", &other.spare(), reason);
     fs::remove_file(w.key_file()).unwrap();
     w.refused("restore", &w.spare(), reason);
+    w.refused("save", &w.dir.path().join("x"), "there is no key yet");
     // a new key was made since: the note about the old spare does not count
     drop(w.start());
     let k = w.start();
