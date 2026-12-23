@@ -8,7 +8,7 @@
 | Branch / base | `claude/project-thread-2yemoh` / `0b503d0` |
 | Stage Gate | Foundation-0 Stage 00 (stays open); Bootstrap gate row |
 | Related | [Stage 00 gate record](../stage-gates/foundation0/00-bootstrap-kernel.md); [closure checklist](2026-12-10-s00-13-runbook-and-stage-00-closure.md#3-stage-00-closure-checklist-state-at-2026-12-10) rows 5, 6, 7 |
-| Status | VERIFIED; done when the owner merges |
+| Status | DONE — merged by the owner in PR #98 (`86a10b9`), 2026-12-22; macOS follow-up below |
 
 ## 1. Plan — Task Contract
 
@@ -30,7 +30,7 @@
 | Item | Waits for |
 | --- | --- |
 | S00.13 result, and the threat-model rows that depend on it | An OpenShell release with the fixes, a `.deb` and the Podman driver |
-| Current macOS core suite | The owner's Mac online with the runner user logged in |
+| ~~Current macOS core suite~~ | Done 2026-12-23, see Verify |
 | Demo and receipt | The owner runs or watches `scripts/demo/stage-00.sh` |
 | Flaky guard test (closure row 8) | Owner: a control change that starts in rikurinode's shared copy |
 | Merged branches and E2 spike code | Owner: keep or delete |
@@ -50,6 +50,7 @@ N/A.
 - Nits fixed afterwards, documentation only: runbook pause warning, macOS queue wording, caveats on S00.12 and T00.12, two stale record statuses, two contract boxes, the `smoke.sh` line. Links, anchors and `git diff --check` rerun; CI runs the full gate on the new head.
 
 - Added 2026-12-22 on the owner's "Ok": the [E2 daemon fixture record](2026-12-04-e2-daemon-fixture-preparation.md#owner-decision-2026-12-22) is closed with its mutation gap noted. Documentation only.
+- Follow-up, 2026-12-23 (**routine**: one evidence box from an observed CI run, documentation only): the Mac is back online and the macOS job is green on `main` at `c4463bc`, [run 51373261717](https://github.com/rikuripi/Rikuri-PI/actions/runs/51373261717), crash matrix included (9 passed). The demo was rerun at the same commit, after the first Stage 01 merges: `DEMO PASS`, exit 0.
 
 ## 5. Close Out
 
