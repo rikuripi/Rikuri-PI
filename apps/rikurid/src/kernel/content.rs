@@ -56,12 +56,15 @@ pub(super) fn forget(p: api::ContentForget) -> Result<Write, Fail> {
     })
 }
 
-/// The request as its idempotency record may remember it: without the text.
-/// [`same_text`] compares a retry's text instead.
-pub(super) fn without_text(params: &Value) -> Value {
+/// The words of a request that its idempotency record must not remember.
+pub(super) const WORDS: &[&str] = &["text"];
+
+/// The request as its idempotency record may remember it: without its `words`.
+/// [`same_text`] and `sources::same_words` compare a retry's words instead.
+pub(super) fn without(words: &[&str], params: &Value) -> Value {
     let mut kept = serde_json::Map::new();
     for (name, value) in params.as_object().into_iter().flatten() {
-        if name != "text" {
+        if !words.contains(&name.as_str()) {
             kept.insert(name.clone(), value.clone());
         }
     }
@@ -153,12 +156,12 @@ impl Service {
         })
     }
 
-    /// The content store for `w`. New content also needs the key's file as it
+    /// The content store for a write. New content also needs the key's file as it
     /// was at the start: this process holds the key, but without the file
     /// whatever it stored would be lost when it stops.
-    pub(super) fn for_write(&self, w: &Write) -> Result<&ContentStore, Fail> {
+    pub(super) fn for_write(&self, stores_new: bool) -> Result<&ContentStore, Fail> {
         let content = self.get()?;
-        if matches!(w, Write::Put { .. }) {
+        if stores_new {
             content.check_files(&self.key_file).map_err(|e| {
                 ApiError::new(
                     ErrorCode::StorageFailure,

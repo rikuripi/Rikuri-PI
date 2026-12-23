@@ -759,3 +759,184 @@ fn content_subcommands_give_the_same_envelopes() {
     assert_eq!(forgotten["result"]["erased"], true, "{forgotten}");
     assert_eq!(run(&show)["error"]["code"], "invalid_state");
 }
+
+/// Sources, messages and spans (S01.02): every subcommand and option, with
+/// the text on standard input, against the request it stands for.
+#[test]
+fn source_subcommands_give_the_same_envelopes() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli_home = dir.path().join("cli-home");
+    let socket = server::socket_path(&cli_home);
+    start_daemon(cli_home, socket.clone()).unwrap();
+    let inproc = Kernel::open(&dir.path().join("inproc-home"), deterministic()).unwrap();
+    let n = std::cell::Cell::new(0);
+    // a write: its arguments, the command, its parameters and its text
+    let write = |args: &[&str], cmd: &str, mut params: Value, text: Option<&str>| {
+        n.set(n.get() + 1);
+        let key = format!("key-source-{:03}", n.get());
+        let args: Vec<&str> = [args, &["--idempotency-key", &key]].concat();
+        if let Some(t) = text {
+            params["text"] = json!(t);
+        }
+        let mut s = step(&args, Request::new(cmd, params).with_idempotency_key(&key));
+        s.stdin = text.map(str::to_owned);
+        let r = same(&socket, &inproc, &s).unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        r
+    };
+    let read = |args: &[&str], cmd: &str, params: Value| {
+        let r = same(&socket, &inproc, &step(args, Request::new(cmd, params))).unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        r
+    };
+    same(
+        &socket,
+        &inproc,
+        &step(&["init"], Request::new(command::SYSTEM_INIT, json!({}))),
+    )
+    .unwrap();
+    let args = ["space", "create", "--name", "P"];
+    write(&args, command::SPACE_CREATE, json!({"name": "P"}), None);
+
+    let text = "  as captured,\n\t\u{1f512}\n";
+    let kind = "chatgpt_conversation";
+    let chat = write(
+        &[
+            "source",
+            "capture",
+            "--kind",
+            kind,
+            "--title",
+            "T",
+            "--importer",
+            "chatgpt/1",
+            "--captured-at-ms",
+            "-5",
+            "--privacy",
+            "private",
+        ],
+        command::SOURCE_CAPTURE,
+        json!({"kind": kind, "title": "T", "importer": "chatgpt/1", "captured_at": -5,
+               "privacy_class": "private"}),
+        Some(text),
+    );
+    let note = write(
+        &["source", "capture", "--kind", "markdown_note"],
+        command::SOURCE_CAPTURE,
+        json!({"kind": "markdown_note"}),
+        Some(""),
+    );
+    let (source, version) = (
+        str_at(&chat, "source_id"),
+        str_at(&chat, "source_version_id"),
+    );
+    let conversation = str_at(&chat, "conversation_id");
+    write(
+        &[
+            "source",
+            "update",
+            "--source",
+            source,
+            "--title",
+            "U",
+            "--importer",
+            "x",
+            "--captured-at-ms",
+            "7",
+        ],
+        command::SOURCE_UPDATE,
+        json!({"source_id": source, "title": "U", "importer": "x", "captured_at": 7}),
+        Some("later"),
+    );
+    read(&["source", "list"], command::SOURCE_LIST, json!({}));
+    let list = read(
+        &["source", "list", "--after", source, "--limit", "1"],
+        command::SOURCE_LIST,
+        json!({"after": source, "limit": 1}),
+    );
+    assert_eq!(
+        list["result"]["sources"][0]["id"],
+        note["result"]["source_id"]
+    );
+    read(
+        &["source", "show", "--source", source],
+        command::SOURCE_SHOW,
+        json!({"source_id": source}),
+    );
+    let original = read(
+        &["source", "read", "--version", version],
+        command::SOURCE_READ,
+        json!({"source_version_id": version}),
+    );
+    assert_eq!(str_at(&original, "text"), text);
+
+    let ids = ["--conversation", conversation, "--version", version];
+    let first = write(
+        &[&["message", "add", "--role", "user"], &ids[..]].concat(),
+        command::MESSAGE_ADD,
+        json!({"conversation_id": conversation, "source_version_id": version, "role": "user"}),
+        Some(text),
+    );
+    let m = str_at(&first, "message_id");
+    write(
+        &[
+            &[
+                "message",
+                "add",
+                "--role",
+                "tool",
+                "--parent",
+                m,
+                "--sent-at-ms",
+                "-9",
+            ],
+            &ids[..],
+        ]
+        .concat(),
+        command::MESSAGE_ADD,
+        json!({"conversation_id": conversation, "source_version_id": version, "role": "tool",
+               "parent": m, "sent_at": -9}),
+        Some("next"),
+    );
+    read(
+        &["message", "list", "--conversation", conversation],
+        command::MESSAGE_LIST,
+        json!({"conversation_id": conversation}),
+    );
+    read(
+        &[
+            "message",
+            "list",
+            "--conversation",
+            conversation,
+            "--after",
+            "1",
+            "--limit",
+            "1",
+        ],
+        command::MESSAGE_LIST,
+        json!({"conversation_id": conversation, "after": 1, "limit": 1}),
+    );
+    let shown = read(
+        &["message", "show", "--message", m],
+        command::MESSAGE_SHOW,
+        json!({"message_id": m}),
+    );
+    assert_eq!(str_at(&shown, "text"), text);
+
+    let span = write(
+        &["span", "create", "--of", m, "--start", "2", "--end", "4"],
+        command::SPAN_CREATE,
+        json!({"of": m, "start": 2, "end": 4}),
+        None,
+    );
+    let span = str_at(&span, "source_span_id");
+    let passage = read(
+        &["span", "show", "--span", span],
+        command::SPAN_SHOW,
+        json!({"source_span_id": span}),
+    );
+    assert_eq!(str_at(&passage, "text"), "as");
+    let health = read(&["system", "health"], command::SYSTEM_HEALTH, json!({}));
+    assert_eq!(health["result"]["state"], "healthy", "{health}");
+}

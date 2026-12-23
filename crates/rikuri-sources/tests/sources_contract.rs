@@ -1543,3 +1543,42 @@ proptest! {
         }
     }
 }
+
+/// The daemon's look at everything: each row of every space once, as it was
+/// written; and a row it cannot decode is an error, not left out.
+#[test]
+fn an_audit_gives_every_row_of_every_space() {
+    let w = world();
+    let mine = w.chat();
+    let theirs = w.chat_of(w.other, w.other_space, &w.other_scope);
+    let audited = || {
+        w.rows(|tx, _| {
+            let mut seen = vec![];
+            audit(tx, |row| seen.push(format!("{row:?}")))?;
+            seen.sort();
+            Ok(seen)
+        })
+    };
+    let mut expected: Vec<String> = [&mine, &theirs]
+        .into_iter()
+        .flat_map(|c| {
+            [
+                AuditRow::Source(c.source.clone()),
+                AuditRow::Version(c.version.clone()),
+                AuditRow::Conversation(c.conversation.clone()),
+                AuditRow::Message(c.question.clone()),
+                AuditRow::Message(c.answer.clone()),
+                AuditRow::Span(c.span.clone()),
+            ]
+        })
+        .map(|row| format!("{row:?}"))
+        .collect();
+    expected.sort();
+    assert_eq!(audited().unwrap(), expected);
+    let count = |id| w.rows(|tx, s| message_count(tx, s, id));
+    assert_eq!(count(mine.conversation.id).unwrap(), 2);
+    let hidden = count(theirs.conversation.id).unwrap_err();
+    assert!(hidden.to_string().contains(NOT_FOUND), "{hidden}");
+    w.tamper("UPDATE source_span SET source_id = 'x'");
+    assert!(matches!(audited(), Err(SourceError::Corrupt(_))));
+}

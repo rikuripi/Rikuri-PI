@@ -35,6 +35,7 @@ use crate::health::{self, ComponentHealth, ConsistencyReport};
 
 pub(crate) mod content;
 pub(crate) mod knowledge;
+pub(crate) mod sources;
 pub use content::{blob_dir, master_key_path};
 use knowledge::Write;
 
@@ -73,6 +74,7 @@ pub(crate) fn migrations() -> &'static [&'static Migrations] {
         &rikuri_ledger::MIGRATIONS,
         &rikuri_knowledge::MIGRATIONS,
         &rikuri_content::MIGRATIONS,
+        &rikuri_sources::MIGRATIONS,
     ]
 }
 
@@ -91,6 +93,7 @@ enum Asked<'a> {
     Task,
     Knowledge(&'a Write),
     Content(&'a ContentStore, &'a content::Write),
+    Sources(&'a ContentStore, &'a sources::Write),
 }
 
 /// The rows such a command names as they were before it ran, read here so its
@@ -102,6 +105,11 @@ enum Before<'a> {
         &'a ContentStore,
         &'a content::Write,
         crate::candidate::ContentBefore,
+    ),
+    Sources(
+        &'a ContentStore,
+        &'a sources::Write,
+        Box<crate::candidate::SourceBefore>,
     ),
 }
 
@@ -115,6 +123,9 @@ impl<'a> Asked<'a> {
             Asked::Content(c, w) => {
                 Before::Content(c, w, crate::candidate::ContentBefore::read(tx, w)?)
             }
+            Asked::Sources(c, w) => {
+                Before::Sources(c, w, Box::new(crate::candidate::SourceBefore::read(tx, w)?))
+            }
         })
     }
 
@@ -127,8 +138,22 @@ impl<'a> Asked<'a> {
             {
                 Err(idempotency_conflict(record))
             }
+            Asked::Sources(c, w) if !sources::same_words(tx, c, record, w)? => {
+                Err(idempotency_conflict(record))
+            }
             _ => Ok(()),
         }
+    }
+
+    /// The request's hash, without any private words: it is kept after a
+    /// forget, and would confirm a guess (ADR 0020 §2).
+    fn hash(self, command: &str, params: &Value) -> String {
+        let words = match self {
+            Asked::Content(..) => content::WORDS,
+            Asked::Sources(..) => sources::WORDS,
+            Asked::Task | Asked::Knowledge(_) => &[],
+        };
+        rikuri_ledger::request_hash(command, &content::without(words, params))
     }
 }
 
@@ -416,10 +441,17 @@ impl Kernel {
             command::RELATION_CORRECT => self.write(req, knowledge::correct),
             command::CONTENT_PUT => self.write_content(req, content::put),
             command::CONTENT_FORGET => self.write_content(req, content::forget),
-            command::CONTENT_SHOW => {
-                let content = self.content.get();
-                self.read(req, |tx, p| content::show(tx, content?, p))
-            }
+            command::CONTENT_SHOW => self.read_texts(req, content::show),
+            command::SOURCE_CAPTURE => self.write_sources(req, sources::capture),
+            command::SOURCE_UPDATE => self.write_sources(req, sources::update),
+            command::MESSAGE_ADD => self.write_sources(req, sources::message),
+            command::SPAN_CREATE => self.write_sources(req, sources::span),
+            command::SOURCE_LIST => self.read_texts(req, sources::list_sources),
+            command::SOURCE_SHOW => self.read_texts(req, sources::show_source),
+            command::SOURCE_READ => self.read_texts(req, sources::read_source),
+            command::MESSAGE_LIST => self.read(req, sources::list_messages),
+            command::MESSAGE_SHOW => self.read_texts(req, sources::show_message),
+            command::SPAN_SHOW => self.read_texts(req, sources::show_span),
             command::SPACE_SHOW => self.read(req, |tx, _: &NoParams| knowledge::show_space(tx)),
             command::CONCEPT_SHOW => self.read(req, knowledge::show_concept),
             command::CONCEPT_FIND => self.read(req, knowledge::find_concepts),
@@ -463,7 +495,9 @@ impl Kernel {
     ) -> Result<Applied, Fail> {
         let write = parse(params(req)?)?;
         let key = client_key(req)?;
-        let content = self.content.for_write(&write)?;
+        let content = self
+            .content
+            .for_write(matches!(write, content::Write::Put { .. }))?;
         let asked = Asked::Content(content, &write);
         let mut applied = self.consequential(req, &key, asked, |tx, now| {
             self.plan_content(tx, now, &key, content, &write)
@@ -472,6 +506,22 @@ impl Kernel {
             applied.result = self.with_erased(unit, applied.result);
         }
         Ok(applied)
+    }
+
+    /// A source write, as [`Kernel::write_content`].
+    fn write_sources<P: DeserializeOwned>(
+        &self,
+        req: &Request,
+        parse: impl FnOnce(P) -> Result<sources::Write, Fail>,
+    ) -> Result<Applied, Fail> {
+        let write = parse(params(req)?)?;
+        let key = client_key(req)?;
+        let content = self
+            .content
+            .for_write(!matches!(write, sources::Write::CreateSpan { .. }))?;
+        self.consequential(req, &key, Asked::Sources(content, &write), |tx, now| {
+            self.plan_sources(tx, now, &key, content, &write)
+        })
     }
 
     /// Erases what was forgotten, unless writes are refused.
@@ -492,6 +542,16 @@ impl Kernel {
         Ok(read_only(self.store.read(|tx| show(tx, &p))?))
     }
 
+    /// A read, as [`Kernel::read`], of something that holds encrypted text.
+    fn read_texts<P: DeserializeOwned>(
+        &self,
+        req: &Request,
+        show: impl FnOnce(&Tx<'_>, &ContentStore, &P) -> Result<Value, Fail>,
+    ) -> Result<Applied, Fail> {
+        let content = self.content.get();
+        self.read(req, |tx, p| show(tx, content?, p))
+    }
+
     /// The one-transaction path for every consequential command.
     fn consequential(
         &self,
@@ -501,12 +561,7 @@ impl Kernel {
         plan: impl FnOnce(&Tx<'_>, Timestamp) -> Result<Planned, Fail>,
     ) -> Result<Applied, Fail> {
         let command = req.command.as_str();
-        let hash = match asked {
-            Asked::Content(_, content::Write::Put { .. }) => {
-                rikuri_ledger::request_hash(command, &content::without_text(&req.params))
-            }
-            _ => rikuri_ledger::request_hash(command, &req.params),
-        };
+        let hash = asked.hash(command, &req.params);
         if let Some(reason) = self.quarantined() {
             // A replay only reads the stored response, so a quarantined
             // daemon still answers it (owner decision 2026-10-08); anything
@@ -668,6 +723,14 @@ impl Kernel {
                         &planned.result,
                     )?,
                     Before::Content(content, write, before) => crate::candidate::check_content(
+                        tx,
+                        content,
+                        write,
+                        before,
+                        &done,
+                        &planned.result,
+                    )?,
+                    Before::Sources(content, write, before) => crate::candidate::check_sources(
                         tx,
                         content,
                         write,
@@ -1015,6 +1078,7 @@ impl Kernel {
                 "ledger": tx.schema_version("ledger")?,
                 "knowledge": tx.schema_version("knowledge")?,
                 "content": tx.schema_version("content")?,
+                "sources": tx.schema_version("sources")?,
             }
         }))
     }
@@ -1273,6 +1337,8 @@ pub(crate) mod plant {
         static SWAPPED: RefCell<Option<Write>> = const { RefCell::new(None) };
         static SWAPPED_CONTENT: RefCell<Option<super::content::Write>> =
             const { RefCell::new(None) };
+        static SWAPPED_SOURCES: RefCell<Option<super::sources::Write>> =
+            const { RefCell::new(None) };
         static ALTERED: RefCell<Option<Alteration>> = const { RefCell::new(None) };
     }
 
@@ -1292,6 +1358,15 @@ pub(crate) mod plant {
 
     pub(crate) fn swapped_content() -> Option<super::content::Write> {
         SWAPPED_CONTENT.with(|s| s.borrow().clone())
+    }
+
+    /// The next source plans carry out `w`, whatever was asked.
+    pub(crate) fn swap_sources(w: super::sources::Write) {
+        SWAPPED_SOURCES.with(|s| *s.borrow_mut() = Some(w));
+    }
+
+    pub(crate) fn swapped_sources() -> Option<super::sources::Write> {
+        SWAPPED_SOURCES.with(|s| s.borrow().clone())
     }
 
     /// The next plans are changed by `f` before their events are appended.
@@ -1316,6 +1391,7 @@ pub(crate) mod plant {
         PLANTED.with(|p| *p.borrow_mut() = None);
         SWAPPED.with(|s| *s.borrow_mut() = None);
         SWAPPED_CONTENT.with(|s| *s.borrow_mut() = None);
+        SWAPPED_SOURCES.with(|s| *s.borrow_mut() = None);
         ALTERED.with(|a| *a.borrow_mut() = None);
     }
 
@@ -1334,6 +1410,8 @@ pub(crate) mod plant {
 mod content_check_tests;
 #[cfg(test)]
 mod knowledge_check_tests;
+#[cfg(test)]
+mod sources_check_tests;
 
 #[cfg(test)]
 mod window_tests {

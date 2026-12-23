@@ -29,13 +29,13 @@ Trusted kernel code. Imported text is untrusted data: it is stored and returned,
 
 ## Canonical data touched
 
-Its five tables. Rows are written once; the schema refuses any change or deletion. Text goes through `rikuri-content`. The migration refers to the tables of `knowledge` and `content`, so all three are registered together. No build registers it yet, so version 1 can still be edited in place.
+Its five tables. Rows are written once; the schema refuses any change or deletion. Text goes through `rikuri-content`. The migration refers to the tables of `knowledge` and `content`, so all three are registered together. `rikurid` registers it, so version 1 is frozen: a change needs a new version.
 
 ## Public contracts / interfaces
 
 - `Writer { tx, scope, content, ids, now }`: `capture_source`, `capture_version`, `create_conversation`, `add_message`, `create_span`.
 - `Reader { tx, scope, content }`: `read_original`, `read_title`, `read_message`, `read_span` → `Opened` (bytes and `Provenance`, wiped from memory when dropped).
-- Rows, without text: `get_source`, `list_sources`, `get_version`, `versions`, `get_conversation`, `conversation_of`, `list_conversations`, `get_message`, `list_messages`, `get_span`.
+- Rows, without text: `get_source`, `list_sources`, `get_version`, `versions`, `get_conversation`, `conversation_of`, `list_conversations`, `get_message`, `list_messages`, `message_count`, `get_span`; `audit` gives every row of every space, for the daemon's check of state against history.
 - `MIGRATIONS`, `SourceError`, the row and input types, `SourceKind`, `MessageRole`, `MAX_TITLE_CHARS`, `MAX_IMPORTER_CHARS`.
 
 All run inside the caller's transaction. As with `rikuri-content`, the caller checks the master key file before a write and purges after a forget.

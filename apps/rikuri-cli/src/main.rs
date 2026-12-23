@@ -64,6 +64,15 @@ enum Command {
     /// Private texts, stored encrypted.
     #[command(subcommand)]
     Content(ContentCommand),
+    /// Sources: chats and notes, as captured. Stored encrypted.
+    #[command(subcommand)]
+    Source(SourceCommand),
+    /// The messages of a captured chat.
+    #[command(subcommand)]
+    Message(MessageCommand),
+    /// Spans: exact passages of a message or source.
+    #[command(subcommand)]
+    Span(SpanCommand),
     /// Send a request envelope read from standard input, unchanged.
     Raw,
 }
@@ -337,6 +346,119 @@ enum ContentCommand {
     },
 }
 
+// A title given here can stay in the shell's history, as above.
+
+#[derive(Subcommand)]
+enum SourceCommand {
+    /// Store the chat or note on standard input, exactly as given.
+    Capture {
+        /// chatgpt_conversation or markdown_note.
+        #[arg(long)]
+        kind: String,
+        #[arg(long)]
+        title: Option<String>,
+        /// What captured it, for example chatgpt/1. Not encrypted.
+        #[arg(long)]
+        importer: Option<String>,
+        /// When it was captured, in milliseconds since 1970 UTC (default: now).
+        #[arg(long, allow_negative_numbers = true)]
+        captured_at_ms: Option<i64>,
+        /// normal, private, local_only or secret (default: local_only).
+        #[arg(long)]
+        privacy: Option<String>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Store a later version, from standard input. Earlier ones stay.
+    Update {
+        #[arg(long)]
+        source: String,
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        importer: Option<String>,
+        #[arg(long, allow_negative_numbers = true)]
+        captured_at_ms: Option<i64>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    List {
+        /// Start after this source ID.
+        #[arg(long)]
+        after: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+    /// Show a source, its versions and its conversation. To forget all of
+    /// it, give its deletion_unit_id to `content forget`.
+    Show {
+        #[arg(long)]
+        source: String,
+    },
+    /// Read one version's text.
+    Read {
+        /// A source version ID.
+        #[arg(long)]
+        version: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum MessageCommand {
+    /// Add the next message, with its text on standard input.
+    Add {
+        #[arg(long)]
+        conversation: String,
+        /// The source version it was found in.
+        #[arg(long)]
+        version: String,
+        /// The message it follows.
+        #[arg(long)]
+        parent: Option<String>,
+        /// user, assistant, system or tool.
+        #[arg(long)]
+        role: String,
+        #[arg(long, allow_negative_numbers = true)]
+        sent_at_ms: Option<i64>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// List a conversation's messages in order, without their text.
+    List {
+        #[arg(long)]
+        conversation: String,
+        /// Start after the message with this number.
+        #[arg(long, default_value_t = 0)]
+        after: u32,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+    Show {
+        #[arg(long)]
+        message: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SpanCommand {
+    /// Point at characters START up to but not including END, from 0.
+    Create {
+        /// A message or source version ID.
+        #[arg(long)]
+        of: String,
+        #[arg(long)]
+        start: u64,
+        #[arg(long)]
+        end: u64,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    Show {
+        #[arg(long)]
+        span: String,
+    },
+}
+
 #[derive(Subcommand)]
 enum StateCommand {
     Show,
@@ -464,6 +586,9 @@ fn request(cmd: &Command) -> Result<Request, String> {
         Command::Claim(c) => claim(c),
         Command::Relation(c) => relation(c),
         Command::Content(c) => content(c),
+        Command::Source(c) => source(c),
+        Command::Message(c) => message(c),
+        Command::Span(c) => span(c),
         Command::Raw => {
             let text = stdin("the request")?;
             serde_json::from_str(text.trim())
@@ -682,5 +807,101 @@ fn content(cmd: &ContentCommand) -> Result<Request, String> {
             json!({"deletion_unit_id": unit}),
             idempotency_key,
         ),
+    }
+}
+
+fn source(cmd: &SourceCommand) -> Result<Request, String> {
+    match cmd {
+        SourceCommand::Capture {
+            kind,
+            title,
+            importer,
+            captured_at_ms,
+            privacy,
+            idempotency_key,
+        } => write(
+            command::SOURCE_CAPTURE,
+            json!({"kind": kind, "text": stdin("the text")?, "title": title,
+                   "importer": importer, "captured_at": captured_at_ms,
+                   "privacy_class": privacy}),
+            idempotency_key,
+        ),
+        SourceCommand::Update {
+            source,
+            title,
+            importer,
+            captured_at_ms,
+            idempotency_key,
+        } => write(
+            command::SOURCE_UPDATE,
+            json!({"source_id": source, "text": stdin("the text")?, "title": title,
+                   "importer": importer, "captured_at": captured_at_ms}),
+            idempotency_key,
+        ),
+        SourceCommand::List { after, limit } => {
+            let mut params = json!({"limit": limit});
+            if let Some(source) = after {
+                params["after"] = json!(source);
+            }
+            Ok(Request::new(command::SOURCE_LIST, params))
+        }
+        SourceCommand::Show { source } => Ok(Request::new(
+            command::SOURCE_SHOW,
+            json!({"source_id": source}),
+        )),
+        SourceCommand::Read { version } => Ok(Request::new(
+            command::SOURCE_READ,
+            json!({"source_version_id": version}),
+        )),
+    }
+}
+
+fn message(cmd: &MessageCommand) -> Result<Request, String> {
+    match cmd {
+        MessageCommand::Add {
+            conversation,
+            version,
+            parent,
+            role,
+            sent_at_ms,
+            idempotency_key,
+        } => write(
+            command::MESSAGE_ADD,
+            json!({"conversation_id": conversation, "source_version_id": version,
+                   "parent": parent, "role": role, "sent_at": sent_at_ms,
+                   "text": stdin("the text")?}),
+            idempotency_key,
+        ),
+        MessageCommand::List {
+            conversation,
+            after,
+            limit,
+        } => Ok(Request::new(
+            command::MESSAGE_LIST,
+            json!({"conversation_id": conversation, "after": after, "limit": limit}),
+        )),
+        MessageCommand::Show { message } => Ok(Request::new(
+            command::MESSAGE_SHOW,
+            json!({"message_id": message}),
+        )),
+    }
+}
+
+fn span(cmd: &SpanCommand) -> Result<Request, String> {
+    match cmd {
+        SpanCommand::Create {
+            of,
+            start,
+            end,
+            idempotency_key,
+        } => write(
+            command::SPAN_CREATE,
+            json!({"of": of, "start": start, "end": end}),
+            idempotency_key,
+        ),
+        SpanCommand::Show { span } => Ok(Request::new(
+            command::SPAN_SHOW,
+            json!({"source_span_id": span}),
+        )),
     }
 }
