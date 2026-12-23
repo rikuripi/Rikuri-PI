@@ -285,6 +285,13 @@ mod support {
 }
 use support::*;
 
+const TABLES: [&str; 5] = [
+    "source",
+    "source_version",
+    "conversation",
+    "message",
+    "source_span",
+];
 const NOT_FOUND: &str = "not found in this scope";
 
 #[test]
@@ -946,6 +953,62 @@ fn no_row_can_be_changed_deleted_or_replaced() {
         ));
         assert!(replaced.is_err(), "{table} was replaced");
     }
+}
+
+/// REPLACE deletes the row it collides with, and fires the delete triggers
+/// only if the connection asks for that (`recursive_triggers`, off by
+/// default). So a colliding insert must be refused on any key by itself.
+#[test]
+fn replace_is_refused_on_any_connection() {
+    let w = world();
+    let (a, _b) = (w.chat(), w.chat());
+    let spare = w.capture(SourceKind::ChatgptConversation);
+    let db = Connection::open(w.dir.path().join("state/rikuri.db")).unwrap();
+    db.execute_batch("PRAGMA recursive_triggers = OFF").unwrap();
+    let all = || -> Vec<i64> { TABLES.map(|t| w.count(t)).to_vec() };
+    let before = all();
+    let (conv, source, version) = (a.conversation.id, a.source.id, a.version.id);
+    let spare_source = spare.source.id;
+    for (what, sql) in [
+        ("a source by ID", format!("source SELECT source_id, space_id, 'markdown_note', privacy_class,
+            (SELECT max(deletion_unit_id) FROM content_unit), created_by, 0 FROM source WHERE source_id = '{source}'")),
+        ("a source by unit", format!("source SELECT 'source_x', space_id, kind, privacy_class,
+            deletion_unit_id, created_by, 0 FROM source WHERE source_id = '{source}'")),
+        ("a version by ID", format!("source_version SELECT source_version_id, source_id, space_id, 2, content_id,
+            NULL, importer, 0, created_by, 0 FROM source_version WHERE source_version_id = '{version}'")),
+        ("a version by original", format!("source_version SELECT 'srcver_x', source_id, space_id, 2, content_id,
+            NULL, importer, 0, created_by, 0 FROM source_version WHERE source_version_id = '{version}'")),
+        ("a version by title", format!("source_version SELECT 'srcver_x', source_id, space_id, 2,
+            (SELECT content_id FROM message WHERE source_id = '{source}' LIMIT 1),
+            title_content_id, importer, 0, created_by, 0 FROM source_version WHERE source_version_id = '{version}'")),
+        ("a conversation by ID", format!("conversation SELECT conversation_id, '{spare_source}', space_id,
+            created_by, 0 FROM conversation WHERE conversation_id = '{conv}'")),
+        ("a conversation by source", format!("conversation SELECT 'conv_x', source_id, space_id,
+            created_by, 0 FROM conversation WHERE conversation_id = '{conv}'")),
+        ("a message by ID", format!("message SELECT message_id, conversation_id, source_id, space_id,
+            source_version_id, 3, NULL, 'user', NULL, content_id, created_by, 0 FROM message WHERE message_id = '{}'", a.answer.id)),
+        ("a message by text", format!("message SELECT 'msg_x', conversation_id, source_id, space_id,
+            source_version_id, 3, NULL, 'user', NULL, content_id, created_by, 0 FROM message WHERE message_id = '{}'", a.answer.id)),
+        ("a span by ID", format!("source_span SELECT source_span_id, source_id, space_id, message_id,
+            source_version_id, 1, 0, 3, created_by, 0 FROM source_span WHERE source_span_id = '{}'", a.span.id)),
+    ] {
+        // foreign keys off as well: another program need not turn them on
+        for keys in ["OFF", "ON"] {
+            db.execute_batch(&format!("PRAGMA foreign_keys = {keys}; BEGIN")).unwrap();
+            let result = db.execute_batch(&format!("INSERT OR REPLACE INTO {sql}"));
+            db.execute_batch("ROLLBACK").unwrap();
+            let e = result.expect_err(what).to_string();
+            assert!(e.contains("already exists"), "{what}: {e}");
+        }
+    }
+    for table in TABLES {
+        let rowid = db.prepare(&format!("SELECT rowid FROM {table}"));
+        assert!(
+            rowid.is_err(),
+            "{table} has a hidden key that REPLACE can collide on"
+        );
+    }
+    assert_eq!(all(), before);
 }
 
 /// Rows only hand-written SQL could make. `{…}` names a value of the fixture.
