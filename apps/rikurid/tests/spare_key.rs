@@ -209,6 +209,12 @@ fn a_spare_may_be_typed_in_by_hand() {
         .split_whitespace()
         .collect();
     assert_eq!(code.len(), 72);
+    // laid out for a person: three lines of six groups of four
+    let lines: Vec<&str> = spare.lines().rev().take(3).collect();
+    for line in lines {
+        let groups: Vec<usize> = line.split(' ').map(str::len).collect();
+        assert_eq!(groups, [4; 6]);
+    }
     // shared, as on a USB stick; capitals, dashes, other breaks, no last one
     let typed = w.dir.path().join("typed.txt");
     let halves = code.to_uppercase();
@@ -305,6 +311,30 @@ fn saving_overwrites_nothing_and_stays_out_of_the_home() {
     fs::write(w.key_file(), good).unwrap();
     mode(&w.key_file(), 0o644);
     w.refused("save", &to, "chmod 600");
+}
+
+/// A bare file name means the folder the owner is in.
+#[test]
+fn a_bare_file_name_is_in_the_current_folder() {
+    let _alone = alone();
+    let w = world(false);
+    let run = |folder: &Path, verb: &str| {
+        Command::new(env!("CARGO_BIN_EXE_rikurid"))
+            .current_dir(folder)
+            .arg("--home")
+            .arg(w.home())
+            .args(["key", verb, "bare.txt"])
+            .output()
+            .unwrap()
+    };
+    let out = run(&w.home(), "save");
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("inside the Rikuri home"), "{err}");
+    for verb in ["save", "check"] {
+        let out = run(w.dir.path(), verb);
+        assert!(out.status.success(), "{verb}: {out:?}");
+    }
+    assert!(w.dir.path().join("bare.txt").exists());
 }
 
 /// Whatever is in the key file's place is kept, whatever it is.
