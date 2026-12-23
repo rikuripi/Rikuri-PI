@@ -659,6 +659,7 @@ dependencies = [
  "rikuri-domain",
  "rikuri-storage",
  "rikuri-testkit",
+ "serde",
  "tempfile",
  "thiserror",
  "zeroize",

@@ -36,6 +36,14 @@ pub enum ContentError {
     /// The supplied master key is not the one that protects this space.
     #[error("this is not the master key that protects this space")]
     WrongMasterKey,
+    /// Content is protected by a master key whose file is gone.
+    #[error(
+        "the master key file {path} is missing, and stored content needs it; put your copy back"
+    )]
+    MasterKeyMissing { path: String },
+    /// The master key's file cannot be used.
+    #[error("the master key file {path} is refused: {reason}")]
+    MasterKeyFile { path: String, reason: &'static str },
     /// A stored key, row or file fails its check: damaged, swapped or edited.
     #[error("stored content is invalid ({what}): {reason}")]
     Corrupt { what: String, reason: &'static str },
@@ -66,6 +74,8 @@ impl StoreFailure for ContentError {
             | ContentError::Io { .. }
             | ContentError::Cipher(_)
             | ContentError::WrongMasterKey
+            | ContentError::MasterKeyMissing { .. }
+            | ContentError::MasterKeyFile { .. }
             | ContentError::Corrupt { .. } => Some(bounded(&self.to_string())),
             ContentError::TooLarge { .. }
             | ContentError::NotFound { .. }
