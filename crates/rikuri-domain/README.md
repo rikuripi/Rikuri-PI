@@ -33,7 +33,7 @@ None directly. It defines the shapes other crates store.
 
 ## Public contracts / interfaces
 
-- `ProjectId`, `TaskId`, `RunId`, `EventId`, `ActorId`, `DeletionUnitId`, `ContentId`, `SourceId`, `SourceSpanId`, `SecurityDecisionId`, `CostRecordId`, `SpaceId`, `ConceptId`, `ClaimId`, `RelationId` (ADR 0017), `AnyId`; text form `<prefix>_<ULID>`, one canonical form per ID.
+- `ProjectId`, `TaskId`, `RunId`, `EventId`, `ActorId`, `DeletionUnitId`, `ContentId`, `SourceId`, `SourceVersionId`, `ConversationId`, `MessageId`, `SourceSpanId`, `SecurityDecisionId`, `CostRecordId`, `SpaceId`, `ConceptId`, `ClaimId`, `RelationId` (ADR 0017), `AnyId`; text form `<prefix>_<ULID>`, one canonical form per ID.
 - `IdSource` (trait), `SystemIdSource` (monotonic wall-clock ULIDs). `IdSource`, `Clock` and `CrashHook` are the seams through which tests make IDs, times and crashes deterministic (`rikuri-testkit` implements all three).
 - `crash::{CrashPoint, Crashed, Progress, CrashHook}`, re-exported at the crate root.
 - `PrivacyClass`, `ExecutionIntent`, `Origin`, `InstructionAuthority`, `RiskClass`, `ProjectTrust`: `as_str`, `FromStr`, `Display`, serde, all from one table.

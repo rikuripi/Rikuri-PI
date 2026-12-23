@@ -98,6 +98,13 @@ A **space** is the unit that owns knowledge and carries its privacy boundary.
 
 A span records where in a source the evidence is, as a tagged, versioned locator, so the same `span` kind serves every modality: text (character range plus a quote with prefix/suffix, robust to small edits), page and bounding box, image region (normalized box or polygon), audio/video time range with optional frame and region, code (path at revision, symbol, line range), and a structured cell or formula. Foundation-0 implements text and Markdown locators only, which is what its two importers produce. The other locator types are reserved in the schema version tag and unbuilt until their stages (rich media is Stage 8).
 
+**Clarification, 2026-12-23 (S01.02; accepted by merging it):**
+
+- **What a source is.** A `source` is the smallest thing with an identity of its own where it came from: one conversation or one note, not the export file it arrived in. Each source is one deletion unit, which covers its kept originals, titles, messages and spans. So forgetting a conversation also removes it from the kept original. A single message is not forgotten alone, because it would survive in that original.
+- **The text locator** is a character range (Unicode scalar values, end not included) into one message or one captured version. This changes the text above in one point: the quote with prefix and suffix is not stored. What a span points into never changes, so the quote is read from there; a stored copy would stay readable after a forget. Finding a passage again in a later version can take the quote and its surroundings from the version the span was made in.
+- **After a forget** the rows stay, with IDs, roles, times and positions but no text or title. A span's row then names a place in something that can no longer be read. This replaces "removes its … locators" under Follow-up tests.
+- **No `objects` row.** As for concepts, claims and relations (§1, clarification), the source tables carry their own space, privacy class and deletion unit, so each fact has one authority.
+
 ### 8. Scope and stage placement
 
 - Foundation-0 Stage 01 gains the storage for spaces (one personal row), concepts, aliases, claims, relations and inert grants, with creation through the Knowledge Service and CLI. It needs no model: importers still produce only sources and spans, and model-proposed candidates stay in the stage that owns distillation (KNOW-002–004).

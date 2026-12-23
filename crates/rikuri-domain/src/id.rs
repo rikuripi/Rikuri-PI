@@ -184,6 +184,12 @@ define_ids! {
     ContentId => "content",
     /// An imported or captured source.
     SourceId => "source",
+    /// One captured version of a source.
+    SourceVersionId => "srcver",
+    /// A conversation: messages in order, from one source.
+    ConversationId => "conv",
+    /// One message of a conversation.
+    MessageId => "msg",
     /// An exact provenance pointer within a source.
     SourceSpanId => "span",
     /// A recorded capability, privacy or approval decision.

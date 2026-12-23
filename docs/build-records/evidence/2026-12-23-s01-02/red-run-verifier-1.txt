@@ -1,0 +1,18 @@
+running 1 test
+test replace_is_refused_on_any_connection ... FAILED
+
+failures:
+
+---- replace_is_refused_on_any_connection stdout ----
+
+thread 'replace_is_refused_on_any_connection' (903) panicked at crates/rikuri-sources/tests/sources_contract.rs:1000:28:
+a source by ID: ()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    replace_is_refused_on_any_connection
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.03s
+--
+error: test failed, to rerun pass `-p rikuri-sources --test sources_contract`

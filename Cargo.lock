@@ -706,6 +706,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikuri-sources"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "rikuri-content",
+ "rikuri-domain",
+ "rikuri-knowledge",
+ "rikuri-storage",
+ "rikuri-testkit",
+ "serde",
+ "tempfile",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
 name = "rikuri-storage"
 version = "0.1.0"
 dependencies = [
