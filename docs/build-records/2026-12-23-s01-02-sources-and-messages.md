@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.02. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0017](../architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) §2, §7 (clarified here), [ADR 0020](../architecture/adr/0020-content-encryption-and-crypto-shredding.md); Architecture §19.1, §20.1, §20.3.1, §21–22; PRD KNOW-001 |
 | Risk tier | **High-risk**: canonical state, private data, a migration |
-| Status | Built; review round 1 repaired |
+| Status | Slice built and reviewed (round 2 passed); waits for the owner's merge. S01.02 stays open |
 
 ## 1. Plan — Task Contract
 
@@ -86,7 +86,17 @@ Run in this cloud container, which has no live node.
 - **Schema mutants,** each trigger, CHECK, UNIQUE, foreign key, `WITHOUT ROWID` and trigger clause removed alone: first version 48, 46 caught; with the fix 68, 61 caught. The 7 that stay are UNIQUE rules that repeat what a trigger already refuses; they are kept as the indexes those triggers and the ordered reads use.
 - **Full gate:** `scripts/quality/full-gate.sh` in this container: `RESULT: PASS (15 steps)`, exit 0, on the first version.
 - **Independent verifier, round 1** at `f745edd`: **FAIL**, the finding above. Everything else in "Done when" held, including its own probes of odd text (NUL, right-to-left, joined emoji), size limits and edited rows. Gate 15 of 15; 99 mutants, none missed.
+- **After the fix**, at `17a2713`: `scripts/quality/full-gate.sh` `RESULT: PASS (15 steps)`, exit 0. Only this record and one sentence of the ADR clarification changed afterwards.
+- **Independent verifier, round 2** at `17a2713`: **PASS**, no Important finding open. Its own probe ran 61,280 statements under 8 connection settings: 888 rewrote a row on the red commit, none on the fix. 99 mutants, none missed.
 - **Not yet proven:** use through `rikurid`, kill -9 and crash points; power loss; the macOS run; speed with a real export; T01.06, T01.13 and T01.17.
+
+## 5. Close Out
+
+- **Outcome:** a library that keeps imported chats and notes exactly, in order, encrypted and forgettable together. Nothing calls it yet.
+- **Limits used:** one repair cycle of two, two review rounds of two.
+- **Safety:** no home changes and no data was stored. No live node was involved.
+- **Artifacts:** scratch copies and mutation output were outside the repository and removed.
+- **Next:** the `rikurid` slice of S01.02, after the owner merges this one.
 
 ## Skipped / Deferred — visible, never silent
 
