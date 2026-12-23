@@ -1,0 +1,89 @@
+# rikuri-sources — Module Contract
+
+Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templates_v1.1.md#template-c--module-contract). Stage Plan item S01.02, first slice: the library. Nothing calls it yet.
+
+## Purpose
+
+Keeps what Rikuri was given: the original of a conversation or note as captured, its messages in order, and spans that point at an exact passage. Everything else (search, claims, citations) refers back to these records.
+
+## Owns
+
+- The `sources` tables: `source`, `source_version`, `conversation`, `message`, `source_span`.
+- What a source is: one conversation or one note, with one deletion unit and one privacy class for everything captured from it ([ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) §7, clarification).
+- Version history: each capture is kept byte for byte and numbered; a title belongs to its version, so a rename is a version and not a new source.
+- Conversation order and branches: messages are numbered in the order added, and a parent makes an edited question or a second answer a branch.
+- The text locator, and checking that a span is a real passage.
+- Provenance of what it reads: a user's message is `user_authored`, an assistant's `model_output`, a tool's `tool_output`, everything else `imported`. None carries instruction authority.
+
+## Must not own
+
+- Encryption, keys and forgetting (`rikuri-content`). It never stores text or a hash of text itself.
+- Who the caller is (`rikurid`), or spaces and scopes (`rikuri-knowledge`).
+- Reading a file format, and recognising what was imported before (S01.03–S01.05).
+- Ledger events, idempotency, commands (`rikurid`, next slice).
+- Search, projection, backup.
+
+## Trust level / boundary
+
+Trusted kernel code. Imported text is untrusted data: it is stored and returned, never interpreted. A stored row that does not decode, or whose content carries other labels than its source, is `Corrupt`.
+
+## Canonical data touched
+
+Its five tables. Rows are written once; the schema refuses any change or deletion. Text goes through `rikuri-content`. The migration refers to the tables of `knowledge` and `content`, so all three are registered together. No build registers it yet, so version 1 can still be edited in place.
+
+## Public contracts / interfaces
+
+- `Writer { tx, scope, content, ids, now }`: `capture_source`, `capture_version`, `create_conversation`, `add_message`, `create_span`.
+- `Reader { tx, scope, content }`: `read_original`, `read_title`, `read_message`, `read_span` → `Opened` (bytes and `Provenance`, wiped from memory when dropped).
+- Rows, without text: `get_source`, `list_sources`, `get_version`, `versions`, `get_conversation`, `conversation_of`, `list_conversations`, `get_message`, `list_messages`, `get_span`.
+- `MIGRATIONS`, `SourceError`, the row and input types, `SourceKind`, `MessageRole`, `MAX_TITLE_CHARS`, `MAX_IMPORTER_CHARS`.
+
+All run inside the caller's transaction. As with `rikuri-content`, the caller checks the master key file before a write and purges after a forget.
+
+## Allowed dependencies
+
+`rikuri-content`, `rikuri-domain`, `rikuri-knowledge` (for `SpaceScope`), `rikuri-storage`, `serde`, `thiserror`, `zeroize`.
+
+## Forbidden dependencies
+
+`rikurid`, `rikuri-ledger`, any network, async runtime, parser or provider crate.
+
+## Failure and degraded behavior
+
+- `NotFound` for a missing row and for a row outside the scope, with the same words. `Invalid` for a request that breaks a rule. `Content(Forgotten)` for reading or adding to a forgotten source.
+- A refused or failed write leaves no row when the caller's transaction rolls back. Encrypted files already written stay as orphans (`rikuri-content`).
+
+## Health / last-success signal
+
+Operations run in the store's transactions, so failures of the store, the content or a stored row count in `Store::health()`, and refusals do not.
+
+## Architecture / ADR links
+
+Architecture §19.1, §20.1, §20.3.1, §21–22; ADR 0017 §2 and §7; [ADR 0020](../../docs/architecture/adr/0020-content-encryption-and-crypto-shredding.md).
+
+## Threat / control links
+
+- Threat: imported text acts as an instruction. Control: provenance from the role, never from the text. Test: `every_role_keeps_its_name_and_none_has_authority`.
+- Threat: private text or a title in the clear. Control: only content IDs in rows. Tests: `no_imported_text_is_in_the_database_or_its_log`, `debug_output_never_shows_text`.
+- Threat: part of a conversation survives a forget. Control: one deletion unit per source, held by the schema. Tests: `forgetting_a_source_takes_all_its_text_and_nothing_else`, `the_schema_refuses_links_that_do_not_belong_together`.
+- Threat: another space's records are seen or counted. Control: scope on every call, before the limit. Tests: `another_space_looks_exactly_like_nothing`, `lists_apply_the_scope_before_the_limit_and_page_by_id`.
+- Threat: history is rewritten. Control: write-once rows. Test: `no_row_can_be_changed_deleted_or_replaced`.
+- Threat: text is shown under a wrong label after an edit of the database. Control: labels compared with the encrypted content's. Test: `an_edited_row_is_reported_as_damage`.
+
+## Required tests
+
+- [x] contract and property — `tests/sources_contract.rs`
+- [ ] through `rikurid`, with events, crash points and kill -9 — next slice
+- [ ] T01.06, T01.13, T01.17 — need importers and search
+
+## Documentation / help entry points
+
+This file; rustdoc; the [Build Record](../../docs/build-records/2026-12-23-s01-02-sources-and-messages.md).
+
+## Known limitations / explicit debt
+
+- A single message cannot be forgotten alone.
+- IDs, roles, times, sizes and the number of messages are not encrypted, and stay after a forget.
+- Swapping two messages of one source by editing the database is not noticed here. The daemon's check against the ledger is meant to cover it (next slice).
+- Each message is one encrypted file, so a long conversation writes many small files. Measure it with S01.04.
+- Making or reading a span decrypts the whole text it points into.
