@@ -47,6 +47,21 @@ pub fn master_key(path: &Path, store: &Store) -> Result<SecretKey, ContentError>
     read(path)?.ok_or_else(|| files::io(path, ErrorKind::NotFound.into()))
 }
 
+/// Checks that the file still holds `key`, and only for the owner. Makes and
+/// changes nothing.
+pub(crate) fn check(path: &Path, key: &SecretKey) -> Result<(), ContentError> {
+    let stored = read(path)?.ok_or_else(|| ContentError::MasterKeyMissing {
+        path: path.display().to_string(),
+    })?;
+    if stored.as_bytes() != key.as_bytes() {
+        return Err(ContentError::MasterKeyFile {
+            path: path.display().to_string(),
+            reason: "it is not the key in use",
+        });
+    }
+    files::check_owner_only(path.parent().unwrap_or(Path::new(".")))
+}
+
 /// Whether any space already has a key wrapped by some master key.
 fn protects_content(tx: &Tx<'_>) -> Result<bool, ContentError> {
     Ok(

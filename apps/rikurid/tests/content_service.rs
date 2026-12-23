@@ -458,6 +458,8 @@ fn a_key_problem_stops_content_only_and_says_why() {
     }
 }
 
+type Damage<'a> = Box<dyn Fn() + 'a>;
+
 /// The same problems, arising while the daemon runs: it still holds the good
 /// key, so nothing is lost yet, but whatever it stored now would be lost at
 /// the next start. New content stops and health says why at once; what is
@@ -474,7 +476,7 @@ fn a_key_problem_that_arises_while_running_is_noticed_before_anything_is_lost() 
     };
     let mut other = good.clone();
     other[30] = if other[30] == b'0' { b'1' } else { b'0' };
-    let cases: Vec<(Box<dyn Fn()>, &str)> = vec![
+    let cases: Vec<(Damage<'_>, &str)> = vec![
         (
             Box::new(|| fs::remove_file(w.key_file()).unwrap()),
             "is missing",
@@ -489,7 +491,7 @@ fn a_key_problem_that_arises_while_running_is_noticed_before_anything_is_lost() 
         ),
         (
             Box::new(|| fs::write(w.key_file(), &other).unwrap()),
-            "not the key",
+            "not the key in use",
         ),
         (Box::new(|| mode(&w.key_file(), 0o644)), "chmod 600"),
         (Box::new(|| mode(&keys, 0o755)), "chmod 700"),

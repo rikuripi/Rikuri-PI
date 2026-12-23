@@ -37,7 +37,7 @@ Its four tables and its directory. Migration `content` v1, registered by `rikuri
 - `materialize(tx, space, content ID)` → `Plaintext` (bytes, author, privacy class).
 - `forget(tx, now, space, unit)` → `Forgotten { at, items, newly }`. Repeatable. A unit that never held content gets a tombstone too; the caller checks that the ID is a real unit.
 - `purge(store)` → `Purged { units, failed }`. Call it after a forget commits and once at start.
-- `pending_purge(tx)`, `orphans(tx)`; `missing(tx)` → how many items should be readable, and those whose file is gone; `check_keys(tx)`: the master key opens every space's key.
+- `pending_purge(tx)`, `orphans(tx)`; `missing(tx)` → how many items should be readable, and those whose file is gone; `check_keys(tx)`: the master key opens every space's key; `check_files(key file)`: that file still holds the key in use, and it and the content directory are the owner's alone. Call it before each `put`.
 - `master_key(path, store)`: reads the key file, or makes it if the store protects nothing yet. A missing file for a store that has content is `MasterKeyMissing`; one that others can read, is a link or is not exactly a key is `MasterKeyFile`. Neither is ever replaced.
 - `unit`, `items`, `item`, `has_space_key`, `audit` → `UnitRow`, `ItemRow`, `AuditRow`: the rows without keys or hashes, for the daemon's own checks.
 - `MIGRATIONS`, `ContentError`, `Cipher`, `XChaCha`, `SecretKey`.

@@ -113,6 +113,7 @@ impl From<ContentError> for Fail {
 /// stops content, not the rest of Rikuri.
 pub(super) struct Service {
     store: Result<ContentStore, String>,
+    key_file: PathBuf,
     health: Mutex<ComponentHealth>,
     /// Why the last purge left something behind.
     purge_error: Mutex<Option<String>>,
@@ -120,7 +121,8 @@ pub(super) struct Service {
 
 impl Service {
     pub(super) fn open(home: &Path, store: &Store) -> Service {
-        let opened = rikuri_content::master_key(&master_key_path(home), store)
+        let key_file = master_key_path(home);
+        let opened = rikuri_content::master_key(&key_file, store)
             .and_then(|key| ContentStore::open(&blob_dir(home), key))
             .and_then(|content| {
                 store.read(|tx| content.check_keys(tx))?;
@@ -128,6 +130,7 @@ impl Service {
             });
         Service {
             store: opened.map_err(|e| e.to_string()),
+            key_file,
             health: Mutex::new(ComponentHealth::new("content")),
             purge_error: Mutex::new(None),
         }
@@ -148,6 +151,22 @@ impl Service {
         })
     }
 
+    /// The content store for `w`. New content also needs the key's file as it
+    /// was at the start: this process holds the key, but without the file
+    /// whatever it stored would be lost when it stops.
+    pub(super) fn for_write(&self, w: &Write) -> Result<&ContentStore, Fail> {
+        let content = self.get()?;
+        if matches!(w, Write::Put { .. }) {
+            content.check_files(&self.key_file).map_err(|e| {
+                ApiError::new(
+                    ErrorCode::StorageFailure,
+                    format!("nothing new is stored: {e}"),
+                )
+            })?;
+        }
+        Ok(content)
+    }
+
     /// Erases from disk what committed forgets left. What it cannot finish
     /// stays pending, is reported by health, and is tried again at the next
     /// forget and the next start.
@@ -164,10 +183,11 @@ impl Service {
         }
     }
 
-    /// Checks content on evidence: the key opens every space, every readable
-    /// item has its file, and nothing forgotten is still on disk. Runs in the
-    /// consistency replay's own read: a read of its own would succeed where
-    /// the replay failed, and hide that from the store's health.
+    /// Checks content on evidence: the key opens every space and is still
+    /// safe in its file, every readable item has a file, and no forget waits
+    /// for its purge. A file's bytes are checked only when it is read. Runs in
+    /// the consistency replay's own read: a read of its own would succeed
+    /// where the replay failed, and hide that from the store's health.
     pub(super) fn check(&self, tx: &Tx<'_>) -> Checked {
         let content = match &self.store {
             Ok(c) => c,
@@ -185,6 +205,15 @@ impl Service {
             Ok(f) => f,
             Err(e) => return Checked::critical(e.to_string(), 0),
         };
+        if let Err(e) = content.check_files(&self.key_file) {
+            return Checked::critical(
+                format!(
+                    "{e}. Nothing new is stored until this is put right. \
+                     What is stored can still be read while rikurid keeps running"
+                ),
+                items,
+            );
+        }
         if let Some(first) = missing.first() {
             let n = missing.len();
             return Checked::critical(
