@@ -8,7 +8,7 @@ Keeps sensitive content encrypted on disk, one key per deletion unit, and makes 
 
 ## Owns
 
-- The `content` tables: `content_space_key`, `content_unit` (the key registry; a forgotten unit's row is its tombstone) and `content_item`.
+- The `content` tables: `content_space_key`, `content_unit_key` (the wrapped unit keys, in rows that never move), `content_unit` (a forgotten unit's row is its tombstone) and `content_item`.
 - The encrypted content directory: one owner-only ciphertext file per item, named `<content ID>.blob`.
 - The key hierarchy (master key → space key → deletion-unit key), wrapping, nonces, and what each ciphertext is bound to.
 - The lifecycle: `put`, `materialize`, `forget`, `purge`.
@@ -27,7 +27,7 @@ Trusted kernel code inside `rikurid`. It does not trust what is on disk: a file,
 
 ## Canonical data touched
 
-Its three tables and its directory. Migration `content` v1. Until `rikurid` registers it, no database has these tables and v1 may be edited in place.
+Its four tables and its directory. Migration `content` v1. Until `rikurid` registers it, no database has these tables and v1 may be edited in place.
 
 ## Public contracts / interfaces
 
@@ -60,7 +60,7 @@ Its three tables and its directory. Migration `content` v1. Until `rikurid` regi
 
 ## Health / last-success signal
 
-Operations run in the store's transactions, so failures of the disk, keys, randomness or stored data count in `Store::health()`, and refusals do not. `pending_purge` not emptying means something forgotten is still on disk. File deletion happens outside a transaction, so its failures are reported only by `Purged::failed` and `pending_purge`. `rikurid` must show both when it calls this crate.
+Operations run in the store's transactions, so failures of the disk, keys, randomness or stored data count in `Store::health()`, and refusals do not. `pending_purge` not emptying means something forgotten is still on disk. A log that could not be emptied (`LogBusy`) counts as a failed write. File deletion happens outside a transaction, so its failures are reported only by `Purged::failed` and `pending_purge`. `rikurid` must show both when it calls this crate.
 
 ## Architecture / ADR links
 
@@ -69,8 +69,8 @@ Operations run in the store's transactions, so failures of the disk, keys, rando
 ## Threat / control links
 
 - Threat: content read from a copied disk or database. Control: encryption, no plaintext hash. Test: `nothing_on_disk_holds_the_text_or_a_hash_of_it`.
-- Threat: a file or row is changed, swapped or relabelled. Control: authenticated labels, ciphertext hash. Tests: `a_damaged_swapped_or_missing_file_is_refused`, `a_swapped_file_is_refused_even_with_its_row_edited_to_match`, `editing_any_label_makes_content_unreadable_not_relabelled`, `a_unit_key_moved_to_another_unit_or_space_does_not_unwrap`.
-- Threat: a forgotten key survives in the database's free space or log. Control: `secure_delete`, `Store::clear_log`. Test: `after_a_purge_neither_the_database_nor_its_log_holds_the_key`.
+- Threat: a file or row is changed, swapped or relabelled. Control: authenticated labels, ciphertext hash. Tests: `a_damaged_swapped_or_missing_file_is_refused`, `a_swapped_file_is_refused_even_with_its_row_edited_to_match`, `editing_any_label_makes_content_unreadable_not_relabelled`, `an_edited_space_is_damage_whoever_asks`, `a_unit_key_moved_to_another_unit_or_space_does_not_unwrap`.
+- Threat: a forgotten key survives in the database's free space or log. Control: keys in rows that never move and are zeroed in place, `secure_delete`, `Store::clear_log`. Tests: `after_a_purge_neither_the_database_nor_its_log_holds_the_key`, `mixed_puts_and_forgets_never_leave_a_second_copy_of_a_key`, `a_large_key_table_never_holds_a_second_copy_either`, `a_unit_whose_key_is_still_there_cannot_be_marked_purged`.
 - Threat: forgotten content comes back. Control: one-way schema triggers. Tests: `raw_sql_cannot_revive_replace_or_delete_a_unit_key_or_item`, `a_forgotten_unit_cannot_be_read_or_added_to_and_others_are_untouched`.
 - Threat: a crash half-forgets. Control: one transaction, then a repeatable purge. Tests: `a_rolled_back_forget_forgets_nothing`, `a_purge_interrupted_after_the_forget_finishes_after_a_restart`.
 - Threat: content of another space is read or revealed. Control: the space is part of every lookup. Test: `another_space_cannot_read_add_to_or_forget_a_unit`.
@@ -92,5 +92,7 @@ This file; ADR 0020; rustdoc.
 - **No production caller yet.** This crate is not complete until `rikurid` uses it.
 - No master-key change (rotation). The schema refuses it; it needs a migration and comes with backup and recovery (S01.10).
 - Memory wiping is best effort: keys and plaintext are wiped when dropped, but copies the compiler or the operating system made (registers, swap) are not.
-- Out of reach of `purge`: filesystem snapshots, blocks an SSD has retired, copies outside Rikuri (ADR 0020 §5).
+- A deleted item row cannot be told from one that never existed; its file shows up in `orphans`. An edited space on a unit already forgotten reads as not found, because no key is left to prove it.
+- Erasing keys in place depends on how the bundled SQLite stores rows. The raw-file tests must pass after every SQLite update.
+- Out of reach of `purge`: filesystem snapshots, disk blocks freed by deleting a file or emptying the log, blocks an SSD has retired, copies outside Rikuri (ADR 0020 §5).
 - Owner-only permissions are enforced on Unix only, as in `rikuri-storage`.

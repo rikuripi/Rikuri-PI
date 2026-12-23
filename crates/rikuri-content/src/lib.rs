@@ -23,7 +23,7 @@ use std::path::Path;
 use rikuri_domain::{
     ActorId, ContentId, ContentRef, DeletionUnitId, IdSource, PrivacyClass, SpaceId, Timestamp,
 };
-use rikuri_storage::rusqlite::{OptionalExtension, Row, params};
+use rikuri_storage::rusqlite::{OptionalExtension, params};
 use rikuri_storage::{Store, Tx};
 
 use zeroize::Zeroizing;
@@ -130,11 +130,14 @@ fn item_binding(id: ContentId, n: &NewContent) -> Vec<u8> {
     .into_bytes()
 }
 
+/// A wrapped deletion-unit key as stored: its nonce, then the ciphertext.
+const SEALED_KEY_BYTES: usize = NONCE_BYTES + KEY_BYTES + TAG_BYTES;
+
 /// A deletion unit's row.
 enum Unit {
     Active {
-        nonce: [u8; NONCE_BYTES],
-        wrapped: Vec<u8>,
+        slot: i64,
+        sealed: [u8; SEALED_KEY_BYTES],
     },
     Forgotten {
         at: Timestamp,
@@ -182,8 +185,8 @@ impl ContentStore {
             });
         }
         let key = match self.unit(tx, new.space_id, new.deletion_unit_id)? {
-            Some(Unit::Active { nonce, wrapped }) => {
-                self.unwrap_unit_key(tx, new.space_id, new.deletion_unit_id, &nonce, &wrapped)?
+            Some(Unit::Active { sealed, .. }) => {
+                self.unwrap_unit_key(tx, new.space_id, new.deletion_unit_id, &sealed)?
             }
             Some(Unit::Forgotten { .. }) => {
                 return Err(ContentError::Forgotten {
@@ -230,9 +233,10 @@ impl ContentStore {
     ) -> Result<Plaintext, ContentError> {
         let row = tx
             .query_row(
-                "SELECT deletion_unit_id, created_by, privacy_class, nonce, ciphertext_hash
-                 FROM content_item WHERE content_id = ?1 AND space_id = ?2",
-                params![id.to_string(), space.to_string()],
+                "SELECT deletion_unit_id, created_by, privacy_class, nonce, ciphertext_hash,
+                     space_id
+                 FROM content_item WHERE content_id = ?1",
+                params![id.to_string()],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
@@ -240,6 +244,7 @@ impl ContentStore {
                         r.get::<_, String>(2)?,
                         r.get::<_, Option<[u8; NONCE_BYTES]>>(3)?,
                         r.get::<_, Option<String>>(4)?,
+                        r.get::<_, String>(5)?,
                     ))
                 },
             )
@@ -252,9 +257,22 @@ impl ContentStore {
             created_by: row.1.parse().map_err(|_| bad("author ID"))?,
             privacy_class: row.2.parse().map_err(|_| bad("privacy class"))?,
         };
-        let key = match self.unit(tx, space, new.deletion_unit_id)? {
-            Some(Unit::Active { nonce, wrapped }) => {
-                self.unwrap_unit_key(tx, space, new.deletion_unit_id, &nonce, &wrapped)?
+        let unit = match self.unit(tx, space, new.deletion_unit_id) {
+            // an intact unit of another space; the item must agree
+            Err(ContentError::NotFound { .. }) if row.5 != space.to_string() => {
+                return Err(ContentError::NotFound { kind: "content" });
+            }
+            Err(ContentError::NotFound { .. }) => {
+                return Err(bad("its space is not its deletion unit's"));
+            }
+            other => other?,
+        };
+        if row.5 != space.to_string() {
+            return Err(bad("its space is not its deletion unit's"));
+        }
+        let key = match unit {
+            Some(Unit::Active { sealed, .. }) => {
+                self.unwrap_unit_key(tx, space, new.deletion_unit_id, &sealed)?
             }
             Some(Unit::Forgotten { .. }) => {
                 return Err(ContentError::Forgotten {
@@ -312,12 +330,15 @@ impl ContentStore {
                     newly: false,
                 });
             }
-            Some(Unit::Active { .. }) => {
+            Some(Unit::Active { slot, .. }) => {
                 tx.execute(
-                    "UPDATE content_unit SET forgotten_at_ms = ?2,
-                         format = NULL, nonce = NULL, wrapped_key = NULL
-                     WHERE deletion_unit_id = ?1",
+                    "UPDATE content_unit SET forgotten_at_ms = ?2 WHERE deletion_unit_id = ?1",
                     params![id, now.millis()],
+                )?;
+                // same length, so SQLite overwrites the key where it is
+                tx.execute(
+                    "UPDATE content_unit_key SET sealed = zeroblob(72) WHERE slot = ?1",
+                    params![slot],
                 )?;
                 tx.execute(
                     "UPDATE content_item SET format = NULL, nonce = NULL, ciphertext_hash = NULL
@@ -415,45 +436,53 @@ impl ContentStore {
         Ok(found)
     }
 
-    /// The unit's row. A unit of another space answers as not found.
+    /// The unit's row. An intact unit of another space answers as not found.
+    /// The key proves which space that is, so an edited space is reported as
+    /// damage; a forgotten unit has no key left to prove it.
     fn unit(
         &self,
         tx: &Tx<'_>,
         space: SpaceId,
         unit: DeletionUnitId,
     ) -> Result<Option<Unit>, ContentError> {
-        let read = |r: &Row<'_>| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, Option<[u8; NONCE_BYTES]>>(1)?,
-                r.get::<_, Option<Vec<u8>>>(2)?,
-                r.get::<_, Option<i64>>(3)?,
-            ))
-        };
-        let Some((owner, nonce, wrapped, forgotten)) = tx
+        let Some((owner, forgotten, slot, sealed)) = tx
             .query_row(
-                "SELECT space_id, nonce, wrapped_key, forgotten_at_ms
-                 FROM content_unit WHERE deletion_unit_id = ?1",
+                "SELECT space_id, forgotten_at_ms, slot, sealed
+                 FROM content_unit LEFT JOIN content_unit_key ON slot = key_slot
+                 WHERE deletion_unit_id = ?1",
                 params![unit.to_string()],
-                read,
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<i64>>(1)?,
+                        r.get::<_, Option<i64>>(2)?,
+                        r.get::<_, Option<[u8; SEALED_KEY_BYTES]>>(3)?,
+                    ))
+                },
             )
             .optional()?
         else {
             return Ok(None);
         };
+        let bad = |reason| ContentError::Corrupt {
+            what: unit.to_string(),
+            reason,
+        };
+        let found = match (forgotten, slot, sealed) {
+            (Some(at), _, _) => Unit::Forgotten { at: Timestamp(at) },
+            (None, Some(slot), Some(sealed)) => Unit::Active { slot, sealed },
+            (None, _, _) => return Err(bad("neither a key nor a tombstone")),
+        };
         if owner != space.to_string() {
+            let owner = owner.parse().map_err(|_| bad("space ID"))?;
+            if let Unit::Active { sealed, .. } = &found {
+                self.unwrap_unit_key(tx, owner, unit, sealed)?;
+            }
             return Err(ContentError::NotFound {
                 kind: "deletion unit",
             });
         }
-        match (forgotten, nonce, wrapped) {
-            (Some(at), _, _) => Ok(Some(Unit::Forgotten { at: Timestamp(at) })),
-            (None, Some(nonce), Some(wrapped)) => Ok(Some(Unit::Active { nonce, wrapped })),
-            (None, _, _) => Err(ContentError::Corrupt {
-                what: unit.to_string(),
-                reason: "neither a key nor a tombstone",
-            }),
-        }
+        Ok(Some(found))
     }
 
     fn create_unit_key(
@@ -476,16 +505,19 @@ impl ContentStore {
             key.as_bytes(),
         )?;
         tx.execute(
+            "INSERT INTO content_unit_key (sealed) VALUES (?1)",
+            params![[&nonce[..], &wrapped].concat()],
+        )?;
+        tx.execute(
             "INSERT INTO content_unit
-                 (deletion_unit_id, space_id, created_at_ms, format, nonce, wrapped_key)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                 (deletion_unit_id, space_id, created_at_ms, format, key_slot)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 unit.to_string(),
                 space.to_string(),
                 now.millis(),
                 FORMAT,
-                nonce,
-                wrapped
+                tx.last_insert_rowid(),
             ],
         )?;
         Ok(key)
@@ -496,8 +528,7 @@ impl ContentStore {
         tx: &Tx<'_>,
         space: SpaceId,
         unit: DeletionUnitId,
-        nonce: &[u8; NONCE_BYTES],
-        wrapped: &[u8],
+        sealed: &[u8; SEALED_KEY_BYTES],
     ) -> Result<SecretKey, ContentError> {
         let space_key = self
             .space_key(tx, space)?
@@ -505,9 +536,12 @@ impl ContentStore {
                 what: space.to_string(),
                 reason: "the space's key is missing",
             })?;
+        let mut nonce = [0u8; NONCE_BYTES];
+        let (head, wrapped) = sealed.split_at(NONCE_BYTES);
+        nonce.copy_from_slice(head);
         self.unwrap_key(
             &space_key,
-            nonce,
+            &nonce,
             &unit_binding(space, unit),
             wrapped,
             unit.to_string(),

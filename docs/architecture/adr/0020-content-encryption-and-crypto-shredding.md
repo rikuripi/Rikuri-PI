@@ -1,6 +1,6 @@
 # ADR-0020: Content encryption and crypto-shredding
 
-Status: Proposed 2026-12-23. The owner chose the library the same day (section 6) and accepts the rest by merging the change that adds this record.
+Status: Accepted by the owner 2026-12-23, by choosing the library (section 6) and merging [PR 103](https://github.com/rikuripi/Rikuri-PI/pull/103). Clarified the same day (section 3, "Where the keys are kept").
 Date: 2026-12-23
 Owners: Henry Chen (product owner, accepts); Stage 01 implementer
 Related requirements/tests: Stage Plan S01.01, S01.12, T01.09, T01.10; Architecture §8, §21, §21.3; [ADR 0002](0002-sqlite-current-state-model.md), [ADR 0004](0004-foundation-threat-model-assumptions.md) rule 8, [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md) §2
@@ -50,7 +50,11 @@ Stage 01 imports the owner's real chat history. It must not sit on disk in the c
 1. In one transaction: the unit's wrapped key is erased, its items' nonces and hashes are erased, and the unit's row stays as the tombstone. From this commit nothing can materialize it, and nothing can be added to it. The schema refuses to turn a tombstone back.
 2. After the commit, `purge` clears SQLite's write-ahead log, deletes the ciphertext files and then marks the unit purged. It is safe to repeat; a crash leaves the unit listed as pending until it finishes.
 
-Step 2 matters because SQLite does not overwrite deleted data by default, and its log keeps older copies of a page. The store therefore runs with `secure_delete` on. A caller may report "forgotten" after step 1, and "erased from this store" only after step 2.
+Step 2 matters because SQLite does not overwrite deleted data by default, and its log keeps older copies of a page. The store therefore runs with `secure_delete` on.
+
+**Where the keys are kept (clarification, 2026-12-23).** The independent review showed that `secure_delete` is not enough: when SQLite moves rows between pages it can leave a copy of a key in unused page space, and erasing the row later does not reach that copy. So the wrapped unit keys have a table of their own whose rows never move: they are only appended, all have the same length, and are erased in place by zeroes of that length. The schema enforces each of these, and a unit cannot be marked purged while its key is there. This rests on how SQLite stores rows, not on a documented promise, so the tests count every key's copies in the raw file and must run again whenever the bundled SQLite changes.
+
+A caller may report "forgotten" after step 1, and "erased from this store" only after step 2.
 
 ### 4. Backups
 
@@ -59,7 +63,7 @@ A backup made before a forget still holds the wrapped key. That is not solved he
 ### 5. What this does not promise
 
 - Someone with the owner's account while Rikuri runs can read what Rikuri can read (ADR 0004).
-- Copies exported outside Rikuri, unmanaged backups, filesystem snapshots and blocks an SSD has retired are out of reach. Reading a retired block still needs the master key.
+- Copies exported outside Rikuri, unmanaged backups, filesystem snapshots, disk blocks freed by deleting a file or emptying the log, and blocks an SSD has retired are out of reach. Using a key found there still needs the master key.
 - Titles, IDs, times, authors and file sizes are not encrypted. Text in typed tables, such as concept labels and claims, is not covered by this ADR; full-disk encryption is the answer for a stolen machine.
 - Losing the master key loses the content. A recovery copy is required before real data is imported (S01.10).
 
@@ -91,7 +95,7 @@ Until `rikurid` registers the component, revert the change. After content exists
 
 ## Follow-up tests
 
-- A forgotten unit cannot materialize, and its wrapped key is found in neither the database file nor its log after `purge`.
+- A forgotten unit cannot materialize, and its wrapped key is found in neither the database file nor its log after `purge`, whatever the order of writes and forgets; a live key is there exactly once.
 - Every byte of a stored file, and every bound field, changed alone is refused.
 - A crash between file and row, and between forget and purge, recovers as described.
 - Through `rikurid`: T01.09 and the crash points of the new commands. With backups: T01.10.

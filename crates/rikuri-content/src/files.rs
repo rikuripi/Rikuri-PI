@@ -37,7 +37,20 @@ impl BlobDir {
                 use std::os::unix::fs::DirBuilderExt;
                 builder.mode(0o700);
             }
+            let existing = dir.ancestors().find(|a| a.exists());
             builder.create(dir).map_err(|e| io(dir, e))?;
+            // the new directories' own names must survive a power loss too
+            for parent in dir.ancestors().skip(1) {
+                let parent = if parent.as_os_str().is_empty() {
+                    Path::new(".")
+                } else {
+                    parent
+                };
+                sync_dir(parent).map_err(|e| io(parent, e))?;
+                if existing.is_none_or(|e| e == parent) {
+                    break;
+                }
+            }
         }
         #[cfg(unix)]
         {
@@ -122,8 +135,12 @@ impl BlobDir {
     }
 
     fn sync(&self) -> std::io::Result<()> {
-        File::open(&self.0)?.sync_all()
+        sync_dir(&self.0)
     }
+}
+
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    File::open(dir)?.sync_all()
 }
 
 fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
