@@ -458,6 +458,72 @@ fn a_key_problem_stops_content_only_and_says_why() {
     }
 }
 
+/// The same problems, arising while the daemon runs: it still holds the good
+/// key, so nothing is lost yet, but whatever it stored now would be lost at
+/// the next start. New content stops and health says why at once; what is
+/// stored can still be read out, and forgotten.
+#[test]
+fn a_key_problem_that_arises_while_running_is_noticed_before_anything_is_lost() {
+    let w = world();
+    let stored = w.put(TEXT);
+    let good = fs::read(w.key_file()).unwrap();
+    let keys = w.key_file().parent().unwrap().to_path_buf();
+    let blobs = kernel::blob_dir(&w.home());
+    let mode = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let mut other = good.clone();
+    other[30] = if other[30] == b'0' { b'1' } else { b'0' };
+    let cases: Vec<(Box<dyn Fn()>, &str)> = vec![
+        (
+            Box::new(|| fs::remove_file(w.key_file()).unwrap()),
+            "is missing",
+        ),
+        (
+            Box::new(|| fs::remove_dir_all(&keys).unwrap()),
+            "is missing",
+        ),
+        (
+            Box::new(|| fs::write(w.key_file(), b"nonsense").unwrap()),
+            "does not hold a Rikuri master key",
+        ),
+        (
+            Box::new(|| fs::write(w.key_file(), &other).unwrap()),
+            "not the key",
+        ),
+        (Box::new(|| mode(&w.key_file(), 0o644)), "chmod 600"),
+        (Box::new(|| mode(&keys, 0o755)), "chmod 700"),
+        (Box::new(|| mode(&blobs, 0o755)), "chmod 700"),
+    ];
+    for (damage, reason) in cases {
+        damage();
+        let health = w.health("content");
+        assert_eq!(health["state"], "critical", "{reason}: {health}");
+        assert!(
+            health["detail"].as_str().unwrap().contains(reason),
+            "{reason}: {health}"
+        );
+        let r = w.write(command::CONTENT_PUT, json!({"text": "t"}));
+        assert_eq!(code(&r), "storage_failure", "{reason}: {r:?}");
+        assert!(format!("{r:?}").contains(reason), "{r:?}");
+        assert_eq!(ok(w.show(&stored))["text"], TEXT, "{reason}");
+        ok(w.write(command::TASK_CREATE, json!({"title": "t"})));
+        assert_eq!(w.health("store")["state"], "healthy", "{reason}");
+
+        // put right, it works again without a restart
+        fs::create_dir_all(&keys).unwrap();
+        mode(&keys, 0o700);
+        mode(&blobs, 0o700);
+        fs::write(w.key_file(), &good).unwrap();
+        mode(&w.key_file(), 0o600);
+        w.put("after");
+        w.clean();
+    }
+    fs::remove_file(w.key_file()).unwrap();
+    assert_eq!(ok(w.forget(&stored))["erased"], true);
+    assert!(!w.key_file().exists(), "a key file was made");
+}
+
 #[test]
 fn a_lost_file_is_critical_and_an_unreferenced_one_is_only_reported() {
     let w = world();
