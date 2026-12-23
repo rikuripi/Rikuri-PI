@@ -7,6 +7,7 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rikuri_api::{Request, command};
 use rikuri_domain::{SystemClock, SystemIdSource};
@@ -149,6 +150,14 @@ mod support {
         }
     }
 
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    /// Held by each test: a program started by one test briefly inherits the
+    /// store locks another test's thread has open, which then look taken.
+    pub fn alone() -> MutexGuard<'static, ()> {
+        ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn mode(path: &Path, mode: u32) {
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
     }
@@ -157,6 +166,7 @@ use support::*;
 
 #[test]
 fn a_lost_key_comes_back_from_the_spare() {
+    let _alone = alone();
     let w = world(false);
     assert!(w.health().contains("no spare key was ever saved"));
     assert!(w.start().needs_spare_key());
@@ -187,6 +197,7 @@ fn a_lost_key_comes_back_from_the_spare() {
 
 #[test]
 fn a_spare_may_be_typed_in_by_hand() {
+    let _alone = alone();
     let w = world(false);
     w.save();
     let spare = fs::read_to_string(w.spare()).unwrap();
@@ -211,6 +222,7 @@ fn a_spare_may_be_typed_in_by_hand() {
 
 #[test]
 fn a_spare_that_is_not_right_is_refused_and_changes_nothing() {
+    let _alone = alone();
     let w = world(false);
     w.save();
     let spare = fs::read_to_string(w.spare()).unwrap();
@@ -260,6 +272,7 @@ fn a_spare_that_is_not_right_is_refused_and_changes_nothing() {
 
 #[test]
 fn saving_overwrites_nothing_and_stays_out_of_the_home() {
+    let _alone = alone();
     let w = world(false);
     let taken = w.dir.path().join("taken");
     fs::write(&taken, "mine").unwrap();
@@ -297,6 +310,7 @@ fn saving_overwrites_nothing_and_stays_out_of_the_home() {
 /// Whatever is in the key file's place is kept, whatever it is.
 #[test]
 fn restoring_moves_aside_what_is_there_and_deletes_nothing() {
+    let _alone = alone();
     let w = world(false);
     w.save();
     let wrong = world(false);
@@ -334,6 +348,7 @@ fn restoring_moves_aside_what_is_there_and_deletes_nothing() {
 /// the new one part written. The daemon makes no key meanwhile.
 #[test]
 fn an_interrupted_restore_finishes_when_run_again() {
+    let _alone = alone();
     let w = world(false);
     w.save();
     fs::rename(
@@ -355,6 +370,7 @@ fn an_interrupted_restore_finishes_when_run_again() {
 
 #[test]
 fn a_home_without_content_takes_only_the_key_in_use() {
+    let _alone = alone();
     let w = world(true);
     assert!(!w.health().contains("spare"), "nothing could be lost yet");
     assert!(!w.start().needs_spare_key());
@@ -377,6 +393,7 @@ fn a_home_without_content_takes_only_the_key_in_use() {
 
 #[test]
 fn the_commands_need_a_stopped_home_that_exists() {
+    let _alone = alone();
     let w = world(false);
     w.save();
     let k = w.start();
