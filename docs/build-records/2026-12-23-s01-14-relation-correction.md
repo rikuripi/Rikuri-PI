@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.14. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0017](../architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md); PRD KNOW-012; Stage Plan S01.14, T01.18 ("regenerating derived relations keeps human-corrected and rejected rows") |
 | Risk tier | **High-risk**: canonical state, a migration of existing homes |
-| Status | IN PROGRESS |
+| Status | DONE, waiting for the owner's merge |
 
 ## 1. Plan — Task Contract
 
@@ -47,9 +47,9 @@
 
 ## 3. Debug
 
-Testing found one defect in this change, before review: the replay of an impossible `relation.corrected` event, one naming the same relation twice, rewrote its own picture of the row and so reported a second, misleading problem. It already quarantined. The replay now refuses such an event before it changes anything (`the_replay_finds_events_that_cannot_have_happened`).
+Testing found one defect in this change, before review: the replay of an impossible `relation.corrected` event, one naming the same relation twice, rewrote its own picture of the row and so reported a second, misleading problem. It already quarantined. The red run was in the working tree and is not a commit of its own (`left: 2, right: 1` problems); the fix is in `37497ce` with the tests. The replay now refuses such an event before it changes anything (`the_replay_finds_events_that_cannot_have_happened`).
 
-Changes to existing tests: the schema version two tests expect is now 2; the raw-SQL drift cases name the relation they change, because the shared test home now holds three; the count of crash cells went from 40 to 44. None was loosened.
+Changes to existing tests: the schema version two tests expect is now 2; the raw-SQL drift cases name the relation they change, because the shared test home now holds three; the count of crash cells went from 40 to 44, and of tried `rel` columns from 17 to 18. None was loosened.
 
 ## 4. Verify
 
@@ -63,9 +63,23 @@ Run in this cloud container, which has no live node.
 | A differing correction is refused; drift is found and quarantines | Pass | `a_correction_that_differs_from_its_spec_is_refused`; the two `the_replay_finds_…` tests |
 | A version 1 home with relations upgrades unchanged | Pass | `a_version_1_store_upgrades_with_its_relations_unchanged`; by hand with real binaries: a home made by `e1d4152`, a relation in it corrected by this build, health `healthy`; `e1d4152` then refused to open it and this build opened it again, healthy |
 | No surviving mutant on the changed lines | Pass after one added test | `cargo mutants`, whole workspace's tests: 59 mutants, 37 caught, 21 unviable, 1 missed (the correction's author in the replay). `the_replay_gives_a_correction_its_own_author` added; the 11 mutants of that function rerun: 11 caught |
-| Full gate | GATE_RESULT | `scripts/quality/full-gate.sh` |
-| Independent verifier | VERIFIER_RESULT | Below |
+| Full gate | Pass | `scripts/quality/full-gate.sh`: PASS, 15 steps, at `dafdc44`; after it only a doc comment and this record changed |
+| Independent verifier | Pass in round 1 | Below |
 | `Full gate (Ubuntu)` on the pull request | Not yet proven when this was written | The pull request's checks |
+
+### Independent verifier
+
+Round 1, at `dafdc44`: **PASS**, no Important finding. It ran the full gate (15 steps) and the mutation run (59 mutants, 38 caught, 21 unviable, 0 missed) itself, and tried the real binaries: a home from `e1d4152` upgraded with its four relations unchanged; 60 SIGKILLs during the first open all reopened healthy; 12 parallel corrections of one relation gave one success. Three nits:
+
+1. An explicit `null` in a request means "not mentioned", so the value is kept. Now stated in the `RelationCorrect` comment.
+2. The defect in section 3 has no red commit. Stated there.
+3. `crates/rikuri-knowledge/src/ops.rs` is over 1200 lines. It was before this change; its operations share private helpers and row decoding, and splitting it would hide this diff. Left as it is.
+
+## 5. Close Out
+
+- Usage: one cloud session, no repair cycle after the change was ready, one review round.
+- Task artifacts: scratch homes, the worktree of the earlier build and the mutation output were removed.
+- Next: the next Stage 01 item the plan allows.
 
 ## Skipped / Deferred / Resequenced — visible, never silent
 

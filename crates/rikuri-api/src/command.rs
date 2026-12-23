@@ -364,7 +364,8 @@ pub struct RelationReview {
 }
 
 /// `relation.correct`: cross a relation out and store the owner's version
-/// beside it. What is not named here stays as it was.
+/// beside it. What is absent or `null` here stays as it was; only `clear`
+/// removes a value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RelationCorrect {
