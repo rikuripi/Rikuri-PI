@@ -487,7 +487,7 @@ impl Spec<'_> {
 
 /// `actual` must be exactly `expected`; otherwise names the fields that
 /// differ.
-fn expect<T: Serialize + PartialEq>(
+pub(super) fn expect<T: Serialize + PartialEq>(
     problems: &mut Vec<String>,
     what: String,
     expected: &T,
@@ -509,7 +509,7 @@ fn recorded<T: DeserializeOwned>(e: &Event, field: &str) -> Option<T> {
 }
 
 /// The top-level fields in which `actual` differs from `expected`.
-fn differing<T: Serialize>(expected: &T, actual: &T) -> String {
+pub(crate) fn differing<T: Serialize>(expected: &T, actual: &T) -> String {
     let (Ok(Value::Object(e)), Ok(Value::Object(a))) =
         (serde_json::to_value(expected), serde_json::to_value(actual))
     else {

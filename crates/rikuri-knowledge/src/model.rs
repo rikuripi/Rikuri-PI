@@ -5,6 +5,7 @@ use rikuri_domain::{
     ActorId, ClaimId, ConceptId, DeletionUnitId, PrivacyClass, RelationId, SpaceId, Timestamp,
     bounded, wire_enum,
 };
+use serde::Serialize;
 
 use crate::KnowledgeError;
 
@@ -130,15 +131,17 @@ wire_enum! {
     }
 }
 
-/// One end of a relation: a concept or a claim.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// One end of a relation: a concept or a claim. Serialized as its ID, whose
+/// prefix says which.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(untagged)]
 pub enum Node {
     Concept(ConceptId),
     Claim(ClaimId),
 }
 
 /// A knowledge space: the owner and privacy boundary of everything in it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Space {
     pub id: SpaceId,
     pub owner: ActorId,
@@ -147,7 +150,7 @@ pub struct Space {
 }
 
 /// A concept row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Concept {
     pub id: ConceptId,
     pub space_id: SpaceId,
@@ -156,6 +159,8 @@ pub struct Concept {
     pub status: ConceptStatus,
     /// Set exactly when `status` is `Merged`.
     pub merged_into: Option<ConceptId>,
+    /// What an unmerge restores; set exactly when `status` is `Merged`.
+    pub status_before_merge: Option<ConceptStatus>,
     pub created_by: ActorId,
     pub created_at: Timestamp,
     pub privacy_class: PrivacyClass,
@@ -163,7 +168,7 @@ pub struct Concept {
 }
 
 /// One alias of a concept.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Alias {
     pub alias: String,
     pub language: String,
@@ -172,7 +177,7 @@ pub struct Alias {
 }
 
 /// A claim row. The text never changes; supersession adds a pointer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Claim {
     pub id: ClaimId,
     pub space_id: SpaceId,
@@ -197,10 +202,11 @@ pub struct Claim {
 }
 
 /// A relation row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Relation {
     pub id: RelationId,
     pub space_id: SpaceId,
+    #[serde(rename = "relation_type")]
     pub kind: RelationType,
     pub from: Node,
     pub to: Node,
@@ -221,10 +227,23 @@ pub struct Relation {
 }
 
 /// A claim that opposes another, with the relation that says so.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Opposing {
     pub claim: Claim,
     pub relation: Relation,
+}
+
+/// One stored row, as [`crate::audit`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AuditRow {
+    Space(Space),
+    Concept {
+        concept: Concept,
+        /// When and by whom each of its aliases was added, sorted.
+        aliases: Vec<(Timestamp, ActorId)>,
+    },
+    Claim(Claim),
+    Relation(Relation),
 }
 
 /// What a regeneration did.

@@ -12,6 +12,9 @@
 //!   The cells cycle through outcomes and verifications, not only success.
 //!   Each stop also checks the progress the daemon printed, so a crash
 //!   point that moved fails here (W1 placement, 2026-10-09).
+//! - **S01.14**: the same for each knowledge write (`space.create` to
+//!   `relation.review`: 40 cells), with every row and event compared before
+//!   and after, and the owner's words absent from the ledger.
 //! - **T00.08**: with idempotency off, the same kill and retry apply the
 //!   create twice, and the W1 oracle (the consistency replay) reports it.
 //! - **T00.12**: across the crashes and replays, task, run and event IDs in
@@ -492,6 +495,143 @@ fn t00_07_kill_9_at_every_point_of_every_command_then_one_effect() -> TestResult
             check_references(&d, &results, finish, &format!("{point}@{target}"))?;
         }
     }
+    Ok(())
+}
+
+/// The knowledge writes, each at least once, in an order each can follow.
+const KNOWLEDGE: [&str; 13] = [
+    command::SPACE_CREATE,
+    command::CONCEPT_CREATE,
+    command::CONCEPT_CREATE,
+    command::CONCEPT_ACCEPT,
+    command::CONCEPT_ALIAS,
+    command::CONCEPT_MERGE,
+    command::CONCEPT_UNMERGE,
+    command::CLAIM_CREATE,
+    command::CLAIM_CREATE,
+    command::RELATION_CREATE,
+    command::RELATION_REVIEW,
+    command::CLAIM_SUPERSEDE,
+    command::CONCEPT_MERGE,
+];
+
+/// The request for step `i`, from the answers to the steps before it.
+fn knowledge_request(i: usize, results: &[Value]) -> TestResult<Request> {
+    let id = |step: usize, field: &str| results.get(step).map(|r| r[field].clone());
+    let (a, b) = (id(1, "concept_id"), id(2, "concept_id"));
+    let (x, y) = (id(7, "claim_id"), id(8, "claim_id"));
+    let params = match i {
+        0 => json!({ "name": TITLE }),
+        1 | 2 => json!({"label": format!("{TITLE} {i}"), "candidate": i == 1}),
+        3 => json!({ "concept_id": a }),
+        4 => json!({"concept_id": a, "alias": TITLE}),
+        5 => json!({"from": a, "into": b}),
+        6 => json!({ "concept_id": a }),
+        7 | 8 => json!({"text": TITLE, "claim_type": "fact", "subjects": [a, b]}),
+        9 => json!({"relation_type": "contradicts", "from": x, "to": y}),
+        10 => json!({"relation_id": id(9, "relation_id"), "decision": "reject"}),
+        11 => json!({"old_claim_id": x, "new_claim_id": y}),
+        12 => json!({"from": b, "into": a}),
+        other => return Err(format!("no step {other}").into()),
+    };
+    let key = format!("crash-knowledge-{i:02}");
+    Ok(Request::new(KNOWLEDGE[i], params).with_idempotency_key(&key))
+}
+
+/// Every knowledge row the owner can read, and every event.
+fn knowledge_state(d: &Daemon) -> TestResult<Value> {
+    let read = |cmd: &str, params: Value| ok(&d.send(&Request::new(cmd, params)), cmd);
+    let mut all = vec![read(command::SPACE_SHOW, json!({}))?, json!(ledger(d)?)];
+    let concepts = read(command::CONCEPT_LIST, json!({"limit": 200}))?;
+    for c in concepts["concepts"].as_array().into_iter().flatten() {
+        all.push(read(command::CONCEPT_SHOW, json!({"concept_id": c["id"]}))?);
+    }
+    let claims = read(command::CLAIM_LIST, json!({"limit": 200}))?;
+    for c in claims["claims"].as_array().into_iter().flatten() {
+        all.push(read(command::RELATION_LIST, json!({"of": c["id"]}))?);
+    }
+    all.push(claims);
+    Ok(json!(all))
+}
+
+#[test]
+fn s01_14_kill_9_at_every_point_of_every_knowledge_write_then_one_effect() -> TestResult {
+    let mut cells: Vec<(CrashPoint, &str)> = vec![];
+    for &point in CrashPoint::ALL {
+        for cmd in KNOWLEDGE {
+            if !cells.contains(&(point, cmd)) {
+                cells.push((point, cmd));
+            }
+        }
+    }
+    assert_eq!(cells.len(), 40);
+    for (point, target) in cells {
+        knowledge_cell(point, target)?;
+    }
+    Ok(())
+}
+
+fn knowledge_cell(point: CrashPoint, target: &str) -> TestResult {
+    let at = format!("{point}@{target}");
+    let dir = scratch()?;
+    let home = dir.path().join("home");
+    let mut d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
+    ok(
+        &d.send(&Request::new(command::SYSTEM_INIT, json!({}))),
+        "init",
+    )?;
+    let mut results = vec![];
+    let mut killed = false;
+    for (i, cmd) in KNOWLEDGE.into_iter().enumerate() {
+        let req = knowledge_request(i, &results)?;
+        if killed || cmd != target {
+            results.push(ok(&d.send(&req), &format!("{at}: step {i}"))?);
+            continue;
+        }
+        killed = true;
+        let before = knowledge_state(&d)?;
+        let lost = send_and_kill(&mut d, &req, point, true)?;
+        assert_eq!(code(&lost), "daemon_unavailable", "{at}: {lost:?}");
+
+        d = Daemon::start(&home, &[])?;
+        assert_clean(&d, &format!("{at} after restart"))?;
+        let found = knowledge_state(&d)?;
+        assert_eq!(found != before, after_commit(point), "{at}: {found}");
+        let retried = d.send(&req);
+        let result = ok(&retried, &format!("{at} retry"))?;
+        assert_eq!(retried.replayed, after_commit(point), "{at}");
+        let applied = knowledge_state(&d)?;
+        if after_commit(point) {
+            assert_eq!(applied, found, "{at}: the replay wrote something");
+        }
+        let again = d.send(&req);
+        assert!(
+            again.replayed && again.result.as_ref() == Some(&result),
+            "{at}: a second retry is not the same replay: {again:?}"
+        );
+        assert_eq!(knowledge_state(&d)?, applied, "{at}");
+        results.push(result);
+    }
+    assert!(killed, "{at}: never reached");
+    assert_clean(&d, &format!("{at} at the end"))?;
+    // one event per command sent, each the one its answer names, and none
+    // carries the owner's words
+    let events = ledger(&d)?;
+    assert_eq!(events.len(), 1 + KNOWLEDGE.len(), "{at}");
+    for (e, r) in events[1..].iter().zip(&results) {
+        assert_eq!(e["event_id"], r["event_id"], "{at}");
+    }
+    assert!(
+        !serde_json::to_string(&events)?.contains(TITLE),
+        "{at}: owner content reached the ledger"
+    );
+    // nor its log: what it has printed since it said it was ready
+    d.kill9()?;
+    let log = d.lines.iter().collect::<Vec<_>>().join("\n");
+    assert!(
+        !log.contains(TITLE),
+        "{at}: owner content was logged: {log}"
+    );
     Ok(())
 }
 

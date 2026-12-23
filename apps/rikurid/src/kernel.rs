@@ -29,6 +29,9 @@ use crate::crash::{CrashHook, CrashPoint, Crashed, Progress};
 use crate::entities::{Owner, Project, Run, RunStatus, Task, TaskStatus};
 use crate::health::{self, ComponentHealth, ConsistencyReport};
 
+pub(crate) mod knowledge;
+use knowledge::Write;
+
 /// Idempotency is always enforced in real use. Only the T00.08 regression
 /// (which must show the crash gate fails without it) turns it off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,9 +154,9 @@ fn storage_error(e: StorageError) -> ApiError {
 /// What a consequential command's plan produced: the response result and
 /// the events to append. State changes were already made in the
 /// transaction.
-struct Planned {
-    result: Value,
-    events: Vec<NewEvent>,
+pub(crate) struct Planned {
+    pub(crate) result: Value,
+    pub(crate) events: Vec<NewEvent>,
 }
 
 /// What a transaction has written so far (E1 M1). Any row write moves
@@ -198,7 +201,7 @@ impl Kernel {
         let store = Store::open(
             &database_path(home),
             config.clock,
-            &[&rikuri_ledger::MIGRATIONS],
+            &[&rikuri_ledger::MIGRATIONS, &rikuri_knowledge::MIGRATIONS],
         )?;
         let kernel = Kernel {
             store,
@@ -261,7 +264,7 @@ impl Kernel {
                 let _: NoParams = params(req)?;
                 no_client_key(req, "uses its own built-in key")?;
                 let key = key(INIT_KEY)?;
-                self.consequential(req, &key, |tx, now| self.plan_init(tx, now, &key))
+                self.consequential(req, &key, None, |tx, now| self.plan_init(tx, now, &key))
             }
             command::SYSTEM_HEALTH => {
                 let _: NoParams = params(req)?;
@@ -271,22 +274,28 @@ impl Kernel {
             command::TASK_CREATE => {
                 let p: TaskCreate = params(req)?;
                 let key = client_key(req)?;
-                self.consequential(req, &key, |tx, now| self.plan_create(tx, now, &key, &p))
+                self.consequential(req, &key, None, |tx, now| {
+                    self.plan_create(tx, now, &key, &p)
+                })
             }
             command::TASK_START => {
                 let p: TaskStart = params(req)?;
                 let key = client_key(req)?;
-                self.consequential(req, &key, |tx, now| self.plan_start(tx, now, &key, &p))
+                self.consequential(req, &key, None, |tx, now| {
+                    self.plan_start(tx, now, &key, &p)
+                })
             }
             command::TASK_STEP => {
                 let p: TaskStep = params(req)?;
                 let key = client_key(req)?;
-                self.consequential(req, &key, |tx, now| self.plan_step(tx, now, &key, &p))
+                self.consequential(req, &key, None, |tx, now| self.plan_step(tx, now, &key, &p))
             }
             command::TASK_COMPLETE => {
                 let p: TaskComplete = params(req)?;
                 let key = client_key(req)?;
-                self.consequential(req, &key, |tx, now| self.plan_complete(tx, now, &key, &p))
+                self.consequential(req, &key, None, |tx, now| {
+                    self.plan_complete(tx, now, &key, &p)
+                })
             }
             command::STATE_SHOW => {
                 let _: NoParams = params(req)?;
@@ -304,6 +313,32 @@ impl Kernel {
                     .read(|tx| rikuri_ledger::tail(tx, p.limit).map_err(Fail::from))?;
                 Ok(read_only(json!({ "events": events })))
             }
+            command::SPACE_CREATE => self.write(req, |p: command::SpaceCreate| Ok(p.into())),
+            command::CONCEPT_CREATE => self.write(req, |p: command::ConceptCreate| Ok(p.into())),
+            command::CONCEPT_ACCEPT => self.write(req, |p: command::ConceptRef| {
+                Ok(Write::AcceptConcept {
+                    concept: p.concept_id,
+                })
+            }),
+            command::CONCEPT_ALIAS => self.write(req, |p: command::ConceptAlias| Ok(p.into())),
+            command::CONCEPT_MERGE => self.write(req, |p: command::ConceptMerge| Ok(p.into())),
+            command::CONCEPT_UNMERGE => self.write(req, |p: command::ConceptRef| {
+                Ok(Write::Unmerge {
+                    concept: p.concept_id,
+                })
+            }),
+            command::CLAIM_CREATE => self.write(req, knowledge::claim),
+            command::CLAIM_SUPERSEDE => self.write(req, |p: command::ClaimSupersede| Ok(p.into())),
+            command::RELATION_CREATE => self.write(req, knowledge::relation),
+            command::RELATION_REVIEW => self.write(req, knowledge::review),
+            command::SPACE_SHOW => self.read(req, |tx, _: &NoParams| knowledge::show_space(tx)),
+            command::CONCEPT_SHOW => self.read(req, knowledge::show_concept),
+            command::CONCEPT_FIND => self.read(req, knowledge::find_concepts),
+            command::CONCEPT_LIST => self.read(req, knowledge::list_concepts),
+            command::CLAIM_SHOW => self.read(req, knowledge::show_claim),
+            command::CLAIM_LIST => self.read(req, knowledge::list_claims),
+            command::RELATION_SHOW => self.read(req, knowledge::show_relation),
+            command::RELATION_LIST => self.read(req, knowledge::list_relations),
             other => Err(ApiError::new(
                 ErrorCode::UnknownCommand,
                 format!(
@@ -316,11 +351,37 @@ impl Kernel {
         }
     }
 
+    /// A knowledge write: its parameters, parsed once, drive both the plan
+    /// and the candidate spec.
+    fn write<P: DeserializeOwned>(
+        &self,
+        req: &Request,
+        parse: impl FnOnce(P) -> Result<Write, Fail>,
+    ) -> Result<Applied, Fail> {
+        let write = parse(params(req)?)?;
+        let key = client_key(req)?;
+        self.consequential(req, &key, Some(&write), |tx, now| {
+            self.plan_knowledge(tx, now, &key, &write)
+        })
+    }
+
+    /// A read that takes no key and changes nothing.
+    fn read<P: DeserializeOwned>(
+        &self,
+        req: &Request,
+        show: impl FnOnce(&Tx<'_>, &P) -> Result<Value, Fail>,
+    ) -> Result<Applied, Fail> {
+        let p: P = params(req)?;
+        no_client_key(req, "changes nothing")?;
+        Ok(read_only(self.store.read(|tx| show(tx, &p))?))
+    }
+
     /// The one-transaction path for every consequential command.
     fn consequential(
         &self,
         req: &Request,
         key: &IdempotencyKey,
+        knowledge: Option<&Write>,
         plan: impl FnOnce(&Tx<'_>, Timestamp) -> Result<Planned, Fail>,
     ) -> Result<Applied, Fail> {
         let command = req.command.as_str();
@@ -426,7 +487,15 @@ impl Kernel {
                 }
             }
             let now = self.store.now();
+            // what a knowledge command's targets looked like before it ran,
+            // read here so its spec does not depend on the plan
+            let before = match knowledge {
+                Some(w) => Some((w, crate::candidate::Before::read(tx, w)?)),
+                None => None,
+            };
             let planned = plan(tx, now)?;
+            #[cfg(test)]
+            let planned = plant::altered(tx, planned);
             at(CrashPoint::AfterStateWrite, facts(false)?)?;
             let mut primary = None;
             for event in &planned.events {
@@ -471,6 +540,14 @@ impl Kernel {
                     newest_at_start,
                 )?);
                 p
+            } else if let Some((write, before)) = &before {
+                let done = crate::candidate::Done {
+                    key: key.as_str(),
+                    since: newest_at_start,
+                    changes: tx.total_changes() - changes_at_start,
+                    recorded: self.idempotency == Idempotency::Enforced,
+                };
+                crate::candidate::check_knowledge(tx, write, before, &done, &planned.result)?
             } else {
                 crate::candidate::check_command(tx, command, key.as_str(), newest_at_start)?
             };
@@ -807,6 +884,7 @@ impl Kernel {
             "schema": {
                 "storage": tx.schema_version("storage")?,
                 "ledger": tx.schema_version("ledger")?,
+                "knowledge": tx.schema_version("knowledge")?,
             }
         }))
     }
@@ -1030,14 +1108,18 @@ fn running_run(tx: &Tx<'_>, task: &Task, run_id: RunId) -> Result<Run, Fail> {
     Ok(run)
 }
 
-/// Test-only seam for E1 M1: runs a planted write at the two places the
-/// candidate check does not see (a replay answered from a stored record,
-/// and after the check). Compiled only into this crate's unit tests.
+/// Test-only seam: plants a defect in a command. For E1 M1, a write at the
+/// two places the candidate check does not see (a replay answered from a
+/// stored record, and after the check). For S01.14, a plan that carries out
+/// something other than the request, or changes what it planned. Compiled
+/// only into this crate's unit tests.
 #[cfg(test)]
 pub(crate) mod plant {
     use std::cell::RefCell;
 
     use rikuri_storage::Tx;
+
+    use super::{Planned, Write};
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) enum Place {
@@ -1047,8 +1129,35 @@ pub(crate) mod plant {
 
     type Planted = Box<dyn Fn(&Tx<'_>)>;
 
+    type Alteration = Box<dyn Fn(&Tx<'_>, &mut Planned)>;
+
     thread_local! {
         static PLANTED: RefCell<Option<(Place, Planted)>> = const { RefCell::new(None) };
+        static SWAPPED: RefCell<Option<Write>> = const { RefCell::new(None) };
+        static ALTERED: RefCell<Option<Alteration>> = const { RefCell::new(None) };
+    }
+
+    /// The next knowledge plans carry out `w`, whatever was asked.
+    pub(crate) fn swap(w: Write) {
+        SWAPPED.with(|s| *s.borrow_mut() = Some(w));
+    }
+
+    pub(crate) fn swapped() -> Option<Write> {
+        SWAPPED.with(|s| s.borrow().clone())
+    }
+
+    /// The next plans are changed by `f` before their events are appended.
+    pub(crate) fn alter(f: impl Fn(&Tx<'_>, &mut Planned) + 'static) {
+        ALTERED.with(|a| *a.borrow_mut() = Some(Box::new(f)));
+    }
+
+    pub(crate) fn altered(tx: &Tx<'_>, mut planned: Planned) -> Planned {
+        ALTERED.with(|a| {
+            if let Some(f) = a.borrow().as_ref() {
+                f(tx, &mut planned);
+            }
+        });
+        planned
     }
 
     pub(crate) fn set(place: Place, f: impl Fn(&Tx<'_>) + 'static) {
@@ -1057,6 +1166,8 @@ pub(crate) mod plant {
 
     pub(crate) fn clear() {
         PLANTED.with(|p| *p.borrow_mut() = None);
+        SWAPPED.with(|s| *s.borrow_mut() = None);
+        ALTERED.with(|a| *a.borrow_mut() = None);
     }
 
     pub(crate) fn run(place: Place, tx: &Tx<'_>) {
@@ -1069,6 +1180,9 @@ pub(crate) mod plant {
         });
     }
 }
+
+#[cfg(test)]
+mod knowledge_check_tests;
 
 #[cfg(test)]
 mod window_tests {

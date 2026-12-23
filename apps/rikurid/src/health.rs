@@ -16,6 +16,9 @@ use rikuri_storage::{Repository, SqliteRepository, StorageError, StoreHealth, Tx
 use serde::Serialize;
 use serde_json::{Value, json};
 
+mod knowledge;
+use knowledge::KnowledgeHistory;
+
 use crate::entities::{Owner, Project, Run, RunStatus, Task, TaskStatus};
 
 wire_enum! {
@@ -198,12 +201,14 @@ pub(crate) struct TaskHistory {
     pub(crate) started: u32,
 }
 
-/// Replays every event and compares it with tasks and runs.
+/// Replays every event and compares it with tasks, runs, the owner and the
+/// knowledge tables.
 pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError> {
     let mut problems = vec![];
     let mut by_task: BTreeMap<TaskId, TaskHistory> = BTreeMap::new();
     let mut events: HashMap<EventId, Event> = HashMap::new();
     let mut effects: HashSet<(String, String)> = HashSet::new();
+    let mut knowledge = KnowledgeHistory::default();
     let replayed = rikuri_ledger::replay(tx, |e| {
         if let Some(task) = e.task_id {
             let h = by_task.entry(task).or_default();
@@ -222,6 +227,7 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
                 e.event_type
             ));
         }
+        knowledge.apply(e, &mut problems);
         events.insert(e.event_id, e.clone());
         Ok::<(), rikuri_ledger::LedgerError>(())
     });
@@ -255,6 +261,7 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
     let tasks: HashMap<TaskId, &Task> = tasks.iter().map(|t| (t.value.id, &t.value)).collect();
     check_task_runs(&tasks, &runs, &mut problems);
     check_owner(tx, &events, &mut problems)?;
+    knowledge.check(tx, &mut problems)?;
     Ok(ConsistencyReport {
         events: replayed,
         problems,

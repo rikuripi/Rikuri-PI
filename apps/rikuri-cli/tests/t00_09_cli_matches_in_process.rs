@@ -400,3 +400,255 @@ fn cli_and_in_process_adapters_give_the_same_envelopes() {
         assert_eq!(r["ok"], false, "{envelope} was accepted: {r}");
     }
 }
+
+/// S01.14: every knowledge subcommand, with every option it has, sends the
+/// request it should and prints the kernel's own envelope.
+#[test]
+fn knowledge_subcommands_give_the_same_envelopes() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli_home = dir.path().join("cli-home");
+    let socket = server::socket_path(&cli_home);
+    start_daemon(cli_home, socket.clone()).unwrap();
+    let inproc = Kernel::open(&dir.path().join("inproc-home"), deterministic()).unwrap();
+    let n = std::cell::Cell::new(0);
+    let read = |args: &[&str], cmd: &str, params: Value| {
+        let r = same(&socket, &inproc, &step(args, Request::new(cmd, params))).unwrap();
+        assert_eq!(r["ok"], true, "{args:?}: {r}");
+        r["result"].clone()
+    };
+    let write = |args: &[&str], cmd: &str, params: Value| {
+        n.set(n.get() + 1);
+        let key = format!("cli-key-{:04}", n.get());
+        let args = [args, &["--idempotency-key", &key]].concat();
+        let req = Request::new(cmd, params).with_idempotency_key(&key);
+        let r = same(&socket, &inproc, &step(&args, req)).unwrap();
+        assert_eq!(r["ok"], true, "{args:?}: {r}");
+        r["result"].clone()
+    };
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    read(&["init"], command::SYSTEM_INIT, json!({}));
+
+    // before there is a space
+    let early = same(
+        &socket,
+        &inproc,
+        &step(
+            &[
+                "concept",
+                "create",
+                "--label",
+                "x",
+                "--idempotency-key",
+                "early-key-01",
+            ],
+            Request::new(command::CONCEPT_CREATE, json!({"label": "x"}))
+                .with_idempotency_key("early-key-01"),
+        ),
+    )
+    .unwrap();
+    assert_eq!(early["error"]["code"], "invalid_state", "{early}");
+
+    write(
+        &["space", "create", "--name", "Mine"],
+        command::SPACE_CREATE,
+        json!({"name": "Mine"}),
+    );
+    let shown = read(&["space", "show"], command::SPACE_SHOW, json!({}));
+    assert_eq!(shown["space"]["name"], "Mine");
+
+    let a = write(
+        &[
+            "concept",
+            "create",
+            "--label",
+            "tea",
+            "--language",
+            "en",
+            "--candidate",
+            "--privacy",
+            "private",
+        ],
+        command::CONCEPT_CREATE,
+        json!({"label": "tea", "language": "en", "candidate": true, "privacy_class": "private"}),
+    );
+    assert_eq!(a["status"], "candidate");
+    let a = text(&a["concept_id"]);
+    let b = write(
+        &["concept", "create", "--label", "drinks"],
+        command::CONCEPT_CREATE,
+        json!({"label": "drinks"}),
+    );
+    let b = text(&b["concept_id"]);
+    write(
+        &["concept", "accept", "--concept", &a],
+        command::CONCEPT_ACCEPT,
+        json!({"concept_id": a}),
+    );
+    write(
+        &[
+            "concept",
+            "alias",
+            "--concept",
+            &a,
+            "--alias",
+            "thé",
+            "--language",
+            "fr",
+        ],
+        command::CONCEPT_ALIAS,
+        json!({"concept_id": a, "alias": "thé", "language": "fr"}),
+    );
+    write(
+        &["concept", "merge", "--from", &a, "--into", &b],
+        command::CONCEPT_MERGE,
+        json!({"from": a, "into": b}),
+    );
+    write(
+        &["concept", "unmerge", "--concept", &a],
+        command::CONCEPT_UNMERGE,
+        json!({"concept_id": a}),
+    );
+    let shown = read(
+        &["concept", "show", "--concept", &a],
+        command::CONCEPT_SHOW,
+        json!({"concept_id": a}),
+    );
+    assert_eq!(shown["aliases"][0]["language"], "fr");
+    // the default limit, then one that must reach the request
+    let found = read(
+        &["concept", "find", "--text", "thé"],
+        command::CONCEPT_FIND,
+        json!({"text": "thé"}),
+    );
+    assert_eq!(found["concepts"][0]["id"], json!(a));
+    read(
+        &["concept", "find", "--text", "thé", "--limit", "1"],
+        command::CONCEPT_FIND,
+        json!({"text": "thé", "limit": 1}),
+    );
+    read(&["concept", "list"], command::CONCEPT_LIST, json!({}));
+    let one = read(
+        &["concept", "list", "--limit", "1"],
+        command::CONCEPT_LIST,
+        json!({"limit": 1}),
+    );
+    assert_eq!(one["truncated"], true);
+
+    // every option, with a time before 1970
+    let x = write(
+        &[
+            "claim",
+            "create",
+            "--text",
+            "Tea is a drink.",
+            "--type",
+            "fact",
+            "--about",
+            &a,
+            "--about",
+            &b,
+            "--confidence-permille",
+            "900",
+            "--valid-from-ms",
+            "-5",
+            "--valid-to-ms",
+            "7",
+            "--observed-at-ms",
+            "-1",
+            "--privacy",
+            "local_only",
+        ],
+        command::CLAIM_CREATE,
+        json!({"text": "Tea is a drink.", "claim_type": "fact", "subjects": [a, b],
+               "confidence_permille": 900, "valid_from": -5, "valid_to": 7,
+               "observed_at": -1, "privacy_class": "local_only"}),
+    );
+    assert_eq!(x["privacy_class"], "local_only");
+    let x = text(&x["claim_id"]);
+    let y = write(
+        &[
+            "claim",
+            "create",
+            "--text",
+            "It is not.",
+            "--type",
+            "position",
+        ],
+        command::CLAIM_CREATE,
+        json!({"text": "It is not.", "claim_type": "position"}),
+    );
+    let y = text(&y["claim_id"]);
+    let r = write(
+        &[
+            "relation",
+            "create",
+            "--type",
+            "contradicts",
+            "--from",
+            &y,
+            "--to",
+            &x,
+            "--strength-permille",
+            "10",
+            "--valid-from-ms",
+            "-2",
+            "--valid-to-ms",
+            "3",
+            "--privacy",
+            "secret",
+        ],
+        command::RELATION_CREATE,
+        json!({"relation_type": "contradicts", "from": y, "to": x, "strength_permille": 10,
+               "valid_from": -2, "valid_to": 3, "privacy_class": "secret"}),
+    );
+    let r = text(&r["relation_id"]);
+    let shown = read(
+        &["claim", "show", "--claim", &x],
+        command::CLAIM_SHOW,
+        json!({"claim_id": x}),
+    );
+    assert_eq!(shown["claim"]["valid_from"], -5);
+    assert_eq!(shown["opposing"][0]["claim"]["id"], json!(y));
+    read(&["claim", "list"], command::CLAIM_LIST, json!({}));
+    let about = read(
+        &["claim", "list", "--about", &a, "--limit", "1"],
+        command::CLAIM_LIST,
+        json!({"concept_id": a, "limit": 1}),
+    );
+    assert_eq!(about["claims"][0]["id"], json!(x));
+    write(
+        &[
+            "relation",
+            "review",
+            "--relation",
+            &r,
+            "--decision",
+            "reject",
+        ],
+        command::RELATION_REVIEW,
+        json!({"relation_id": r, "decision": "reject"}),
+    );
+    let shown = read(
+        &["relation", "show", "--relation", &r],
+        command::RELATION_SHOW,
+        json!({"relation_id": r}),
+    );
+    assert_eq!(shown["relation"]["status"], "rejected");
+    read(
+        &["relation", "list", "--of", &x],
+        command::RELATION_LIST,
+        json!({"of": x}),
+    );
+    read(
+        &["relation", "list", "--of", &x, "--limit", "1"],
+        command::RELATION_LIST,
+        json!({"of": x, "limit": 1}),
+    );
+    write(
+        &["claim", "supersede", "--old", &x, "--new", &y],
+        command::CLAIM_SUPERSEDE,
+        json!({"old_claim_id": x, "new_claim_id": y}),
+    );
+    let health = read(&["system", "health"], command::SYSTEM_HEALTH, json!({}));
+    assert_eq!(health["state"], "healthy", "{health}");
+}
