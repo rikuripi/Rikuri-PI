@@ -15,12 +15,14 @@ mod files;
 mod key_file;
 mod rows;
 mod schema;
+mod spare;
 
 pub use cipher::{Cipher, KEY_BYTES, NONCE_BYTES, SecretKey, TAG_BYTES, XChaCha};
 pub use error::ContentError;
 pub use key_file::master_key;
 pub use rows::{AuditRow, ItemRow, UnitRow, audit, has_space_key, item, items, unit};
 pub use schema::MIGRATIONS;
+pub use spare::{Restored, check_spare, restore_spare, save_spare, spare_was_saved};
 
 use std::path::Path;
 

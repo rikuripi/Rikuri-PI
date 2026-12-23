@@ -170,6 +170,35 @@ pub(crate) fn write_durably(
     Ok(())
 }
 
+/// Writes a file that must not exist yet, synced with its directory. A
+/// failure removes only what this call made.
+pub(crate) fn create_durably(path: &Path, bytes: &[u8]) -> Result<(), ContentError> {
+    match write_new(path, bytes).and_then(|()| sync_dir(parent(path))) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            if e.kind() != ErrorKind::AlreadyExists {
+                let _ = fs::remove_file(path);
+            }
+            Err(io(path, e))
+        }
+    }
+}
+
+/// Renames `from` to `to`, durably.
+pub(crate) fn move_durably(from: &Path, to: &Path) -> Result<(), ContentError> {
+    fs::rename(from, to)
+        .and_then(|()| sync_dir(parent(to)))
+        .map_err(|e| io(from, e))
+}
+
+/// The directory `path` is in.
+pub(crate) fn parent(path: &Path) -> &Path {
+    match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    }
+}
+
 fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);

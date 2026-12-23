@@ -95,7 +95,9 @@ impl From<ContentError> for Fail {
         let code = match e {
             ContentError::Storage(s) => return Fail::Api(storage_error(s)),
             ContentError::Ids(i) => return id_failure(i),
-            ContentError::TooLarge { .. } => ErrorCode::InvalidRequest,
+            ContentError::TooLarge { .. } | ContentError::SpareKey { .. } => {
+                ErrorCode::InvalidRequest
+            }
             ContentError::NotFound { .. } => ErrorCode::NotFound,
             ContentError::Forgotten { .. } => ErrorCode::InvalidState,
             ContentError::Io { .. }
