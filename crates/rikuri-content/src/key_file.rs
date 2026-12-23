@@ -58,8 +58,7 @@ pub(crate) fn is_shared(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::symlink_metadata(path)
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o077 != 0)
+        fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o077 != 0)
     }
     #[cfg(not(unix))]
     false

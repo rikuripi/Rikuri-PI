@@ -14,6 +14,7 @@ pub mod e2_fixture;
 pub mod entities;
 pub mod health;
 pub mod kernel;
+pub mod keys;
 pub mod server;
 
 pub use kernel::{Idempotency, Kernel, KernelConfig, KernelError};

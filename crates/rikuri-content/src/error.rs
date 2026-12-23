@@ -38,7 +38,7 @@ pub enum ContentError {
     WrongMasterKey,
     /// Content is protected by a master key whose file is gone.
     #[error(
-        "the master key file {path} is missing, and stored content needs it; put your copy back"
+        "the master key file {path} is missing, and stored content needs it; put it back from your spare key"
     )]
     MasterKeyMissing { path: String },
     /// The master key's file cannot be used.

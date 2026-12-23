@@ -79,6 +79,11 @@ pub(crate) fn check_owner_only(dir: &Path) -> Result<(), ContentError> {
 }
 
 impl BlobDir {
+    /// For checking keys only: there are no files behind it.
+    pub(crate) fn none() -> BlobDir {
+        BlobDir(PathBuf::new())
+    }
+
     pub(crate) fn check(&self) -> Result<(), ContentError> {
         check_owner_only(&self.0)
     }

@@ -157,6 +157,16 @@ impl ContentStore {
         ContentStore::open_with(dir, master, Box::new(XChaCha))
     }
 
+    /// For checking `master` against the stored keys, without the content.
+    pub(crate) fn without_files(master: SecretKey) -> ContentStore {
+        ContentStore {
+            files: BlobDir::none(),
+            master_id: master_key_id(&master),
+            master,
+            cipher: Box::new(XChaCha),
+        }
+    }
+
     /// [`ContentStore::open`] with another cipher. For tests that make
     /// encryption or randomness fail.
     pub fn open_with(

@@ -23,7 +23,9 @@ use rikuri_ledger::{
     EventStatus, EventType, IdempotencyCheck, IdempotencyKey, IdempotencyRecord, LedgerError,
     NewEvent,
 };
-use rikuri_storage::{Repository, SqliteRepository, StorageError, Store, StoreFailure, Tx};
+use rikuri_storage::{
+    Migrations, Repository, SqliteRepository, StorageError, Store, StoreFailure, Tx,
+};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
@@ -63,6 +65,15 @@ pub enum KernelError {
 /// The canonical database inside a Rikuri home directory.
 pub fn database_path(home: &Path) -> PathBuf {
     home.join("state").join("rikuri.db")
+}
+
+/// Every component with tables in that database.
+pub(crate) fn migrations() -> &'static [&'static Migrations] {
+    &[
+        &rikuri_ledger::MIGRATIONS,
+        &rikuri_knowledge::MIGRATIONS,
+        &rikuri_content::MIGRATIONS,
+    ]
 }
 
 /// The fixed key `system.init` records: initialization happens once.
@@ -265,15 +276,7 @@ impl Kernel {
     /// key's file, then checks that state agrees with ledger history before
     /// serving anything.
     pub fn open(home: &Path, config: KernelConfig) -> Result<Kernel, KernelError> {
-        let store = Store::open(
-            &database_path(home),
-            config.clock,
-            &[
-                &rikuri_ledger::MIGRATIONS,
-                &rikuri_knowledge::MIGRATIONS,
-                &rikuri_content::MIGRATIONS,
-            ],
-        )?;
+        let store = Store::open(&database_path(home), config.clock, migrations())?;
         let content = content::Service::open(home, &store);
         let kernel = Kernel {
             store,

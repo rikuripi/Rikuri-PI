@@ -235,11 +235,25 @@ impl Service {
                 items,
             };
         }
+        let spare = match self.needs_spare(items) {
+            true => "; no spare key was ever saved (rikurid key save FILE)",
+            false => "",
+        };
         Checked {
             state: HealthState::Healthy,
-            detail: format!("{items} stored item(s); {orphans} unreferenced file(s)"),
+            detail: format!("{items} stored item(s); {orphans} unreferenced file(s){spare}"),
             items,
         }
+    }
+
+    /// Whether losing the key file would lose stored content for all that is
+    /// known: there is content, and no spare of its key was ever saved.
+    fn needs_spare(&self, items: usize) -> bool {
+        items > 0
+            && self
+                .store
+                .as_ref()
+                .is_ok_and(|c| !rikuri_content::spare_was_saved(&self.key_file, c))
     }
 
     pub(super) fn record(&self, at: Timestamp, c: Checked) {
@@ -377,6 +391,13 @@ impl Kernel {
             .is_ok_and(|u| u.is_some_and(|u| u.purged_at.is_some()));
         result["erased"] = json!(erased);
         result
+    }
+
+    /// Whether content is stored and no spare of its key was ever saved.
+    pub fn needs_spare_key(&self) -> bool {
+        let items = self.content.health().work_completed;
+        self.content
+            .needs_spare(usize::try_from(items).unwrap_or(usize::MAX))
     }
 
     /// Why stored content cannot be used, if it cannot.
