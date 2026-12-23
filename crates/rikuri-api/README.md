@@ -10,7 +10,7 @@ The agent-facing contract of the Rikuri kernel: a versioned JSON envelope (one r
 
 - The envelope: `Request` (`v`, `command`, `params`, optional `request_id`, optional `idempotency_key`) and `Response` (exactly one of `result` and `error`, plus `replayed`).
 - The error vocabulary: `ErrorCode` with stable wire names, each with an exit code and a retryable flag; `ApiError` (code, message, retryable, optional details).
-- The command list (Stage 00, and the Knowledge Service's since S01.14) and their parameter types (`command`), each refusing unknown fields.
+- The command list (Stage 00, the Knowledge Service's since S01.14 and stored content's since S01.01) and their parameter types (`command`), each refusing unknown fields.
 - The local-socket client (`client::send`, Unix only), so every caller speaks the protocol the same way.
 - Limits: `ENVELOPE_VERSION`, `MAX_REQUEST_BYTES`, `client::RESPONSE_TIMEOUT`.
 
@@ -30,7 +30,7 @@ None.
 
 ## Public contracts / interfaces
 
-`Request`, `Response` (`success`, `failure`, `exit_code`), `ApiError`, `ErrorCode` (`invalid_request`, `unsupported_envelope_version`, `unknown_command`, `not_initialized`, `not_found`, `version_conflict`, `idempotency_conflict`, `invalid_state`, `storage_failure`, `internal`, `daemon_unavailable`, `quarantined`); `ENVELOPE_VERSION`, `MAX_REQUEST_BYTES`; `command::{ALL, is_consequential, NoParams, TaskCreate, TaskStart, TaskStep, TaskComplete, LedgerTail, SpaceCreate, ConceptCreate, ConceptRef, ConceptAlias, ConceptMerge, ConceptFind, ListLimit, ClaimCreate, ClaimSupersede, ClaimRef, ClaimList, RelationCreate, RelationReview, RelationCorrect, RelationRef, RelationList}` and the command-name constants; `client::send` (Unix).
+`Request`, `Response` (`success`, `failure`, `exit_code`), `ApiError`, `ErrorCode` (`invalid_request`, `unsupported_envelope_version`, `unknown_command`, `not_initialized`, `not_found`, `version_conflict`, `idempotency_conflict`, `invalid_state`, `storage_failure`, `internal`, `daemon_unavailable`, `quarantined`); `ENVELOPE_VERSION`, `MAX_REQUEST_BYTES`; `command::{ALL, is_consequential, NoParams, TaskCreate, TaskStart, TaskStep, TaskComplete, LedgerTail, SpaceCreate, ConceptCreate, ConceptRef, ConceptAlias, ConceptMerge, ConceptFind, ListLimit, ClaimCreate, ClaimSupersede, ClaimRef, ClaimList, RelationCreate, RelationReview, RelationCorrect, RelationRef, RelationList, ContentPut, ContentShow, ContentForget}` and the command-name constants; `client::send` (Unix).
 
 Exit codes: 0 success, 2 usage, 3 request refused, 4 daemon unavailable, 5 daemon failure (`storage_failure`, `internal`, and `quarantined`: the daemon refuses writes until the owner repairs its state). Codes are append-only: never renamed or reused.
 

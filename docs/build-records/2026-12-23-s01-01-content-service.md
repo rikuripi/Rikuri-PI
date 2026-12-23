@@ -41,3 +41,34 @@
 - **Content nobody classified is `local_only`**, the domain's rule for unclassified content.
 - **`content.forget` names a deletion unit that holds content.** Other IDs are refused, so it cannot seem to forget a task or a concept.
 - **"Forgotten" and "erased" are separate answers.** The recorded answer says forgotten; `erased` says whether the purge has finished at the time of the answer.
+
+## 2. Build
+
+- `rikuri-content`: `key_file.rs` (the master key's file), `rows.rs` (rows without keys or hashes, for the daemon's checks), `missing` and `check_keys`; the key table refuses a slot below 1.
+- `rikuri-api`, `rikuri-cli`: three commands. A request over 64 KiB is `invalid_request`, before anything is sent.
+- `rikurid`: `kernel/content.rs` (commands, purge, health), `candidate/content.rs` (exact effect), `health/content.rs` (replay). The shared part of the knowledge check, `Effect::compare`, moved to a function that both use; its rules did not change.
+- One path for all writes: `Kernel::consequential` takes knowledge and content writes through the same steps, and content adds only the text comparison on a retry and the purge after a commit.
+- Dependencies: no new third-party package. `serde` joins `rikuri-content` and `blake3` joins `rikurid`'s tests; both were in the workspace.
+
+**Rollback:** revert the merge. The home keeps its content tables, key file and encrypted files; the build before this one opens it, runs healthy and leaves them alone, and a later build reads the content again (tried with both builds, section 4).
+
+## 3. Debug
+
+- **Red first:** the zero or negative key slot, `9cbba47` then `be11bcd`. The other tests were written after the code; the mutants show whether they notice a break.
+- **Found while building, before any review:**
+  - A key file with extra bytes after 256 was accepted, because only the first 256 were read. The length is now checked.
+  - Content's health check first ran in a read of its own, which succeeded where the replay had failed and hid that from the store's health. An existing test caught it. It now runs inside the replay's read.
+  - The start warning cut off its reason after 64 bytes, before the useful part. A new test caught it.
+
+## 4. Verify
+
+Run in this cloud container, which has no live node.
+
+| Done when | Result | Evidence |
+| --- | --- | --- |
+| Reads back after a restart; after a forget the key, the file and the text are gone | Pass | `a_text_reads_back_until_it_is_forgotten_and_is_then_gone`; the real `rikuri` and `rikurid`, by hand |
+| Kill at each crash point leaves none or all; one effect; an interrupted purge finishes at the next start | Pass | `s01_01_kill_9_at_every_point_of_every_content_write_then_one_effect` (8 cells, SIGKILL), `every_crash_point_of_every_write_recovers_with_one_effect` |
+| No text or hash of it in the database, ledger, idempotency record or log | Pass | `no_text_or_hash_of_it_is_stored_anywhere`; the SIGKILL cells search every file of the home and the log |
+| The key file: once, owner-only, never replaced; a problem stops content only | Pass | `crates/rikuri-content/tests/master_key.rs`, `a_key_problem_stops_content_only_and_says_why` |
+| A wrong effect is refused; drift quarantines | Pass | `src/kernel/content_check_tests.rs`, `the_replay_finds_every_kind_of_drift`, `the_replay_finds_events_that_cannot_have_happened`, `quarantine_stops_content_writes_and_erasing` |
+| An older home gains the tables and stays healthy | Pass | `an_older_home_gains_content_and_stays_healthy` |
