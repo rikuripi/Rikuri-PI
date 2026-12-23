@@ -14,12 +14,14 @@ use rikuri_api::command::{
     self, LedgerTail, NoParams, TaskComplete, TaskCreate, TaskStart, TaskStep,
 };
 use rikuri_api::{ApiError, ENVELOPE_VERSION, ErrorCode, Request, Response};
+use rikuri_content::ContentStore;
 use rikuri_domain::{
     ActorId, Clock, DeletionUnitId, EventId, ExecutionIntent, IdSource, PrivacyClass, ProjectId,
     ProjectTrust, RiskClass, RunId, TaskId, Timestamp, bounded,
 };
 use rikuri_ledger::{
-    EventStatus, EventType, IdempotencyCheck, IdempotencyKey, LedgerError, NewEvent,
+    EventStatus, EventType, IdempotencyCheck, IdempotencyKey, IdempotencyRecord, LedgerError,
+    NewEvent,
 };
 use rikuri_storage::{Repository, SqliteRepository, StorageError, Store, StoreFailure, Tx};
 use serde::de::DeserializeOwned;
@@ -29,7 +31,9 @@ use crate::crash::{CrashHook, CrashPoint, Crashed, Progress};
 use crate::entities::{Owner, Project, Run, RunStatus, Task, TaskStatus};
 use crate::health::{self, ComponentHealth, ConsistencyReport};
 
+pub(crate) mod content;
 pub(crate) mod knowledge;
+pub use content::{blob_dir, master_key_path};
 use knowledge::Write;
 
 /// Idempotency is always enforced in real use. Only the T00.08 regression
@@ -69,8 +73,70 @@ const MAX_REQUEST_ID_CHARS: usize = 64;
 /// The most tasks `state.show` lists; `tasks_truncated` says when there are more.
 const MAX_SHOWN_TASKS: u32 = 1000;
 
+/// What a command's candidate check needs beyond the command itself: the
+/// write it was asked for, when it writes typed tables.
+#[derive(Clone, Copy)]
+enum Asked<'a> {
+    Task,
+    Knowledge(&'a Write),
+    Content(&'a ContentStore, &'a content::Write),
+}
+
+/// The rows such a command names as they were before it ran, read here so its
+/// spec does not depend on the plan.
+enum Before<'a> {
+    Task,
+    Knowledge(&'a Write, Box<crate::candidate::Before>),
+    Content(
+        &'a ContentStore,
+        &'a content::Write,
+        crate::candidate::ContentBefore,
+    ),
+}
+
+impl<'a> Asked<'a> {
+    fn before(self, tx: &Tx<'_>) -> Result<Before<'a>, StorageError> {
+        Ok(match self {
+            Asked::Task => Before::Task,
+            Asked::Knowledge(w) => {
+                Before::Knowledge(w, Box::new(crate::candidate::Before::read(tx, w)?))
+            }
+            Asked::Content(c, w) => {
+                Before::Content(c, w, crate::candidate::ContentBefore::read(tx, w)?)
+            }
+        })
+    }
+
+    /// A stored answer is the answer to this request only if everything the
+    /// request hash leaves out agrees too.
+    fn replays(self, tx: &Tx<'_>, record: &IdempotencyRecord) -> Result<(), Fail> {
+        match self {
+            Asked::Content(c, content::Write::Put { text, .. })
+                if !content::same_text(tx, c, record, text)? =>
+            {
+                Err(idempotency_conflict(record))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+fn idempotency_conflict(record: &IdempotencyRecord) -> Fail {
+    Fail::Api(
+        ApiError::new(
+            ErrorCode::IdempotencyConflict,
+            format!(
+                "idempotency key was already used for a different {} request",
+                record.command
+            ),
+        )
+        .with_details(json!({"event_id": record.event_id})),
+    )
+}
+
 pub struct Kernel {
     store: Store,
+    content: content::Service,
     ids: Box<dyn IdSource>,
     crash: Box<dyn CrashHook>,
     idempotency: Idempotency,
@@ -195,16 +261,23 @@ struct Applied {
 }
 
 impl Kernel {
-    /// Opens (or creates) the canonical store under `home`, then checks that
-    /// state agrees with ledger history before serving anything.
+    /// Opens (or creates) the canonical store under `home` and the master
+    /// key's file, then checks that state agrees with ledger history before
+    /// serving anything.
     pub fn open(home: &Path, config: KernelConfig) -> Result<Kernel, KernelError> {
         let store = Store::open(
             &database_path(home),
             config.clock,
-            &[&rikuri_ledger::MIGRATIONS, &rikuri_knowledge::MIGRATIONS],
+            &[
+                &rikuri_ledger::MIGRATIONS,
+                &rikuri_knowledge::MIGRATIONS,
+                &rikuri_content::MIGRATIONS,
+            ],
         )?;
+        let content = content::Service::open(home, &store);
         let kernel = Kernel {
             store,
+            content,
             ids: config.ids,
             crash: config.crash,
             idempotency: config.idempotency,
@@ -212,6 +285,8 @@ impl Kernel {
             quarantine: Mutex::new(None),
         };
         kernel.check_consistency();
+        // finishes a forget that a crash or a full disk interrupted
+        kernel.purge_content();
         Ok(kernel)
     }
 
@@ -264,7 +339,9 @@ impl Kernel {
                 let _: NoParams = params(req)?;
                 no_client_key(req, "uses its own built-in key")?;
                 let key = key(INIT_KEY)?;
-                self.consequential(req, &key, None, |tx, now| self.plan_init(tx, now, &key))
+                self.consequential(req, &key, Asked::Task, |tx, now| {
+                    self.plan_init(tx, now, &key)
+                })
             }
             command::SYSTEM_HEALTH => {
                 let _: NoParams = params(req)?;
@@ -274,26 +351,28 @@ impl Kernel {
             command::TASK_CREATE => {
                 let p: TaskCreate = params(req)?;
                 let key = client_key(req)?;
-                self.consequential(req, &key, None, |tx, now| {
+                self.consequential(req, &key, Asked::Task, |tx, now| {
                     self.plan_create(tx, now, &key, &p)
                 })
             }
             command::TASK_START => {
                 let p: TaskStart = params(req)?;
                 let key = client_key(req)?;
-                self.consequential(req, &key, None, |tx, now| {
+                self.consequential(req, &key, Asked::Task, |tx, now| {
                     self.plan_start(tx, now, &key, &p)
                 })
             }
             command::TASK_STEP => {
                 let p: TaskStep = params(req)?;
                 let key = client_key(req)?;
-                self.consequential(req, &key, None, |tx, now| self.plan_step(tx, now, &key, &p))
+                self.consequential(req, &key, Asked::Task, |tx, now| {
+                    self.plan_step(tx, now, &key, &p)
+                })
             }
             command::TASK_COMPLETE => {
                 let p: TaskComplete = params(req)?;
                 let key = client_key(req)?;
-                self.consequential(req, &key, None, |tx, now| {
+                self.consequential(req, &key, Asked::Task, |tx, now| {
                     self.plan_complete(tx, now, &key, &p)
                 })
             }
@@ -332,6 +411,12 @@ impl Kernel {
             command::RELATION_CREATE => self.write(req, knowledge::relation),
             command::RELATION_REVIEW => self.write(req, knowledge::review),
             command::RELATION_CORRECT => self.write(req, knowledge::correct),
+            command::CONTENT_PUT => self.write_content(req, content::put),
+            command::CONTENT_FORGET => self.write_content(req, content::forget),
+            command::CONTENT_SHOW => {
+                let content = self.content.get();
+                self.read(req, |tx, p| content::show(tx, content?, p))
+            }
             command::SPACE_SHOW => self.read(req, |tx, _: &NoParams| knowledge::show_space(tx)),
             command::CONCEPT_SHOW => self.read(req, knowledge::show_concept),
             command::CONCEPT_FIND => self.read(req, knowledge::find_concepts),
@@ -361,9 +446,36 @@ impl Kernel {
     ) -> Result<Applied, Fail> {
         let write = parse(params(req)?)?;
         let key = client_key(req)?;
-        self.consequential(req, &key, Some(&write), |tx, now| {
+        self.consequential(req, &key, Asked::Knowledge(&write), |tx, now| {
             self.plan_knowledge(tx, now, &key, &write)
         })
+    }
+
+    /// A content write, as [`Kernel::write`]. Refused before the transaction
+    /// when content cannot be used, so the store is not blamed for it.
+    fn write_content<P: DeserializeOwned>(
+        &self,
+        req: &Request,
+        parse: impl FnOnce(P) -> Result<content::Write, Fail>,
+    ) -> Result<Applied, Fail> {
+        let write = parse(params(req)?)?;
+        let key = client_key(req)?;
+        let content = self.content.get()?;
+        let asked = Asked::Content(content, &write);
+        let mut applied = self.consequential(req, &key, asked, |tx, now| {
+            self.plan_content(tx, now, &key, content, &write)
+        })?;
+        if let content::Write::Forget { unit } = write {
+            applied.result = self.with_erased(unit, applied.result);
+        }
+        Ok(applied)
+    }
+
+    /// Erases what was forgotten, unless writes are refused.
+    fn purge_content(&self) {
+        if self.quarantined().is_none() {
+            self.content.purge(&self.store);
+        }
     }
 
     /// A read that takes no key and changes nothing.
@@ -382,11 +494,16 @@ impl Kernel {
         &self,
         req: &Request,
         key: &IdempotencyKey,
-        knowledge: Option<&Write>,
+        asked: Asked<'_>,
         plan: impl FnOnce(&Tx<'_>, Timestamp) -> Result<Planned, Fail>,
     ) -> Result<Applied, Fail> {
         let command = req.command.as_str();
-        let hash = rikuri_ledger::request_hash(command, &req.params);
+        let hash = match asked {
+            Asked::Content(_, content::Write::Put { .. }) => {
+                rikuri_ledger::request_hash(command, &content::without_text(&req.params))
+            }
+            _ => rikuri_ledger::request_hash(command, &req.params),
+        };
         if let Some(reason) = self.quarantined() {
             // A replay only reads the stored response, so a quarantined
             // daemon still answers it (owner decision 2026-10-08); anything
@@ -396,6 +513,7 @@ impl Kernel {
                     .store
                     .read(|tx| rikuri_ledger::check(tx, key, command, &hash))?
             {
+                self.store.read(|tx| asked.replays(tx, &record))?;
                 return Ok(Applied {
                     result: record.response,
                     replayed: true,
@@ -463,6 +581,7 @@ impl Kernel {
                     IdempotencyCheck::Replay(record) => {
                         #[cfg(test)]
                         plant::run(plant::Place::Replay, tx);
+                        asked.replays(tx, &record)?;
                         let replay = Applied {
                             result: record.response,
                             replayed: true,
@@ -474,26 +593,12 @@ impl Kernel {
                         return Ok((replay, done));
                     }
                     IdempotencyCheck::Conflict(record) => {
-                        return Err(Fail::Api(
-                            ApiError::new(
-                                ErrorCode::IdempotencyConflict,
-                                format!(
-                                    "idempotency key was already used for a different {} request",
-                                    record.command
-                                ),
-                            )
-                            .with_details(json!({"event_id": record.event_id})),
-                        ));
+                        return Err(idempotency_conflict(&record));
                     }
                 }
             }
             let now = self.store.now();
-            // what a knowledge command's targets looked like before it ran,
-            // read here so its spec does not depend on the plan
-            let before = match knowledge {
-                Some(w) => Some((w, crate::candidate::Before::read(tx, w)?)),
-                None => None,
-            };
+            let before = asked.before(tx)?;
             let planned = plan(tx, now)?;
             #[cfg(test)]
             let planned = plant::altered(tx, planned);
@@ -541,16 +646,33 @@ impl Kernel {
                     newest_at_start,
                 )?);
                 p
-            } else if let Some((write, before)) = &before {
+            } else {
                 let done = crate::candidate::Done {
                     key: key.as_str(),
                     since: newest_at_start,
                     changes: tx.total_changes() - changes_at_start,
                     recorded: self.idempotency == Idempotency::Enforced,
                 };
-                crate::candidate::check_knowledge(tx, write, before, &done, &planned.result)?
-            } else {
-                crate::candidate::check_command(tx, command, key.as_str(), newest_at_start)?
+                match &before {
+                    Before::Task => {
+                        crate::candidate::check_command(tx, command, key.as_str(), newest_at_start)?
+                    }
+                    Before::Knowledge(write, before) => crate::candidate::check_knowledge(
+                        tx,
+                        write,
+                        before,
+                        &done,
+                        &planned.result,
+                    )?,
+                    Before::Content(content, write, before) => crate::candidate::check_content(
+                        tx,
+                        content,
+                        write,
+                        before,
+                        &done,
+                        &planned.result,
+                    )?,
+                }
             };
             let enforced = self.idempotency == Idempotency::Enforced;
             if enforced {
@@ -601,6 +723,9 @@ impl Kernel {
             ..done
         };
         at(CrashPoint::AfterCommit, done)?;
+        if let Asked::Content(_, content::Write::Forget { .. }) = asked {
+            self.purge_content();
+        }
         at(CrashPoint::BeforeResponse, done)?;
         Ok(applied)
     }
@@ -886,18 +1011,25 @@ impl Kernel {
                 "storage": tx.schema_version("storage")?,
                 "ledger": tx.schema_version("ledger")?,
                 "knowledge": tx.schema_version("knowledge")?,
+                "content": tx.schema_version("content")?,
             }
         }))
     }
 
     /// Replays the ledger and compares it with current state. Updates the
-    /// `ledger_consistency` health component and returns the report.
+    /// `ledger_consistency` and `content` health components and returns the
+    /// report.
     pub fn check_consistency(&self) -> ConsistencyReport {
         let now = self.store.now();
-        let report = self
+        let (report, content) = self
             .store
-            .read(health::consistency)
-            .unwrap_or_else(|e: StorageError| ConsistencyReport::failed(e.to_string()));
+            .read(|tx| Ok((health::consistency(tx)?, self.content.check(tx))))
+            .unwrap_or_else(|e: StorageError| {
+                let why = e.to_string();
+                let content = content::Checked::critical(format!("not checked: {why}"), 0);
+                (ConsistencyReport::failed(why), content)
+            });
+        self.content.record(now, content);
         if let Ok(mut c) = self.consistency.lock() {
             c.record(
                 now,
@@ -926,6 +1058,7 @@ impl Kernel {
 
     fn health(&self) -> Value {
         self.check_consistency();
+        let content = self.content.health();
         let store = ComponentHealth::from_store("store", &self.store.health());
         let consistency = self
             .consistency
@@ -938,7 +1071,7 @@ impl Kernel {
             self.idempotency == Idempotency::Enforced,
             self.store.now(),
         );
-        let mut components = vec![store, consistency, build];
+        let mut components = vec![store, consistency, content, build];
         let quarantine = self.quarantined();
         if let Some(reason) = &quarantine {
             // Critical while writes are refused, even if the cause has since
@@ -1135,6 +1268,8 @@ pub(crate) mod plant {
     thread_local! {
         static PLANTED: RefCell<Option<(Place, Planted)>> = const { RefCell::new(None) };
         static SWAPPED: RefCell<Option<Write>> = const { RefCell::new(None) };
+        static SWAPPED_CONTENT: RefCell<Option<super::content::Write>> =
+            const { RefCell::new(None) };
         static ALTERED: RefCell<Option<Alteration>> = const { RefCell::new(None) };
     }
 
@@ -1145,6 +1280,15 @@ pub(crate) mod plant {
 
     pub(crate) fn swapped() -> Option<Write> {
         SWAPPED.with(|s| s.borrow().clone())
+    }
+
+    /// The next content plans carry out `w`, whatever was asked.
+    pub(crate) fn swap_content(w: super::content::Write) {
+        SWAPPED_CONTENT.with(|s| *s.borrow_mut() = Some(w));
+    }
+
+    pub(crate) fn swapped_content() -> Option<super::content::Write> {
+        SWAPPED_CONTENT.with(|s| s.borrow().clone())
     }
 
     /// The next plans are changed by `f` before their events are appended.
@@ -1168,6 +1312,7 @@ pub(crate) mod plant {
     pub(crate) fn clear() {
         PLANTED.with(|p| *p.borrow_mut() = None);
         SWAPPED.with(|s| *s.borrow_mut() = None);
+        SWAPPED_CONTENT.with(|s| *s.borrow_mut() = None);
         ALTERED.with(|a| *a.borrow_mut() = None);
     }
 
@@ -1182,6 +1327,8 @@ pub(crate) mod plant {
     }
 }
 
+#[cfg(test)]
+mod content_check_tests;
 #[cfg(test)]
 mod knowledge_check_tests;
 

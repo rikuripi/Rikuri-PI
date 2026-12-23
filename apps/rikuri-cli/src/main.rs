@@ -61,6 +61,9 @@ enum Command {
     /// Relations: links between concepts or claims.
     #[command(subcommand)]
     Relation(RelationCommand),
+    /// Private texts, stored encrypted.
+    #[command(subcommand)]
+    Content(ContentCommand),
     /// Send a request envelope read from standard input, unchanged.
     Raw,
 }
@@ -311,6 +314,30 @@ enum RelationCommand {
 }
 
 #[derive(Subcommand)]
+enum ContentCommand {
+    /// Store the text on standard input, exactly as given.
+    Put {
+        /// normal, private, local_only or secret (default: local_only).
+        #[arg(long)]
+        privacy: Option<String>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    Show {
+        #[arg(long)]
+        content: String,
+    },
+    /// Make a stored text unreadable, for good. This cannot be undone.
+    Forget {
+        /// The deletion_unit_id that `put` and `show` answer with.
+        #[arg(long)]
+        unit: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum StateCommand {
     Show,
 }
@@ -436,15 +463,21 @@ fn request(cmd: &Command) -> Result<Request, String> {
         Command::Concept(c) => concept(c),
         Command::Claim(c) => claim(c),
         Command::Relation(c) => relation(c),
+        Command::Content(c) => content(c),
         Command::Raw => {
-            let mut text = String::new();
-            std::io::stdin()
-                .read_to_string(&mut text)
-                .map_err(|e| format!("cannot read the request from stdin: {e}"))?;
+            let text = stdin("the request")?;
             serde_json::from_str(text.trim())
                 .map_err(|e| format!("malformed request envelope: {e}"))
         }
     }
+}
+
+fn stdin(what: &str) -> Result<String, String> {
+    let mut text = String::new();
+    std::io::stdin()
+        .read_to_string(&mut text)
+        .map_err(|e| format!("cannot read {what} from stdin: {e}"))?;
+    Ok(text)
 }
 
 /// A write's request. Options not given are left out, so the daemon's own
@@ -624,5 +657,30 @@ fn relation(cmd: &RelationCommand) -> Result<Request, String> {
             command::RELATION_LIST,
             json!({"of": of, "limit": limit}),
         )),
+    }
+}
+
+fn content(cmd: &ContentCommand) -> Result<Request, String> {
+    match cmd {
+        ContentCommand::Put {
+            privacy,
+            idempotency_key,
+        } => write(
+            command::CONTENT_PUT,
+            json!({"text": stdin("the text")?, "privacy_class": privacy}),
+            idempotency_key,
+        ),
+        ContentCommand::Show { content } => Ok(Request::new(
+            command::CONTENT_SHOW,
+            json!({"content_id": content}),
+        )),
+        ContentCommand::Forget {
+            unit,
+            idempotency_key,
+        } => write(
+            command::CONTENT_FORGET,
+            json!({"deletion_unit_id": unit}),
+            idempotency_key,
+        ),
     }
 }

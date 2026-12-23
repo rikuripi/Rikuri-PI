@@ -22,9 +22,11 @@ use rikuri_storage::{Repository, SqliteRepository, StorageError, Tx, Written};
 use crate::entities::{Run, RunStatus, Task, TaskStatus};
 use crate::health::{TaskHistory, check_task_history};
 
+mod content;
 mod knowledge;
 mod spec;
 
+pub(crate) use content::{Before as ContentBefore, check as check_content, content_failure};
 pub(crate) use knowledge::{Before, Done, check as check_knowledge, knowledge_failure};
 pub(crate) use spec::differing;
 

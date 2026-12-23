@@ -114,7 +114,7 @@ fn parse(bytes: &[u8]) -> Option<SecretKey> {
     }
     let digit = |b: u8| u8::try_from(char::from(b).to_digit(16)?).ok();
     let mut key = SecretKey([0u8; KEY_BYTES]);
-    for (byte, pair) in key.0.iter_mut().zip(digits.chunks_exact(2)) {
+    for (byte, pair) in key.0.iter_mut().zip(digits.as_chunks::<2>().0) {
         *byte = digit(pair[0])? << 4 | digit(pair[1])?;
     }
     Some(key)

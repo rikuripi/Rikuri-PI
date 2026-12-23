@@ -17,7 +17,7 @@
 1. **Outcome:** The owner can store a private text in Rikuri, read it back and make it unreadable for good, with the key made and kept by Rikuri itself.
 2. **Scope:** Stage Plan S01.01, **second slice**. High-risk.
    - `rikuri-content`: refuse a zero or negative key slot (first slice's backlog); the master key file (create once, read, refuse if unsafe or missing); the reads the daemon needs to check itself (one unit and its items, every row for the replay, missing files).
-   - `rikuri-api`: `content.put`, `content.show`, `content.forget` and their parameters.
+   - `rikuri-api`: `content.put`, `content.show`, `content.forget` and their parameters. Its client answers `invalid_request`, not `daemon_unavailable`, for a request over the size limit, which it never sends: storing text makes that likely.
    - `rikurid`: registers the `content` migration; the three commands; one event for each write; each write's candidate spec; content in the ledger-consistency replay; `purge` after a forget and at start; a `content` health component.
    - `rikuri-cli`: `rikuri content put|show|forget`, with the text read from standard input.
    - ADR 0020 §7 records the owner's choice.

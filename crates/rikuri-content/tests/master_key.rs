@@ -297,9 +297,9 @@ fn a_live_item_without_its_file_is_missing_and_a_forgotten_one_is_not() {
         .write(|tx| content.forget(tx, T0_TIME, a.space_id, a.deletion_unit_id))
         .unwrap();
     content.purge(&h.store).unwrap();
-    assert_eq!(missing(), []);
+    assert_eq!(missing(), (2, vec![]));
     let blobs = h.dir.path().join("content/encrypted-blobs");
     assert!(!blobs.join(format!("{}.blob", gone.content_id)).exists());
     fs::remove_file(blobs.join(format!("{}.blob", lost.content_id))).unwrap();
-    assert_eq!(missing(), [lost.content_id]);
+    assert_eq!(missing(), (2, vec![lost.content_id]));
 }

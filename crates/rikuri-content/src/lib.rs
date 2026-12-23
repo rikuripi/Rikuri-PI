@@ -19,7 +19,7 @@ mod schema;
 pub use cipher::{Cipher, KEY_BYTES, NONCE_BYTES, SecretKey, TAG_BYTES, XChaCha};
 pub use error::ContentError;
 pub use key_file::master_key;
-pub use rows::{AuditRow, ItemRow, UnitRow, audit, items, unit};
+pub use rows::{AuditRow, ItemRow, UnitRow, audit, has_space_key, item, items, unit};
 pub use schema::MIGRATIONS;
 
 use std::path::Path;
@@ -440,8 +440,8 @@ impl ContentStore {
         Ok(found)
     }
 
-    /// Items that should be readable but whose file is gone.
-    pub fn missing(&self, tx: &Tx<'_>) -> Result<Vec<ContentId>, ContentError> {
+    /// How many items should be readable, and which of them have no file.
+    pub fn missing(&self, tx: &Tx<'_>) -> Result<(usize, Vec<ContentId>), ContentError> {
         let files: std::collections::BTreeSet<ContentId> = self
             .files
             .list()?
@@ -453,8 +453,9 @@ impl ContentStore {
             "SELECT content_id FROM content_item WHERE format IS NOT NULL ORDER BY content_id",
             [],
         )?;
+        let items = live.len();
         live.retain(|id| !files.contains(id));
-        Ok(live)
+        Ok((items, live))
     }
 
     /// Checks that this master key opens every space's key, so the wrong key

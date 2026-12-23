@@ -86,6 +86,22 @@ pub fn unit(tx: &Tx<'_>, id: DeletionUnitId) -> Result<Option<UnitRow>, ContentE
     rows.next()?.map(unit_row).transpose()
 }
 
+/// The item's row, in whatever space it is.
+pub fn item(tx: &Tx<'_>, id: ContentId) -> Result<Option<ItemRow>, ContentError> {
+    let mut stmt = tx.prepare(&format!("{ITEMS} WHERE content_id = ?1"))?;
+    let mut rows = stmt.query(params![id.to_string()])?;
+    rows.next()?.map(item_row).transpose()
+}
+
+/// Whether the space has a key yet: its first content makes one.
+pub fn has_space_key(tx: &Tx<'_>, space: SpaceId) -> Result<bool, ContentError> {
+    Ok(tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM content_space_key WHERE space_id = ?1)",
+        params![space.to_string()],
+        |r| r.get(0),
+    )?)
+}
+
 /// The unit's items, oldest ID first.
 pub fn items(tx: &Tx<'_>, unit: DeletionUnitId) -> Result<Vec<ItemRow>, ContentError> {
     let mut stmt = tx.prepare(&format!(

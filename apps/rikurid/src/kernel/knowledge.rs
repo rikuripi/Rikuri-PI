@@ -304,13 +304,13 @@ fn not_found(kind: &'static str) -> Fail {
 }
 
 /// The owner and the scope of everything they own.
-fn owner_scope(tx: &Tx<'_>) -> Result<(ActorId, SpaceScope), Fail> {
+pub(super) fn owner_scope(tx: &Tx<'_>) -> Result<(ActorId, SpaceScope), Fail> {
     let owner = owner(tx)?.ok_or_else(not_initialized)?.id;
     Ok((owner, SpaceScope::for_owner(tx, owner)?))
 }
 
 /// The owner's personal space, which every command but `space.create` needs.
-fn personal_space(scope: &SpaceScope) -> Result<SpaceId, Fail> {
+pub(super) fn personal_space(scope: &SpaceScope) -> Result<SpaceId, Fail> {
     scope.spaces().next().ok_or_else(|| {
         ApiError::new(
             ErrorCode::InvalidState,
@@ -349,7 +349,12 @@ fn require(tx: &Tx<'_>, scope: &SpaceScope, node: Node) -> Result<(), Fail> {
 
 /// An event's references: what it is about, what it was made from, and what
 /// it created.
-fn about(e: &mut NewEvent, subjects: Vec<AnyId>, inputs: Vec<AnyId>, results: Vec<AnyId>) {
+pub(super) fn about(
+    e: &mut NewEvent,
+    subjects: Vec<AnyId>,
+    inputs: Vec<AnyId>,
+    results: Vec<AnyId>,
+) {
     e.subject_ids = subjects;
     e.input_refs = inputs;
     e.result_refs = results;
