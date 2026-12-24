@@ -328,6 +328,19 @@ mod support {
             .unwrap()
         }
 
+        /// When each message was sent, in stored order.
+        pub fn times(&self, id: SourceId) -> Vec<Option<i64>> {
+            self.read(|r| {
+                let c = conversation_of(r.tx, r.scope, id)?;
+                let messages = list_messages(r.tx, r.scope, c.id, 0, u32::MAX)?;
+                Ok(messages
+                    .iter()
+                    .map(|m| m.sent_at.map(Timestamp::millis))
+                    .collect())
+            })
+            .unwrap()
+        }
+
         pub fn forget(&self, id: SourceId) {
             let source = self.read(|r| get_source(r.tx, r.scope, id)).unwrap();
             self.store
@@ -668,6 +681,22 @@ fn messages_that_look_the_same_are_told_apart_by_time_and_counted() {
         w.chats(after)[0].outcome,
         ImportOutcome::Updated { messages: 1, .. }
     ));
+}
+
+/// The same question sent twice: whichever the export lists first, the
+/// reply is stored once and each question keeps its own time.
+#[test]
+fn a_question_sent_again_is_one_new_message_in_any_order() {
+    let before = "toychat 1\nchat c\t\nmsg - user 1\tAgain?\nmsg 0 assistant 2\tYes.\nend\n";
+    for after in [
+        "msg - user 1\tAgain?\nmsg 0 assistant 2\tYes.\nmsg - user 5\tAgain?\n",
+        "msg - user 5\tAgain?\nmsg - user 1\tAgain?\nmsg 1 assistant 2\tYes.\n",
+    ] {
+        let w = world();
+        let id = w.chats(before)[0].source_id;
+        w.chats(&format!("toychat 1\nchat c\t\n{after}end\n"));
+        assert_eq!(w.times(id), [Some(1), Some(2), Some(5)], "{after}");
+    }
 }
 
 #[test]
@@ -1034,5 +1063,47 @@ proptest! {
             );
             prop_assert_eq!(w.counts(), counts);
         }
+    }
+
+    /// Each message is stored once, with its own time, when a chat grows and
+    /// the export lists its messages in another order.
+    #[test]
+    fn the_order_of_an_export_does_not_matter(
+        messages in prop::collection::vec((0usize..6, 0usize..2), 1..7),
+        first in 0usize..7,
+    ) {
+        // message i follows an earlier one or none, and is sent at i
+        let parents: Vec<Option<usize>> = messages
+            .iter()
+            .enumerate()
+            .map(|(i, (p, _))| (*p < i).then_some(*p))
+            .collect();
+        let export = |order: &[usize]| {
+            let mut out = "toychat 1\nchat c\t\n".to_owned();
+            for &i in order {
+                let parent = parents[i]
+                    .and_then(|p| order.iter().position(|&o| o == p))
+                    .map_or("-".to_owned(), |at| at.to_string());
+                let word = ["yes", "no"][messages[i].1];
+                out.push_str(&format!("msg {parent} user {i}\t{word}\n"));
+            }
+            out + "end\n"
+        };
+        // the newest first, but every parent before its children
+        let mut backwards: Vec<usize> = Vec::new();
+        while backwards.len() < messages.len() {
+            let next = (0..messages.len()).rev().find(|i| {
+                !backwards.contains(i) && parents[*i].is_none_or(|p| backwards.contains(&p))
+            });
+            backwards.extend(next);
+        }
+        let earlier: Vec<usize> = (0..first.min(messages.len())).collect();
+        let w = world();
+        let id = w.chats(&export(&earlier))[0].source_id;
+        w.chats(&export(&backwards));
+        let mut times = w.times(id);
+        times.sort_unstable();
+        let expected: Vec<_> = (0..messages.len() as i64).map(Some).collect();
+        prop_assert_eq!(times, expected);
     }
 }
