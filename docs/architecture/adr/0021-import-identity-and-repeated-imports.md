@@ -1,6 +1,6 @@
 # ADR-0021: Import identity and repeated imports
 
-Status: Proposed 2026-12-23. The owner decided section 3 the same day (decision card, "Keep it forgotten"). The rest is accepted by the owner merging the pull request that adds it.
+Status: Proposed 2026-12-23. The owner decided section 3 the same day (decision card, "Keep it forgotten"). The rest is accepted by the owner merging the pull request that adds it. Corrected 2026-12-24 after an independent review: PR 114 merged an earlier wording, in which one switch brought back every forgotten chat in an export and a message's time only broke ties between equal messages. The owner merging the follow-up pull request accepts the text below.
 Date: 2026-12-23
 Owners: Henry Chen (product owner, accepts); Stage 01 implementer
 Related requirements/tests: Stage Plan S01.03, S01.12, T01.01–T01.05, T01.09, T01.16; Architecture §20.1, §20.3.1, §41.7; F2; [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md) §7, [ADR 0020](0020-content-encryption-and-crypto-shredding.md) §2

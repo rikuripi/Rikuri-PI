@@ -5,12 +5,12 @@
 | Change | New crate `rikuri-import`: what an importer is and what it may return. `rikuri-sources` stores a checked import in one transaction and recognises what it already has |
 | Date | 2026-12-23 |
 | Author / agent session | Claude Code project session "Build Rikuri's chat importer groundwork" |
-| Branch | `claude/project-thread-7qf5ty` |
+| Branch | `claude/project-thread-7qf5ty` (PR 114, first version); `claude/import-fixes-179808113525753` (the review's fixes) |
 | Base | `6abe600` (main at start) |
 | Stage Gate | Foundation-0 Stage 01, S01.03. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0021](../architecture/adr/0021-import-identity-and-repeated-imports.md) (proposed here), [ADR 0020](../architecture/adr/0020-content-encryption-and-crypto-shredding.md) §2 (changed here), [ADR 0017](../architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) §7; Architecture §20.1, §41.7; F2 |
 | Risk tier | **High-risk**: canonical state, private data, a migration, a trace that outlives a forget |
-| Status | Slice built and reviewed (round 2 passed); waits for the owner's merge. S01.03 stays open |
+| Status | Slice built and reviewed (round 2 passed). PR 114 merged the first version (`63897d4`, squashed as `1d5524c`) on 2026-12-24, before the fixes for the two review findings were in it. A follow-up PR carries the fixes and waits for the owner's merge. S01.03 stays open |
 
 ## 1. Plan — Task Contract
 
@@ -102,13 +102,13 @@ Run in this cloud container, which has no live node. Tests are in `crates/rikuri
 - **Limits used:** one repair cycle of two, two review rounds of two.
 - **Safety:** no home changes and no real chat was used. No live node was involved.
 - **Artifacts:** mutation output and scratch files were outside the repository and removed.
-- **Next:** the `rikurid` slice of S01.03, after the owner merges this one.
+- **Next:** the `rikurid` slice of S01.03, after the owner merges the fixes.
 
 ## Skipped / Deferred — visible, never silent
 
 | Item | Disposition | Reason | Reactivation |
 | --- | --- | --- | --- |
-| `rikurid` command, event, crash points, audit, CLI, large exports | Deferred; S01.03 stays unticked | Next slice | After the owner merges this one |
+| `rikurid` command, event, crash points, audit, CLI, large exports | Deferred; S01.03 stays unticked | Next slice | After the owner merges the fixes |
 | An older export imported after a newer one becomes the latest version | Deferred | Needs the chat's own update time; nothing is lost meanwhile | S01.04 |
 | Reporting what an importer left out (images, files) | Deferred | No importer leaves anything out yet | S01.04 |
 | How two vaults with the same paths are told apart | Deferred | The Markdown importer chooses its external ID | S01.05 |
