@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.03. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0021](../architecture/adr/0021-import-identity-and-repeated-imports.md) (proposed here), [ADR 0020](../architecture/adr/0020-content-encryption-and-crypto-shredding.md) §2 (changed here), [ADR 0017](../architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) §7; Architecture §20.1, §41.7; F2 |
 | Risk tier | **High-risk**: canonical state, private data, a migration, a trace that outlives a forget |
-| Status | Slice built; waiting for the independent check, then the owner's merge. S01.03 stays open |
+| Status | Slice built and reviewed (round 2 passed); waits for the owner's merge. S01.03 stays open |
 
 ## 1. Plan — Task Contract
 
@@ -91,15 +91,15 @@ Run in this cloud container, which has no live node. Tests are in `crates/rikuri
 
 - **Rust mutants** on the changed lines (`cargo mutants --in-diff`): 99 on the first version, none missed (20 did not compile). After the fix the 35 in `rikuri-sources` were run again: 27 caught, 8 did not compile, none missed. Run in parts, each with the tests of the crates it touches.
 - **Schema mutants:** each trigger, CHECK, foreign key, `WITHOUT ROWID` and trigger clause of `source_identity` removed alone. One survives: the space in the "one live source" rule. A mark already differs between spaces, so the clause changes nothing a caller can reach; it lets the rule use the index.
-- **Full gate:** `scripts/quality/full-gate.sh` `RESULT: PASS (15 steps)`, 490 tests, at `63897d4` (first version). After the fix: @@GATE2@@
+- **Full gate:** `scripts/quality/full-gate.sh` `RESULT: PASS (15 steps)`, 490 tests, at `63897d4` (first version). After the fix, at `9c91ff1`: `RESULT: PASS (15 steps)`, 493 tests. Only this record changed afterwards.
 - **Independent verifier, round 1** at `63897d4`: **FAIL**, the two findings in §3. Everything else in "Done when" held; its own gate passed 15 of 15 and its 99 mutants left none missed.
-- **Independent verifier, round 2:** @@VER2@@
+- **Independent verifier, round 2:** at `9c91ff1`: **PASS**, both findings resolved, no new Important finding. Its own probe tried every pair of privacy classes, wrong names and both message orders; it saw the red commit fail as recorded; 35 mutants, none missed. One nit is left: a test in `rikuri-import` is still named "nothing to write with", which ADR 0021 now words more exactly.
 - **Not yet proven:** use through `rikurid`, kill -9 and crash points; a real export and its speed; T01.01–T01.05 with the real importers; the macOS run.
 
 ## 5. Close Out
 
 - **Outcome:** a library through which an importer can hand over chats and notes, all or nothing, without duplicates. Nothing calls it yet.
-- **Limits used:** one repair cycle of two, @@ROUNDS@@.
+- **Limits used:** one repair cycle of two, two review rounds of two.
 - **Safety:** no home changes and no real chat was used. No live node was involved.
 - **Artifacts:** mutation output and scratch files were outside the repository and removed.
 - **Next:** the `rikurid` slice of S01.03, after the owner merges this one.
