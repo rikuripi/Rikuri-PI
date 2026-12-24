@@ -323,6 +323,13 @@ fn a_write_that_should_have_been_refused_is_refused() {
     };
     plant::swap_projects(second());
     refused(&w.k, &already, "does not name");
+    // the same, with the event naming it: it cannot have stopped counting
+    plant::swap_projects(second());
+    let first: rikuri_domain::LocationId = id(&w.first);
+    plant::alter(move |_, planned| {
+        planned.events[0].subject_ids = vec![first.into()];
+    });
+    refused(&w.k, &already, "in: ");
     w.works();
     let retired = keyed(
         command::LOCATION_RETIRE,

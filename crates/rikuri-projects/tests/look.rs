@@ -59,6 +59,11 @@ fn a_folder_says_what_is_checked_out() {
     assert_eq!(git(&repo), (some("feat/x"), some(A)));
     fs::remove_file(repo.join(".git/refs/heads/feat/x")).unwrap();
     assert_eq!(git(&repo), (some("feat/x"), some(B)));
+    // a big repository has a long list
+    let many = format!("{A} refs/tags/t\n").repeat(50_000);
+    let packed = format!("{many}{B} refs/heads/feat/x\n");
+    put(&repo.join(".git/packed-refs"), &packed);
+    assert_eq!(git(&repo), (some("feat/x"), some(B)));
     // a new branch has no commit
     put(&repo.join(".git/HEAD"), "ref: refs/heads/feat\n");
     assert_eq!(git(&repo), (some("feat"), None));
@@ -127,6 +132,11 @@ fn what_git_would_not_write_is_not_known() {
     // a linked worktree points somewhere else: not followed
     fs::remove_dir_all(repo.join(".git")).unwrap();
     put(&repo.join(".git"), "gitdir: /somewhere/else");
+    assert_eq!(git(&repo), unknown);
+    // nor is a link to another repository's folder
+    fs::remove_file(repo.join(".git")).unwrap();
+    put(&repo.join("other/HEAD"), A);
+    symlink(repo.join("other"), repo.join(".git")).unwrap();
     assert_eq!(git(&repo), unknown);
 }
 

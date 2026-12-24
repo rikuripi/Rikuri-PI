@@ -48,3 +48,30 @@ I will know this works when a project on this machine resolves to its folder, br
 - **Not encrypted:** names and addresses are readable in the database, like concept labels and task titles. A location's privacy class is `local_only`, the class of what nobody has classified.
 
 Module Contracts: new `rikuri-projects`; changed `rikuri-domain`, `rikuri-api`, `rikurid`, `rikuri-cli`.
+
+## 3. Implement
+
+- The rules of an address and the look at a folder are in `rikuri-projects`, which depends on nothing that stores. The daemon uses only the first, the CLI both.
+- `apps/rikuri-cli/src/live.rs` is the only place where a client changes the daemon's answer: it adds `live`, or turns the answer into a failure when the folder that counts cannot be used.
+- The look compares a folder's real path with the stored one. That is why `location add --folder` on this device sends the real path.
+- Found by the tests while building: `me:password@host:repo` was accepted, since it reads as server `me`; and `--git … --device …` was accepted by the command line and refused only by the daemon. Both are refused now.
+- **Test code changed besides new tests:** none. No assertion was changed.
+
+## 4. Verify
+
+Run in this cloud container, which has no live node.
+
+| Done when | Result | Evidence |
+| --- | --- | --- |
+| Starts `untrusted_read`, and stays so | Pass | `no_command_raises_trust`, `the_replay_finds_what_does_not_add_up` (`rikurid`) |
+| At most one place counts; without one, no answer | Pass | `at_most_one_place_counts` (random sequences), `a_project_resolves_to_the_place_that_counts` (`rikurid`) |
+| No password, token, query or option, and none repeated | Pass | `a_credential_is_refused_and_not_repeated`, `an_address_git_would_run_or_misread_is_refused` (`rikuri-projects`), `words_stay_out_of_events_and_a_password_out_of_everything` (`rikurid`) |
+| What is in the folder now, running nothing | Pass | `it_agrees_with_git_and_runs_nothing`, `what_git_would_not_write_is_not_known` (`rikuri-projects`), `a_project_resolves_to_its_folder_as_it_is_now` (`rikuri-cli`) |
+| Events without names or addresses | Pass | `words_stay_out_of_events_and_a_password_out_of_everything` |
+| One effect after SIGKILL at each point | Pass | `s01_06_kill_9_at_every_point_of_every_registry_write_then_one_effect`, 16 cells |
+| A planted defect is refused; a changed row is found | Pass | `projects_check_tests.rs`, `the_replay_finds_what_does_not_add_up` |
+| CLI and in-process agree | Pass | `a_project_resolves_to_its_folder_as_it_is_now` |
+
+- **By hand** with the built `rikurid` and `rikuri`: a real repository resolved to its branch and commit; after the folder was moved, the same command failed with `gone`, exit 3; a folder on another device was named with that device; health stayed healthy.
+- **An earlier build** (`c902cbb`) opened that home, refused writes (quarantine) and still answered `system.health`.
+- **Mutants** on the changed lines, before the review: 229, of which 46 did not compile, 176 were caught and 7 missed. For six, tests were added (a `.git` that is a link, a long `packed-refs`, events about another project's or a retired location) or a condition that another check already covers was removed. The seventh, an unreadable folder taken for one without Git, lives only when the tests run as root, as they do here: run as another user, `a_folder_that_may_not_be_read_is_a_miss` catches it. A second run of the functions concerned caught all others.

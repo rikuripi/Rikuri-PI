@@ -492,6 +492,22 @@ fn the_replay_finds_what_does_not_add_up() {
             ),
             "authoritative".into(),
         ),
+        // of another project, and one that is retired
+        (
+            event(
+                "location.retired",
+                "project_id = (SELECT min(id) FROM objects WHERE kind = 'project')",
+            ),
+            follows.into(),
+        ),
+        (
+            event(
+                "location.chosen",
+                "subject_ids = (SELECT subject_ids FROM events
+                                 WHERE event_type = 'location.retired')",
+            ),
+            follows.into(),
+        ),
         (
             event("location.retired", "event_type = 'location.chosen'"),
             follows.into(),

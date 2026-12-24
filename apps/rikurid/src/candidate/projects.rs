@@ -208,10 +208,7 @@ fn effect(
             )
         }
         Write::Choose { location } => {
-            let old = before
-                .current(*location)
-                .filter(|l| l.value.id == id && !l.value.authoritative);
-            let Some(old) = old else {
+            let Some(old) = before.current(*location).filter(|l| l.value.id == id) else {
                 return Ok(None);
             };
             let expected = Location {
