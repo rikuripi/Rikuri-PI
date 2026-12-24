@@ -147,16 +147,21 @@ fn an_export_that_cannot_be_sent_exits_3() {
     file.set_len(rikuri_api::payload::MAX_PAYLOAD_BYTES as u64 + 1)
         .unwrap();
     let missing = dir.path().join("missing");
-    for (path, why) in [(&missing, "cannot read"), (&large, "bytes")] {
-        let args = [
-            "--socket",
-            socket.to_str().unwrap(),
-            "import",
-            "toychat",
-            path.to_str().unwrap(),
-        ];
+    // too large only together
+    let half = dir.path().join("half");
+    let file = std::fs::File::create(&half).unwrap();
+    file.set_len(rikuri_api::payload::MAX_PAYLOAD_BYTES as u64 / 2)
+        .unwrap();
+    for (paths, why) in [
+        (vec![&missing], "cannot read"),
+        (vec![&half, &missing], "cannot read"),
+        (vec![&large], "bytes"),
+        (vec![&half, &half], "bytes"),
+    ] {
+        let mut args = vec!["--socket", socket.to_str().unwrap(), "import", "toychat"];
+        args.extend(paths.iter().map(|p| p.to_str().unwrap()));
         let out = rikuri(&args).unwrap();
-        assert_eq!(out.status.code(), Some(3), "{path:?}");
+        assert_eq!(out.status.code(), Some(3), "{paths:?}");
         let answer = envelope(&out).unwrap();
         assert_eq!(answer["error"]["code"], "invalid_request");
         let message = answer["error"]["message"].as_str().unwrap();

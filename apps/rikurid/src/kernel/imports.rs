@@ -44,6 +44,7 @@ pub(crate) struct Counts {
     pub(crate) created: u64,
     pub(crate) updated: u64,
     pub(crate) unchanged: u64,
+    pub(crate) older: u64,
     pub(crate) skipped: u64,
     pub(crate) messages: u64,
 }
@@ -54,6 +55,7 @@ pub(crate) fn counted(mut said: Value, counts: &Counts) -> Value {
         ("created", counts.created),
         ("updated", counts.updated),
         ("unchanged", counts.unchanged),
+        ("older", counts.older),
         ("skipped", counts.skipped),
         ("messages", counts.messages),
     ] {
@@ -81,7 +83,7 @@ fn refused(importer: &dyn Importer, e: ImportError) -> Fail {
 
 /// Runs an importer over untrusted bytes. One that panics, against its
 /// contract, loses the import and not the daemon.
-fn read<'a>(importer: &dyn Importer, files: &[SnapshotFile<'a>]) -> Result<Checked<'a>, Fail> {
+fn read<'a>(importer: &'a dyn Importer, files: &[SnapshotFile<'a>]) -> Result<Checked<'a>, Fail> {
     match catch_unwind(AssertUnwindSafe(|| rikuri_import::read(importer, files))) {
         Ok(checked) => checked.map_err(|e| refused(importer, e)),
         Err(_) => Err(ApiError::new(
@@ -94,7 +96,9 @@ fn read<'a>(importer: &dyn Importer, files: &[SnapshotFile<'a>]) -> Result<Check
 }
 
 /// Whether a retry of `run` carries the export its first run stored: as many
-/// chats or notes, each stored as it is there, or forgotten since.
+/// chats or notes, each stored as it is there, or forgotten since. As many as
+/// the first run left alone for being older may be that instead, whatever they
+/// say: their words were not stored (ADR 0021 §6).
 pub(super) fn same_export(
     tx: &Tx<'_>,
     content: &ContentStore,
@@ -102,7 +106,7 @@ pub(super) fn same_export(
     run: &Run<'_>,
 ) -> Result<bool, Fail> {
     let count = |field: &str| record.response[field].as_u64().unwrap_or(0);
-    let stored = ["created", "updated", "unchanged", "skipped"].map(count);
+    let stored = ["created", "updated", "unchanged", "older", "skipped"].map(count);
     let candidates = run.checked.candidates();
     if u64::try_from(candidates.len()) != Ok(stored.iter().sum()) {
         return Ok(false);
@@ -114,6 +118,7 @@ pub(super) fn same_export(
         scope: &scope,
         content,
     };
+    let mut older = count("older");
     for candidate in candidates {
         let id = &candidate.external_id;
         let Some(source) = reader.find_import(space, run.checked.kind(), id)? else {
@@ -131,7 +136,10 @@ pub(super) fn same_export(
             }
         }
         if !found {
-            return Ok(false);
+            if older == 0 || !reader.is_older(source.id, &run.checked, candidate)? {
+                return Ok(false);
+            }
+            older -= 1;
         }
     }
     Ok(true)
@@ -208,6 +216,8 @@ impl Kernel {
             .store
             .read(|tx| still_forgotten(tx, content, &run))
             .unwrap_or(Value::Null);
+        // from the export alone, so a retry says the same
+        applied.result["left_out"] = json!(run.checked.left_out());
         Ok(applied)
     }
 
@@ -251,6 +261,10 @@ impl Kernel {
             let (id, version) = match one.outcome {
                 ImportOutcome::Unchanged => {
                     counts.unchanged += 1;
+                    continue;
+                }
+                ImportOutcome::Older => {
+                    counts.older += 1;
                     continue;
                 }
                 ImportOutcome::SkippedForgotten => {

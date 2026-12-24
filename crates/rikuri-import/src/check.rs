@@ -1,11 +1,13 @@
 //! Running an importer and checking what it returned.
 
 use std::collections::HashSet;
+use std::fmt;
 
 use rikuri_domain::{SourceKind, is_importer_tag, is_title};
 
 use crate::{
-    Body, Candidate, CandidateMessage, ImportError, ImportErrorCode, Importer, SnapshotFile,
+    Body, Candidate, CandidateMessage, ImportError, ImportErrorCode, Importer, LeftOut,
+    SnapshotFile,
 };
 
 /// The most conversations or notes in one import.
@@ -18,31 +20,52 @@ pub const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_EXTERNAL_ID_BYTES: usize = 4096;
 
 /// Candidates that keep every rule of the contract. Made only by [`read`].
-#[derive(Debug)]
 pub struct Checked<'a> {
-    tag: &'static str,
-    kind: SourceKind,
+    importer: &'a dyn Importer,
     candidates: Vec<Candidate<'a>>,
+}
+
+impl fmt::Debug for Checked<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Checked")
+            .field("tag", &self.tag())
+            .field("candidates", &self.candidates)
+            .finish()
+    }
 }
 
 impl<'a> Checked<'a> {
     /// The importer that made them.
     pub fn tag(&self) -> &'static str {
-        self.tag
+        self.importer.tag()
     }
 
     pub fn kind(&self) -> SourceKind {
-        self.kind
+        self.importer.kind()
     }
 
     pub fn candidates(&self) -> &[Candidate<'a>] {
         &self.candidates
     }
+
+    /// Whether `candidate` is from before `stored`, the original of a version
+    /// of the same conversation or note. Not when either does not say.
+    pub fn is_older(&self, candidate: &Candidate<'_>, stored: &[u8]) -> bool {
+        let at = |original| self.importer.updated_at(original);
+        matches!((at(&candidate.original), at(stored)), (Some(new), Some(old)) if new < old)
+    }
+
+    /// What all of them leave out.
+    pub fn left_out(&self) -> LeftOut {
+        let mut all = LeftOut::default();
+        self.candidates.iter().for_each(|c| all.add(c.left_out));
+        all
+    }
 }
 
 /// Reads an export with `importer`: all of it, checked, or an error.
 pub fn read<'a>(
-    importer: &dyn Importer,
+    importer: &'a dyn Importer,
     files: &[SnapshotFile<'a>],
 ) -> Result<Checked<'a>, ImportError> {
     if !is_importer_tag(importer.tag()) {
@@ -50,8 +73,7 @@ pub fn read<'a>(
     }
     importer.inspect(files)?;
     let checked = Checked {
-        tag: importer.tag(),
-        kind: importer.kind(),
+        importer,
         candidates: importer.parse(files)?,
     };
     if checked.candidates.len() > MAX_CANDIDATES {
@@ -59,7 +81,7 @@ pub fn read<'a>(
     }
     let mut seen = HashSet::new();
     for (index, candidate) in checked.candidates.iter().enumerate() {
-        check(checked.kind, candidate).map_err(|e| e.at(index))?;
+        check(checked.kind(), candidate).map_err(|e| e.at(index))?;
         if !seen.insert(candidate.external_id.as_ref()) {
             return Err(invalid("two items have the same external ID").at(index));
         }

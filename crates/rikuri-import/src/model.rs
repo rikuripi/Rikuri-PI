@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::fmt;
 
 use rikuri_domain::{MessageRole, Timestamp};
+use serde::Serialize;
 
 /// One file of an export.
 #[derive(Clone, Copy)]
@@ -33,6 +34,27 @@ pub struct Candidate<'a> {
     /// Its part of the export, byte for byte.
     pub original: Cow<'a, [u8]>,
     pub body: Body<'a>,
+    pub left_out: LeftOut,
+}
+
+/// What a conversation or note has that its text here does not, in numbers.
+/// The original still has all of it but the files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct LeftOut {
+    /// Pictures, sound and other files that belong to a message.
+    pub files: u64,
+    /// Messages its own program does not show, such as a model's working.
+    pub hidden: u64,
+    /// Messages, or parts of one, that the importer cannot read.
+    pub unknown: u64,
+}
+
+impl LeftOut {
+    pub fn add(&mut self, more: LeftOut) {
+        self.files += more.files;
+        self.hidden += more.hidden;
+        self.unknown += more.unknown;
+    }
 }
 
 impl fmt::Debug for Candidate<'_> {

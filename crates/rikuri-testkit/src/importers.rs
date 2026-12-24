@@ -3,7 +3,9 @@
 
 use rikuri_domain::{SourceKind, Timestamp};
 use rikuri_import::ImportErrorCode::{Malformed, NotRecognized, UnsupportedFormat};
-use rikuri_import::{Body, Candidate, CandidateMessage, ImportError, Importer, SnapshotFile};
+use rikuri_import::{
+    Body, Candidate, CandidateMessage, ImportError, Importer, LeftOut, SnapshotFile,
+};
 
 /// `toychat 1`, then `chat ID<TAB>TITLE` and
 /// `msg PARENT ROLE TIME<TAB>TEXT` lines, then `end`.
@@ -72,6 +74,7 @@ impl Importer for ToyChat {
                 title: (!title.is_empty()).then(|| title.into()),
                 original: part.as_bytes().into(),
                 body: Body::Conversation(messages),
+                left_out: LeftOut::default(),
             });
         }
         Ok(out)
@@ -108,6 +111,7 @@ impl Importer for ToyNotes {
                     title: Some(f.path.trim_end_matches(".md").into()),
                     original: f.bytes.into(),
                     body: Body::Note,
+                    left_out: LeftOut::default(),
                 })
             })
             .collect()

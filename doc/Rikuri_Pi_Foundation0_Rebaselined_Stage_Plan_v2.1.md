@@ -134,7 +134,7 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 - [ ] S01.01 `rikuri-content`: encrypted blobs, per-deletion-unit DEK, key registry, materialize/forget lifecycle
 - [ ] S01.02 Canonical object families: project, source, source\_version, conversation, message, source\_span, idea, artifact, relation, version, tombstone
 - [x] S01.03 Importer contract: source → validated candidates + provenance + hashes; parser cannot write canonical DB; all-or-nothing transaction
-- [ ] S01.04 ChatGPT importer (minimum + representative + changed-schema fixtures)
+- [x] S01.04 ChatGPT importer (minimum + representative + changed-schema fixtures)
 - [ ] S01.05 Markdown/Obsidian snapshot importer (links, frontmatter, Unicode/CJK)
 - [ ] S01.06 Project Registry + Resource Resolver with authoritative location and trust state (`untrusted_read` default)
 - [ ] S01.07 FTS5 search returning canonical/source IDs + provenance, scoped by `SpaceScope` before ranking; `VectorIndex` trait declared (with the ADR 0018 rules in its contract), implemented only if E7 selects a backend
@@ -162,7 +162,7 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 
 - [ ] T01.01 Importer contract suite passes for both importers (inspect/parse/validate/idempotency/error atomicity)
 - [ ] T01.02 Real ChatGPT export imported twice → identical canonical object count (**F2**)
-- [ ] T01.03 Changed-schema ChatGPT fixture imports or fails cleanly with a stable error code, never partial
+- [x] T01.03 Changed-schema ChatGPT fixture imports or fails cleanly with a stable error code, never partial
 - [ ] T01.04 Malformed/truncated source → zero partial canonical commit
 - [ ] T01.05 Property: identical re-import never increases object count
 - [ ] T01.06 Search → provenance → open original source span works for every corpus question

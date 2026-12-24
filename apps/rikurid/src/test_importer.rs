@@ -4,7 +4,8 @@
 
 use rikuri_domain::{MessageRole, SourceKind};
 use rikuri_import::{
-    Body, Candidate, CandidateMessage, ImportError, ImportErrorCode, Importer, SnapshotFile,
+    Body, Candidate, CandidateMessage, ImportError, ImportErrorCode, Importer, LeftOut,
+    SnapshotFile,
 };
 
 pub struct Lines;
@@ -45,6 +46,7 @@ impl Importer for Lines {
                         sent_at: None,
                         text: words.into(),
                     }]),
+                    left_out: LeftOut::default(),
                 })
             })
             .collect()

@@ -13,6 +13,7 @@ use rikuri_knowledge::{KnowledgeError, SpaceScope, create_personal_space};
 use rikuri_sources::*;
 use rikuri_storage::Store;
 use rikuri_storage::rusqlite::Connection;
+use rikuri_testkit::chatgpt;
 use rikuri_testkit::importers::{ToyChat, ToyNotes};
 use rikuri_testkit::{FixtureClock, FixtureIds, T0, T0_TIME};
 
@@ -414,6 +415,34 @@ fn every_importer_keeps_the_contract() {
         ],
     });
     keeps_the_contract(&Case {
+        importer: &ChatGpt,
+        export: vec![
+            file("conversations-000.json", chatgpt::REPRESENTATIVE),
+            file("conversations-001.json", chatgpt::MINIMUM),
+        ],
+        later: chat_file(chatgpt::LATER).to_vec(),
+        refused: vec![
+            (vec![], NotRecognized),
+            (chat_file("<html>").to_vec(), NotRecognized),
+            (chat_file("PK\x03\x04").to_vec(), UnsupportedFormat),
+            (
+                chat_file(chatgpt::CHANGED_SCHEMA).to_vec(),
+                UnsupportedFormat,
+            ),
+            (
+                chat_file(chatgpt::MINIMUM.trim_end_matches("]\n")).to_vec(),
+                Malformed,
+            ),
+            (
+                vec![
+                    file("1", chatgpt::REPRESENTATIVE),
+                    file("2", chatgpt::REPRESENTATIVE),
+                ],
+                InvalidCandidate,
+            ),
+        ],
+    });
+    keeps_the_contract(&Case {
         importer: &ToyNotes,
         export: vec![file("a/Plan.md", "Plan A 日本語"), file("b/Plan.md", "")],
         later: vec![file("a/Plan.md", "Plan B"), file("b/Plan.md", "")],
@@ -432,6 +461,51 @@ fn every_importer_keeps_the_contract() {
 }
 
 // --------------------------------------------------- what an import does
+
+/// F2, T01.05: whatever is imported again, and in whatever order, nothing is
+/// added but what was never there.
+#[test]
+fn an_older_export_adds_only_chats_that_are_new() {
+    let w = world();
+    let gpt = |text: &str| w.import(&ChatGpt, &chat_file(text));
+    let later = gpt(chatgpt::LATER);
+    let stored = w.counts();
+    let older = gpt(chatgpt::REPRESENTATIVE);
+    assert_eq!(older[0].source_id, later[0].source_id);
+    assert_eq!(older[0].outcome, ImportOutcome::Older);
+    assert_eq!(older[1].outcome, ImportOutcome::Unchanged);
+    assert_eq!(w.counts(), stored);
+    let last = w.captured(later[0].source_id);
+    assert_eq!(last.len(), 1);
+    assert_eq!(last[0].0.as_deref(), Some("Holiday plans, final"));
+    // a chat that only the old export has
+    let more = gpt(chatgpt::MINIMUM);
+    assert!(matches!(more[0].outcome, ImportOutcome::Created { .. }));
+
+    // a chat changed without a new time is not older
+    let renamed = chatgpt::LATER.replace("plans, final", "plans, finally");
+    assert!(matches!(
+        gpt(&renamed)[0].outcome,
+        ImportOutcome::Updated { messages: 0, .. }
+    ));
+    let stored = w.counts();
+    for text in [
+        chatgpt::REPRESENTATIVE,
+        chatgpt::MINIMUM,
+        &renamed,
+        chatgpt::REPRESENTATIVE,
+    ] {
+        gpt(text);
+        assert_eq!(w.counts(), stored);
+    }
+
+    // one that was forgotten is that, however old the export is
+    w.forget(later[0].source_id);
+    assert_eq!(
+        gpt(chatgpt::REPRESENTATIVE)[0].outcome,
+        ImportOutcome::SkippedForgotten
+    );
+}
 
 #[test]
 fn a_later_export_adds_only_what_is_new() {

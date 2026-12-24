@@ -7,12 +7,14 @@
 //! - [`CrashInjector`]: a [`CrashHook`] that records every crash point it
 //!   reaches, with the command's [`Progress`], and crashes once at an armed
 //!   point.
+//! - [`chatgpt`]: made-up exports of ChatGPT.
 //! - [`importers`]: two small importers, for chats and for notes.
 //!
 //! Test-only: no runtime crate depends on this one except as a
 //! dev-dependency. `FakeModelAdapter` and `FakeTool` arrive with the
 //! interfaces they fake (S02.07, S04.01).
 
+pub mod chatgpt;
 pub mod importers;
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};

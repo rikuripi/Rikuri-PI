@@ -17,6 +17,7 @@ rikuri-domain.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+rikuri-import.workspace = true
 rikuri-testkit.workspace = true
 # T00.09: the real CLI against a daemon served from the library, compared
 # with the in-process adapter

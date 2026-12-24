@@ -1,0 +1,79 @@
+[
+ {
+  "title": "Hello",
+  "create_time": 1700000000.5,
+  "update_time": 1700000002.0,
+  "mapping": {
+   "n0": {
+    "id": "n0",
+    "message": null,
+    "parent": null,
+    "children": [
+     "n1"
+    ]
+   },
+   "n1": {
+    "id": "n1",
+    "message": {
+     "id": "n1",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700000001.123456,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Hi"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "n0",
+    "children": [
+     "n2"
+    ]
+   },
+   "n2": {
+    "id": "n2",
+    "message": {
+     "id": "n2",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700000002.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Hello!"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "n1",
+    "children": []
+   }
+  },
+  "moderation_results": [],
+  "current_node": "n2",
+  "conversation_id": "chat-min",
+  "is_archived": false,
+  "default_model_slug": "a-model",
+  "id": "chat-min"
+ }
+]
