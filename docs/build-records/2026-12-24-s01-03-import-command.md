@@ -67,7 +67,7 @@ Run in this cloud container, which has no live node. Tests are in `apps/rikurid/
 
 - **Speed** (release build, made-up chats, this container): 500 chats with 10,000 messages (10 MB) in 17 s, 2,000 with 40,000 (41 MB) in 75 s; repeated in 0.4 s and 2.3 s; the replay of all of it in 1.4 s; peak memory 250 MB. The test was a throwaway and is not kept.
 - **Mutants** on the changed lines (`cargo mutants --in-diff`): 242, of which 44 did not compile and 9 were missed. The 9 were the payload limit and the two waiting times written nowhere else, the exact limit of a request line, a third version, an import that finds nothing in an unused space, and a request to bring back a chat that was not forgotten. Each has a test now; those functions run again: 26 of 26 caught. The test importers were left out.
-GATE
+- **Full gate:** `scripts/quality/full-gate.sh` at `d8bf466`: `RESULT: PASS (15 steps)`, 509 tests. Two runs before it failed, and neither was the product's behaviour: a test client that did not expect a refusing daemon to close first (then run 520 times without a failure), and a lint exception, now a named type. Only this record changed afterwards.
 VERIFIER
 - **Not yet proven:** a real export and its speed; T01.01 to T01.05 with the real importers; the macOS run.
 
