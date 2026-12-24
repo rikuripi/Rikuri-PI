@@ -1133,7 +1133,7 @@ fn a_folder_is_its_notes_and_nothing_else() {
     let at = |path: &str| dir.path().join(path).to_str().unwrap().to_owned();
     let (r, said) = import(&[&at("one/Home")], &vault, "folder-key-1");
     assert_eq!(r["result"]["created"], 4, "{r}");
-    let expected = "rikuri: not sent: 3 files that are not notes, 3 symbolic links\n";
+    let expected = "rikuri: not sent: files that are not notes: 3, symbolic links: 3\n";
     assert_eq!(said, expected);
 
     // the same vault from another place, under another name, or by a link
@@ -1145,10 +1145,13 @@ fn a_folder_is_its_notes_and_nothing_else() {
     assert_eq!(r["result"]["unchanged"], 4, "{r}");
     assert_eq!(said, "");
     let work = [("Work/Plan.md", b"ship".as_slice())];
-    place("three/Home", &[("Plan.md", b"ship")]);
+    place("three/Home", &[("Plan.md", b"ship"), ("plan.png", b"")]);
     let named = [&at("three/Home"), "--vault", "Work"];
-    let (r, _) = import(&named, &work, "folder-key-3");
+    let (r, said) = import(&named, &work, "folder-key-3");
     assert_eq!(r["result"]["created"], 1, "{r}");
+    let one = "rikuri: not sent: files that are not notes: 1, symbolic links: 0\n";
+    assert_eq!(said, one);
+    std::fs::remove_file(dir.path().join("three/Home/plan.png")).unwrap();
 
     // a note that is not text: named for the owner, on stderr only
     place("three/Home", &[("Sub/Bad.md", b"caf\xe9")]);

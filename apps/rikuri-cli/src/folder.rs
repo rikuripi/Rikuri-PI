@@ -58,10 +58,10 @@ pub fn notes(folder: &Path, name: Option<&str>) -> Result<Vec<(String, Vec<u8>)>
         return Err(format!("there is no note (.md) in {}", folder.display()));
     }
     found.sort_unstable();
-    if others + links > 0 {
+    if (others, links) != (0, 0) {
         let _ = writeln!(
             std::io::stderr(),
-            "rikuri: not sent: {others} files that are not notes, {links} symbolic links"
+            "rikuri: not sent: files that are not notes: {others}, symbolic links: {links}"
         );
     }
     Ok(found)
