@@ -1,0 +1,15 @@
+[package]
+name = "rikuri-import"
+version = "0.1.0"
+description = "Rikuri Pi importer contract: a snapshot in, checked candidates out, with no way to reach the store"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rikuri-domain.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

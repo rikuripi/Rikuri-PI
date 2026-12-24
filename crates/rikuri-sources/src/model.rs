@@ -1,58 +1,13 @@
-//! Source types: wire enums, the rows the operations return and the inputs
+//! Source types: the rows the operations return and the inputs
 //! they accept. No row holds imported text; reading it is a separate call.
 
 use rikuri_domain::{
-    ActorId, ContentId, ConversationId, DeletionUnitId, MessageId, Origin, PrivacyClass,
-    Provenance, SourceId, SourceSpanId, SourceVersionId, SpaceId, Timestamp, wire_enum,
+    ActorId, ContentId, ConversationId, DeletionUnitId, MessageId, PrivacyClass, Provenance,
+    SourceId, SourceSpanId, SourceVersionId, SpaceId, Timestamp,
 };
+pub use rikuri_domain::{MAX_IMPORTER_CHARS, MAX_TITLE_CHARS, MessageRole, SourceKind};
 use serde::Serialize;
 use zeroize::Zeroizing;
-
-/// Longest title, in characters.
-pub const MAX_TITLE_CHARS: usize = 1000;
-/// Longest importer tag, in characters.
-pub const MAX_IMPORTER_CHARS: usize = 100;
-
-wire_enum! {
-    /// What a source is, and where it came from.
-    pub enum SourceKind {
-        /// One conversation of a ChatGPT export.
-        ChatgptConversation => "chatgpt_conversation",
-        /// One note of a Markdown or Obsidian vault.
-        MarkdownNote => "markdown_note",
-    }
-}
-
-impl SourceKind {
-    /// Whether a source of this kind holds a conversation.
-    pub fn is_conversation(self) -> bool {
-        matches!(self, SourceKind::ChatgptConversation)
-    }
-}
-
-wire_enum! {
-    /// Who wrote a message, as the source says.
-    pub enum MessageRole {
-        User => "user",
-        Assistant => "assistant",
-        System => "system",
-        Tool => "tool",
-    }
-}
-
-impl MessageRole {
-    /// Where the message's text came from. Never the live user: a stored
-    /// message has no instruction authority, whoever wrote it and whatever it
-    /// says (Architecture §19.1).
-    pub fn origin(self) -> Origin {
-        match self {
-            MessageRole::User => Origin::UserAuthored,
-            MessageRole::Assistant => Origin::ModelOutput,
-            MessageRole::System => Origin::Imported,
-            MessageRole::Tool => Origin::ToolOutput,
-        }
-    }
-}
 
 /// One conversation or note. Its deletion unit covers every version, title,
 /// message and span of it.

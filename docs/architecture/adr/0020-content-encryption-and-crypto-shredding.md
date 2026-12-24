@@ -42,7 +42,7 @@ Stage 01 imports the owner's real chat history. It must not sit on disk in the c
 
 - Ciphertext is one file per content item under `content/encrypted-blobs/`, owner-only, named by content ID (Architecture §21).
 - The registry (keys, nonces, a BLAKE3 hash of the *ciphertext*) is in SQLite, in the same transaction as the state and event that use it.
-- **No hash of the plaintext is stored.** It would survive forgetting and let anyone holding a copy confirm that Rikuri once had it. An importer that needs to recognise a repeated file must use a keyed hash held under the unit's key (S01.03). For the same reason the idempotency record of `content.put` leaves the text out of its request hash; a retry's text is compared with the stored content.
+- **No hash of the plaintext is stored.** It would survive forgetting and let anyone holding a copy confirm that Rikuri once had it. An importer that needs to recognise a repeated file must use a keyed hash held under the unit's key (S01.03). For the same reason the idempotency record of `content.put` leaves the text out of its request hash; a retry's text is compared with the stored content. *Changed for external IDs, 2026-12-23: [ADR 0021](0021-import-identity-and-repeated-imports.md) §3 keeps a keyed mark of a source's external ID under a key derived from the space's key, so that it outlives a forget. No hash of a text or title is stored, keyed or not.*
 - **Order on write:** file written and synced first, then the row commits. A crash between leaves an unreferenced ciphertext file, which is wasted space and not a leak; it is listed, not deleted automatically, because an older database put back by hand would make good files look unreferenced.
 
 ### 3. Forget

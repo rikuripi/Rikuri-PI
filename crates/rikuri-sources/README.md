@@ -8,6 +8,7 @@ Keeps what Rikuri was given: the original of a conversation or note as captured,
 
 ## Owns
 
+- The `imports` table, `source_identity`: which source an external ID belongs to, as a keyed mark and an encrypted ID ([ADR 0021](../../docs/architecture/adr/0021-import-identity-and-repeated-imports.md)). What an import does with a new, known, changed or forgotten one.
 - The `sources` tables: `source`, `source_version`, `conversation`, `message`, `source_span`.
 - What a source is: one conversation or one note, with one deletion unit and one privacy class for everything captured from it ([ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md) §7, clarification).
 - Version history: each capture is kept byte for byte and numbered; a title belongs to its version, so a rename is a version and not a new source.
@@ -19,7 +20,7 @@ Keeps what Rikuri was given: the original of a conversation or note as captured,
 
 - Encryption, keys and forgetting (`rikuri-content`). It never stores text or a hash of text itself.
 - Who the caller is (`rikurid`), or spaces and scopes (`rikuri-knowledge`).
-- Reading a file format, and recognising what was imported before (S01.03–S01.05).
+- Reading a file format (`rikuri-import`).
 - Ledger events, idempotency, commands (`rikurid`, next slice).
 - Search, projection, backup.
 
@@ -29,20 +30,21 @@ Trusted kernel code. Imported text is untrusted data: it is stored and returned,
 
 ## Canonical data touched
 
-Its five tables. Rows are written once; the schema refuses any change or deletion. Text goes through `rikuri-content`. The migration refers to the tables of `knowledge` and `content`, so all three are registered together. `rikurid` registers it, so version 1 is frozen: a change needs a new version.
+Its five tables. Rows are written once; the schema refuses any change or deletion. Text goes through `rikuri-content`. The migration refers to the tables of `knowledge` and `content`, so all three are registered together. `rikurid` registers it, so version 1 is frozen: a change needs a new version. The `imports` component is separate and not registered yet.
 
 ## Public contracts / interfaces
 
 - `Writer { tx, scope, content, ids, now }`: `capture_source`, `capture_version`, `create_conversation`, `add_message`, `create_span`.
-- `Reader { tx, scope, content }`: `read_original`, `read_title`, `read_message`, `read_span` → `Opened` (bytes and `Provenance`, wiped from memory when dropped).
+- `Writer::import(ImportRequest, Checked)` → one `Imported` (source ID and `ImportOutcome`) for each candidate. The one transaction is the caller's: roll back on an error.
+- `Reader { tx, scope, content }`: `read_original`, `read_title`, `read_message`, `read_span`, `read_external_id` → `Opened` (bytes and `Provenance`, wiped from memory when dropped).
 - Rows, without text: `get_source`, `list_sources`, `get_version`, `versions`, `get_conversation`, `conversation_of`, `list_conversations`, `get_message`, `list_messages`, `message_count`, `get_span`; `audit` gives every row of every space, for the daemon's check of state against history.
-- `MIGRATIONS`, `SourceError`, the row and input types, `SourceKind`, `MessageRole`, `MAX_TITLE_CHARS`, `MAX_IMPORTER_CHARS`.
+- `MIGRATIONS`, `IMPORT_MIGRATIONS`, `SourceError`, the row and input types, `SourceKind`, `MessageRole`, `MAX_TITLE_CHARS`, `MAX_IMPORTER_CHARS`.
 
 All run inside the caller's transaction. As with `rikuri-content`, the caller checks the master key file before a write and purges after a forget.
 
 ## Allowed dependencies
 
-`rikuri-content`, `rikuri-domain`, `rikuri-knowledge` (for `SpaceScope`), `rikuri-storage`, `serde`, `thiserror`, `zeroize`.
+`rikuri-content`, `rikuri-domain`, `rikuri-import` (for checked candidates), `rikuri-knowledge` (for `SpaceScope`), `rikuri-storage`, `serde`, `thiserror`, `zeroize`.
 
 ## Forbidden dependencies
 
@@ -68,12 +70,16 @@ Architecture §19.1, §20.1, §20.3.1, §21–22; ADR 0017 §2 and §7; [ADR 002
 - Threat: part of a conversation survives a forget. Control: one deletion unit per source, held by the schema. Tests: `forgetting_a_source_takes_all_its_text_and_nothing_else`, `the_schema_refuses_links_that_do_not_belong_together`.
 - Threat: another space's records are seen or counted. Control: scope on every call, before the limit. Tests: `another_space_looks_exactly_like_nothing`, `lists_apply_the_scope_before_the_limit_and_page_by_id`.
 - Threat: history is rewritten. Control: write-once rows. Tests: `no_row_can_be_changed_deleted_or_replaced`, `replace_is_refused_on_any_connection`.
+- Threat: an import duplicates, or brings back what was forgotten. Control: one live source for each mark, held by the schema; forgotten marks are skipped. Tests: `a_repeated_import_never_adds_anything`, `what_was_forgotten_stays_forgotten_until_asked_for`, `the_schema_keeps_the_identities_on_any_connection`.
+- Threat: part of a failed import stays. Control: one transaction. Test: `a_failed_import_leaves_no_row`.
+- Threat: an external ID, or a hash of one, is readable. Control: encrypted ID, keyed mark. Test: `no_external_id_is_readable_on_disk_or_after_a_forget`.
 - Threat: text is shown under a wrong label after an edit of the database. Control: labels compared with the encrypted content's. Test: `an_edited_row_is_reported_as_damage`.
 
 ## Required tests
 
 - [x] contract and property — `tests/sources_contract.rs`
 - [ ] through `rikurid`, with events, crash points and kill -9 — next slice
+- [x] imports — `tests/import_contract.rs`
 - [ ] T01.06, T01.13, T01.17 — need importers and search
 
 ## Documentation / help entry points
@@ -82,6 +88,9 @@ This file; rustdoc; the [Build Record](../../docs/build-records/2026-12-23-s01-0
 
 ## Known limitations / explicit debt
 
+- A keyed mark of the external ID stays after a forget (ADR 0021 §3).
+- An import holds the write transaction until all its files are written; a failed one leaves its encrypted files as orphans. Measure both with S01.04.
+- While a changed chat is imported, all its stored messages are decrypted in memory, and those copies are not wiped.
 - A single message cannot be forgotten alone.
 - IDs, roles, times, sizes and the number of messages are not encrypted, and stay after a forget.
 - Some edits of the database file by another program are not noticed here: two messages of one source swapped, a changed role (which changes the reported origin, never the authority), a span moved. The daemon's check against the ledger is meant to cover them (next slice).

@@ -14,6 +14,7 @@ The kernel's shared vocabulary: stable typed IDs, data privacy classes and execu
 - The rule that authority never comes from bytes (Architecture §19.1, LOCKED): a deserialized `Provenance` is historical and always has `instruction_authority: none`, even a faithful record of a live command. Only `Provenance::new(Origin::UserLive, …)` carries `current_user`; callers must make that call only at the authenticated command boundary, and must decide authority with `instruction_authority()`, never from `origin()`. The serialized `instruction_authority` is the value's real authority, so a loaded record is written back as `none` and readers of the bytes never see historical content labelled `current_user`; loading accepts the authority the origin implies or `none`, and refuses any raise.
 - The privacy combination rule: derived material takes the strictest input class; unclassified content is `local_only`.
 - `ContentRef`: events and records point at content through a content ID and its deletion unit, never by embedding it.
+- What a source is and who wrote a message (`source` module): `SourceKind`, `MessageRole` with the origin each role gives, and the rules for titles and importer tags. Importers and the store of sources share them.
 - The crash-point vocabulary (`crash` module): `CrashPoint` (Test Strategy §5 points 1, 2, 3, 6), `Crashed`, `Progress` and the `CrashHook` trait the kernel calls at each point. It sits here, beside `Clock` and `IdSource`, so `rikurid` and `rikuri-testkit` share one copy (owner decision 2026-10-09); the kernel's own hooks stay in `rikurid`.
 
 ## Must not own
@@ -40,6 +41,7 @@ None directly. It defines the shapes other crates store.
 - `wire_enum!` (exported macro): defines such a closed enum with stable wire names, so every kernel crate's wire enums behave the same way.
 - `bounded(&str)`: how any kernel crate shows untrusted text in an error (escaped, at most 64 bytes plus the full length).
 - `Provenance`, `ContentRef`, `SchemaVersion`.
+- `SourceKind`, `MessageRole`, `is_title`, `is_importer_tag`, `MAX_TITLE_CHARS`, `MAX_IMPORTER_CHARS`.
 - `Clock` (trait), `SystemClock`, `Timestamp` (UTC milliseconds).
 
 ## Allowed dependencies

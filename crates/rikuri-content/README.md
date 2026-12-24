@@ -37,6 +37,7 @@ Its four tables and its directory. Migration `content` v1, registered by `rikuri
 - `put(tx, ids, now, NewContent, bytes)` → `ContentRef`. Makes the space's and unit's keys on first use. At most 64 MiB.
 - `materialize(tx, space, content ID)` → `Plaintext` (bytes, author, privacy class).
 - `forget(tx, now, space, unit)` → `Forgotten { at, items, newly }`. Repeatable. A unit that never held content gets a tombstone too; the caller checks that the ID is a real unit.
+- `mark(tx, space, bytes)`: a keyed fingerprint that recognises the same bytes in the same space. It outlives a forget (ADR 0021 §3), so the caller decides what may be marked.
 - `purge(store)` → `Purged { units, failed }`. Call it after a forget commits and once at start.
 - `pending_purge(tx)`, `orphans(tx)`; `missing(tx)` → how many items should be readable, and those whose file is gone; `check_keys(tx)`: the master key opens every space's key; `check_files(key file)`: that file still holds the key in use, and it and the content directory are the owner's alone. Call it before each `put`.
 - `master_key(path, store)`: reads the key file, or makes it if the store protects nothing yet. A missing file for a store that has content is `MasterKeyMissing`; one that others can read, is a link or is not exactly a key is `MasterKeyFile`. Neither is ever replaced.
@@ -75,6 +76,7 @@ Operations run in the store's transactions, so failures of the disk, keys, rando
 
 - Threat: content read from a copied disk or database. Control: encryption, no plaintext hash. Test: `nothing_on_disk_holds_the_text_or_a_hash_of_it`.
 - Threat: a file or row is changed, swapped or relabelled. Control: authenticated labels, ciphertext hash. Tests: `a_damaged_swapped_or_missing_file_is_refused`, `a_swapped_file_is_refused_even_with_its_row_edited_to_match`, `editing_any_label_makes_content_unreadable_not_relabelled`, `an_edited_space_is_damage_whoever_asks`, `a_unit_key_moved_to_another_unit_or_space_does_not_unwrap`.
+- Threat: a mark confirms a guess. Control: keyed under the space's key. Test: `a_mark_depends_on_the_bytes_the_space_and_the_key`.
 - Threat: a forgotten key survives in the database's free space or log. Control: keys in rows that never move and are zeroed in place, `secure_delete`, `Store::clear_log`. Tests: `after_a_purge_neither_the_database_nor_its_log_holds_the_key`, `mixed_puts_and_forgets_never_leave_a_second_copy_of_a_key`, `a_large_key_table_never_holds_a_second_copy_either`, `a_unit_whose_key_is_still_there_cannot_be_marked_purged`.
 - Threat: forgotten content comes back. Control: one-way schema triggers. Tests: `raw_sql_cannot_revive_replace_or_delete_a_unit_key_or_item`, `a_forgotten_unit_cannot_be_read_or_added_to_and_others_are_untouched`.
 - Threat: a crash half-forgets. Control: one transaction, then a repeatable purge. Tests: `a_rolled_back_forget_forgets_nothing`, `a_purge_interrupted_after_the_forget_finishes_after_a_restart`.

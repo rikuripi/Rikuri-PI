@@ -50,7 +50,7 @@ Targets follow Stage Plan v2.1, not the historical 13-week calendar. ADR numbers
 | 0003 | Referenced-content append-only ledger + idempotency | Stage 00 |
 | 0004 | Foundation threat model / trusted-computing-base assumptions | Stage 00 |
 | 0005 | Per-deletion-unit key / crypto-shredding contract. *December 23, 2026: 0005 is now the E1 decision; this contract is ADR 0020* | Stage 01 |
-| 0006 | Import source identity and re-import idempotency | Stage 01 |
+| 0006 | Import source identity and re-import idempotency. *December 23, 2026: 0006 is now the Orchard decision; this one is ADR 0021* | Stage 01 |
 | 0007 | FTS5 baseline + VectorIndex boundary | Stage 01 |
 | 0008 | Two one-way Markdown flows | Stage 01 |
 | 0009 | Context Package + instruction-authority model | Stage 02 |
@@ -64,6 +64,7 @@ Targets follow Stage Plan v2.1, not the historical 13-week calendar. ADR numbers
 | 0018 | Retrieval index boundary and backend experiment (accepted December 9, 2026; backend chosen by E7); takes the former "0007 — FTS5 baseline + VectorIndex boundary" slot (0007 is now RIEMS) | Stage 01 |
 | 0019 | Sharing policy and collaboration paths (accepted December 9, 2026) | Stage 2 (document export path), Stage 6 (policy engine) |
 | 0020 | Content encryption and crypto-shredding (proposed December 23, 2026); takes the former 0005 slot | Stage 01, before imported content is stored |
+| 0021 | Import identity and repeated imports (proposed December 23, 2026); takes the former 0006 slot | Stage 01, before the first importer |
 
 ## Supersession rule
 

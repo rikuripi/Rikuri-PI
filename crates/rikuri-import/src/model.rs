@@ -1,0 +1,73 @@
+//! What goes into an importer and what comes out. `Debug` never shows
+//! imported text, names or paths.
+
+use std::borrow::Cow;
+use std::fmt;
+
+use rikuri_domain::{MessageRole, Timestamp};
+
+/// One file of an export.
+#[derive(Clone, Copy)]
+pub struct SnapshotFile<'a> {
+    /// Where it was, relative to the export, with `/` between names.
+    pub path: &'a str,
+    pub bytes: &'a [u8],
+}
+
+impl fmt::Debug for SnapshotFile<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SnapshotFile")
+            .field("len", &self.bytes.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// What could become one source: one conversation or one note.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Candidate<'a> {
+    /// What the other program calls it. The same conversation or note has
+    /// the same one in every export, and no other has it: this is how a
+    /// repeated import is recognised (ADR 0021).
+    pub external_id: Cow<'a, str>,
+    pub title: Option<Cow<'a, str>>,
+    /// Its part of the export, byte for byte.
+    pub original: Cow<'a, [u8]>,
+    pub body: Body<'a>,
+}
+
+impl fmt::Debug for Candidate<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Candidate")
+            .field("len", &self.original.len())
+            .field("body", &self.body)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Body<'a> {
+    /// The messages, each after the one it follows.
+    Conversation(Vec<CandidateMessage<'a>>),
+    /// The original is the note.
+    Note,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct CandidateMessage<'a> {
+    /// The place in this list, counted from 0, of the message it follows.
+    pub parent: Option<usize>,
+    pub role: MessageRole,
+    pub sent_at: Option<Timestamp>,
+    /// May be empty: a message that held only an image has no text.
+    pub text: Cow<'a, str>,
+}
+
+impl fmt::Debug for CandidateMessage<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CandidateMessage")
+            .field("parent", &self.parent)
+            .field("role", &self.role)
+            .field("len", &self.text.len())
+            .finish_non_exhaustive()
+    }
+}

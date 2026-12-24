@@ -1,0 +1,91 @@
+# ADR-0021: Import identity and repeated imports
+
+Status: Proposed 2026-12-23. The owner decided section 3 the same day (decision card, "Keep it forgotten"). The rest is accepted by the owner merging the pull request that adds it.
+Date: 2026-12-23
+Owners: Henry Chen (product owner, accepts); Stage 01 implementer
+Related requirements/tests: Stage Plan S01.03, S01.12, T01.01–T01.05, T01.09, T01.16; Architecture §20.1, §20.3.1, §41.7; F2; [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md) §7, [ADR 0020](0020-content-encryption-and-crypto-shredding.md) §2
+
+This is the "import source identity and re-import idempotency" decision that the plan listed as ADR 0006. That number went to Orchard.
+
+## Context / problem
+
+A ChatGPT export holds every chat, every time. Importing a new one must add what is new and nothing else, and it must say what happened to a chat the owner had forgotten. Recognising a chat needs something that stays the same between exports, and keeping that something must not leak what ADR 0020 protects.
+
+## Decision drivers
+
+- Importing the same export twice changes nothing (F2).
+- A chat that grew stays one chat, with its history.
+- Forgetting must hold when the next export arrives.
+- Nothing readable, and nothing a guess can be tested against without the owner's key, outlives a forget.
+- An importer reads untrusted files and must not be able to write.
+
+## Options considered
+
+How to recognise a chat or note:
+
+1. **By the ID its own program gave it** (chosen).
+2. **By a hash of its text:** a chat that gained one message is a different chat.
+3. **By title:** titles change and repeat.
+
+What to keep to recognise it with:
+
+1. **A keyed fingerprint ("mark") under a key derived from the space's key, and the ID itself encrypted with the source** (chosen).
+2. **A keyed hash under the source's own key,** as ADR 0020 §2 wrote. It dies with the source, so a forgotten chat comes back with the next export and has to be forgotten again each time.
+3. **Only the encrypted ID.** Every import decrypts every known ID, and it has the same problem as 2.
+4. **The ID in the clear.** Readable by anyone with the file, and it stays after a forget. A note's ID is its path, which often says what it is about.
+
+## Decision
+
+### 1. An importer proposes, Rikuri stores
+
+- An importer (`rikuri-import`) gets the bytes of an export and returns candidates. That crate has no dependency through which it could reach the database, files or network.
+- `read` checks every candidate. Only a checked set can be stored, and it is stored in one transaction: all of it or none.
+- A refused import has a stable code and a fixed reason, never text from the file.
+
+### 2. What is recognised
+
+- A source is known by its kind and external ID within one space. The schema allows one live source for each.
+- **Same original and title as the last version:** nothing is written.
+- **Anything else:** a new version of the same source. The bytes are compared with the decrypted last version, so no hash of a text is stored.
+- **Messages** have no stored ID of their own. A message is the same one if it follows the same message, has the same role and says the same words; of several that match, the one sent at the same time. Otherwise it is added. An edited message stands beside the first, and one the new export left out stays (ADR 0017 §7).
+- A known source keeps its privacy class. An import that asks for a stricter one is refused, so that the owner does not think something is protected when it is not.
+
+### 3. What was forgotten stays forgotten
+
+**Decided by the owner 2026-12-23** (decision card, "Keep it forgotten"), over letting each new export bring a forgotten chat back.
+
+- An import skips it and says so. Nothing of it is stored.
+- The owner can ask for it back. It becomes a new source, and the old one stays forgotten.
+- For this the mark stays after a forget. **This changes ADR 0020 §2,** which placed the keyed hash under the unit's key. The external ID itself is erased with the source.
+
+What the mark reveals: with a copy of the home and its master key, someone who already has the chat's own ID can check whether Rikuri once had that chat. It shows neither text, title nor ID, and without the key it says nothing. A ChatGPT chat ID is random and cannot be guessed. A note's path can be, so for notes this is a real, small trace.
+
+### 4. "Hashes" in the Stage Plan item
+
+S01.03 asks for hashes. They are the keyed mark (identity) and the BLAKE3 hash of each ciphertext that `rikuri-content` already keeps (integrity). A plain hash of the original is not stored, for the reason in ADR 0020 §2.
+
+## Consequences
+
+- Each imported source costs one more small encrypted file, for its ID.
+- A program that gives a chat a new ID in a later export makes a new source. Nothing merges the two.
+- A note that is moved or renamed is a new source if its importer uses the path as the ID. S01.05 decides what it uses, and how two vaults with the same paths are told apart.
+- An older export imported after a newer one becomes the latest version. Nothing is lost, but the title and original shown last are the old ones. S01.04 decides whether to use the chat's own update time.
+- Changing the space's key would orphan every mark. No key change exists yet; when it does (ADR 0020, S01.10), it must rewrite them.
+- Two messages that are the same in every way, with different replies, can be matched the wrong way round if a later export lists them in another order. The replies are then stored twice.
+
+## Security / privacy impact
+
+High-risk: private data, and a trace that outlives a forget. Controls: the mark is keyed, separate for each space and bound to the kind; what it points at is compared with the encrypted ID before anything is added to it.
+
+## Data / migration impact
+
+One new component, `imports`, with one table. Nothing registers it yet, so no home changes.
+
+## Rollback or reversal path
+
+Before anything is imported: revert. To give up section 3 later, erase the marks of forgotten sources in a migration; from then on they come back with the next import.
+
+## Follow-up tests
+
+- Through `rikurid`: events, crash points, and a real export imported twice (T01.02).
+- With backups: a restore keeps the marks, and a forget made after the backup is applied before the next import (T01.10).
