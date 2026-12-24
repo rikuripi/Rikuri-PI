@@ -78,5 +78,5 @@ Run in this cloud container, which has no live node.
 - **Full gate:** `scripts/quality/full-gate.sh`: `RESULT: PASS (15 steps)` at `ab504ee`, and again at `8763cb7` after the repairs below.
 - **Independent verifier, round 1** at `ab504ee`: **FAIL**, two Important findings. Both had no test; the failing tests are in `36a0b53`, the fixes in `8763cb7`.
   - A folder inside `.git` could be a link, so a hostile project could pick a file elsewhere and have it shown as a commit, if it held 40 or 64 hexadecimal characters. Now only a file under its own real path is read (`a_link_inside_git_is_not_followed`).
-  - `https://proxy/https://me:password@host/x`, and a password with a `/` in it, were accepted and stored. Now a `:` before an `@` anywhere in an address is refused (`a_credential_is_refused_and_not_repeated`).
+  - `https://proxy/https://me:password@host/x`, and a password with a `/` in it, were accepted and stored. Now a `:` before an `@` anywhere in an address, also encoded once, is refused (`a_credential_is_refused_and_not_repeated`).
   - Nits fixed: invisible and direction-changing characters in a branch name; an address typed as a folder was repeated in the error; what `git: null` means. Written down as limits: tokens that look like a path or an SSH user, a repeated `location add` for a folder gone since, and accents typed in two ways.

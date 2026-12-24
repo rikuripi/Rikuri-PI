@@ -67,8 +67,8 @@ pub fn look(folder: &Path) -> Result<Found, Miss> {
     std::fs::read_dir(&real).map_err(|_| Miss::Unreadable)?;
     let git = real.join(".git");
     let git = match git.symlink_metadata() {
-        Ok(m) if m.is_dir() => Some(checked_out(&git)),
-        Ok(_) => Some(Git::default()),
+        // of one that is a file or a link, nothing below is read
+        Ok(_) => Some(checked_out(&git)),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
         Err(_) => return Err(Miss::Unreadable),
     };
@@ -129,7 +129,7 @@ fn commit(text: &str) -> Option<String> {
 fn is_branch(name: &str) -> bool {
     let unseen = |c: char| {
         c.is_control()
-            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
                 | '\u{2060}'..='\u{2069}' | '\u{feff}')
     };
     !name.chars().any(unseen)

@@ -98,6 +98,7 @@ fn what_git_would_not_write_is_not_known() {
         "ref: refs/heads/a\u{1b}[2J",
         "ref: refs/heads/a\u{202e}b",
         "ref: refs/heads/a\u{200b}b",
+        "ref: refs/heads/a\u{61c}b",
         "ref: ../outside",
         "ref: refs/tags/x",
         &format!("{A}{}", "\n".repeat(4096)),

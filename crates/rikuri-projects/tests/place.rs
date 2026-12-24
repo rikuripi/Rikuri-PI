@@ -46,6 +46,7 @@ fn a_credential_is_refused_and_not_repeated() {
         (GitRemote, "https://me:hunter2@github.com/me/repo"),
         (GitRemote, "ssh://me:hunter2@host/repo"),
         (GitRemote, "me:hunter2@host:repo"),
+        (GitRemote, "proxy:me%3Ahunter2%40host"),
         (GitRemote, "ssh://@host/hunter2"),
         (GitRemote, "https://host/repo?token=hunter2"),
         (GitRemote, "git@host:repo?hunter2"),

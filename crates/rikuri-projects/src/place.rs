@@ -138,7 +138,7 @@ fn git_remote(address: &str) -> Result<(), PlaceError> {
         return Err(PlaceError("a Git address names a repository"));
     }
     // `me:password@host:path` reads as server `me` and this path
-    if path.contains('@') {
+    if hides_login(address) {
         return Err(CREDENTIAL);
     }
     match place.split_once('@') {

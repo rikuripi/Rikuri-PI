@@ -75,5 +75,6 @@ This file; rustdoc; the [Build Record](../../docs/build-records/2026-12-24-s01-0
 - Uncommitted changes are not looked for: only running Git, or doing its work, would tell.
 - A linked worktree and Git's newer `reftable` storage give an unknown branch or commit.
 - A server in an address is a name or an IPv4 address, not IPv6.
-- A password or token that looks like part of a path (`https://host/token/repo`, `https://host/x;token=…`) or like an SSH user's name cannot be told from one. An address with a `:` before an `@` is refused, also when neither is a login.
+- A password or token that looks like part of a path (`https://host/token/repo`, `https://host/x;token=…`) or like an SSH user's name cannot be told from one. An address with a `:` before an `@` is refused, also when neither is a login; one encoded twice is not noticed.
+- A hard link inside `.git` cannot be told from the file itself. Whoever makes one needs to write on the same drive.
 - Another program can change the folder between the look and its use.
