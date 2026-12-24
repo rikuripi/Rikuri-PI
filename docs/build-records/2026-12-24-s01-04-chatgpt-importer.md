@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.04. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0021](../architecture/adr/0021-import-identity-and-repeated-imports.md) (section 6 added here); Architecture §20.1, §41.7; F2; [the import command](2026-12-24-s01-03-import-command.md) |
 | Risk tier | **High-risk**: private data, untrusted input, and which version of a stored chat is the last one |
-| Status | IN PROGRESS |
+| Status | `DONE`, waiting for the owner's merge |
 
 ## 1. Plan — Task Contract
 
@@ -60,18 +60,18 @@ Run in this cloud container, which has no live node. Importer tests are in `crat
 
 - **Speed** (release build, made-up chats, this container): 500 chats with 10,000 messages (9 MB) in 9.5 s, repeated in 0.4 s, peak memory 58 MB. The test was a throwaway and is not kept.
 - **Mutants** on the changed lines, before the review: 123, of which 26 did not compile, 92 were caught and 5 missed. One was a memory bound in the CLI, since removed as needless. One was the check that a part without words is a file: it has a test now, shown to fail against that mutant. One is the text of an error that nobody is shown. Two are in the crash tests' own importer, which this run did not build; the crash matrix uses it.
-- **Full gate:** GATE
+- **Full gate:** `scripts/quality/full-gate.sh` at `c2bad35`: `RESULT: PASS (15 steps)`, 536 tests; also passed at `a13a37f`, before the review. Only this record and one sentence of ADR 0021 changed afterwards.
 - **Independent verifier, round 1** at `a13a37f`: **FAIL**, two Important findings. It drove the real binaries through 88 random histories of 40 steps against its own model, and found no loss, leak, panic or gained authority; its mutation run had 3 survivors, none in a check.
   - *One strange message still refused the whole export,* against the contract and ADR 0021 §6. Only strange contents were counted, not a message of another shape. Now any message that cannot be read is counted, and an export is refused if most of its messages are such. The test of the changed format required the old behaviour for a missing `author` or `content` and for a strange time; those cases moved to the new test, which shows the opposite.
   - *Another export under a used key can get the first answer,* if as many chats are older. Nothing is written, and nothing of an older chat is stored to compare with. The code is unchanged; ADR 0021 §6 and the contract above now say it, and a test pins it.
   - Nits fixed: a part with words and a file counts the file; words beside an empty list of parts are read; a chat's own time in another form refuses the export, so that the protection against older exports cannot turn off unseen; ADR 0021 admits believed future times and a further retry conflict; the README says what a hostile file can cost in memory. Left: two files of the same name from different folders are refused.
-- **Independent verifier, follow-up:** VERIFIER
+- **Independent verifier, follow-up** at `c2bad35`: **PASS**, no Important finding. 42 mutants on the corrected lines: 34 caught, 8 did not compile, none survived. 54 more random histories, a third of their messages strange, agreed with its model. One nit, fixed: ADR 0021 said that an export accepted as a retry would write nothing under a new key either, which is not always so.
 - **Not yet proven:** a real export, its speed, and that the format is as described (T01.02, on the owner's machine); T01.01, T01.04 and T01.05 for Markdown; the macOS run.
 
 ## 5. Close Out
 
 - **Outcome:** a ChatGPT export can be imported with `rikuri import chatgpt conversations*.json`, as far as made-up exports can show.
-- **Limits used:** LIMITS
+- **Limits used:** one repair cycle of two, two review rounds of two.
 - **Safety:** no real chat was used, no live node was involved, no third-party package was added. After its first import an earlier build refuses to write in a home, as since S01.03. To undo before a first import, revert the merge.
 - **Artifacts:** mutation output, the speed test and scratch files were outside the repository and removed.
 - **Next:** S01.05, the Markdown and Obsidian importer, after the owner merges this. T01.02 when the owner has an export.
