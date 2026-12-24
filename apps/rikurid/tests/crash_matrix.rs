@@ -17,6 +17,8 @@
 //!   and after, and the owner's words absent from the ledger.
 //! - **S01.03**: the same for `import.run`, over an export that brings a new
 //!   chat, a new version of a known one, and one brought back after a forget.
+//! - **S01.06**: the same for each registry write (`project.create` to
+//!   `location.retire`: 16 cells).
 //! - **T00.08**: with idempotency off, the same kill and retry apply the
 //!   create twice, and the W1 oracle (the consistency replay) reports it.
 //! - **T00.12**: across the crashes and replays, task, run and event IDs in
@@ -1258,5 +1260,114 @@ fn import_cell(point: CrashPoint) -> TestResult {
             assert!(!held, "{at}: {words:?} is in {}", path.display());
         }
     }
+    Ok(())
+}
+
+/// The registry writes, each at least once, in an order each can follow.
+const PROJECTS: [&str; 5] = [
+    command::PROJECT_CREATE,
+    command::LOCATION_ADD,
+    command::LOCATION_ADD,
+    command::LOCATION_CHOOSE,
+    command::LOCATION_RETIRE,
+];
+
+/// The request for step `i`, from the answers to the steps before it.
+fn project_request(i: usize, results: &[Value]) -> Request {
+    let id = |step: usize, field: &str| results.get(step).map(|r| r[field].clone());
+    let params = match i {
+        0 => json!({ "name": TITLE }),
+        1 | 2 => json!({"project_id": id(0, "project_id"), "kind": "folder", "device": "ryzen",
+                        "address": format!("/{TITLE}/{i}"), "authoritative": i == 1}),
+        3 => json!({"location_id": id(2, "location_id")}),
+        _ => json!({"location_id": id(1, "location_id")}),
+    };
+    Request::new(PROJECTS[i], params).with_idempotency_key(&format!("crash-projects-{i:02}"))
+}
+
+/// Every project and location, and every event.
+fn project_state(d: &Daemon) -> TestResult<Value> {
+    let read = |cmd: &str, params: Value| ok(&d.send(&Request::new(cmd, params)), cmd);
+    let projects = read(command::PROJECT_LIST, json!({}))?;
+    let mut all = vec![json!(ledger(d)?)];
+    for p in projects["projects"].as_array().into_iter().flatten() {
+        let id = json!({"project_id": p["project_id"]});
+        all.push(read(command::PROJECT_SHOW, id)?);
+    }
+    all.push(projects);
+    Ok(json!(all))
+}
+
+/// S01.06: SIGKILL at every crash point of every registry write. After the
+/// restart and the retry there is one effect, and one place that counts.
+#[test]
+fn s01_06_kill_9_at_every_point_of_every_registry_write_then_one_effect() -> TestResult {
+    for &point in CrashPoint::ALL {
+        for target in [0, 1, 3, 4] {
+            project_cell(point, target)?;
+        }
+    }
+    Ok(())
+}
+
+fn project_cell(point: CrashPoint, target: usize) -> TestResult {
+    let at = format!("{point}@{}", PROJECTS[target]);
+    let dir = scratch()?;
+    let home = dir.path().join("home");
+    let mut d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
+    let init = Request::new(command::SYSTEM_INIT, json!({}));
+    ok(&d.send(&init), "init")?;
+    let mut results = vec![];
+    for i in 0..PROJECTS.len() {
+        let req = project_request(i, &results);
+        if i != target {
+            results.push(ok(&d.send(&req), &format!("{at}: step {i}"))?);
+            continue;
+        }
+        let before = project_state(&d)?;
+        let lost = send_and_kill(&mut d, &req, point, true)?;
+        assert_eq!(code(&lost), "daemon_unavailable", "{at}: {lost:?}");
+
+        d = Daemon::start(&home, &[])?;
+        assert_clean(&d, &format!("{at} after restart"))?;
+        let found = project_state(&d)?;
+        assert_eq!(found != before, after_commit(point), "{at}: {found}");
+        let retried = d.send(&req);
+        let result = ok(&retried, &format!("{at} retry"))?;
+        assert_eq!(retried.replayed, after_commit(point), "{at}");
+        let applied = project_state(&d)?;
+        if after_commit(point) {
+            assert_eq!(applied, found, "{at}: the replay wrote something");
+        }
+        let again = d.send(&req);
+        assert!(
+            again.replayed && again.result.as_ref() == Some(&result),
+            "{at}: a second retry is not the same replay: {again:?}"
+        );
+        assert_eq!(project_state(&d)?, applied, "{at}");
+        results.push(result);
+    }
+    assert_clean(&d, &format!("{at} at the end"))?;
+    let by_id = json!({"project_id": results[0]["project_id"]});
+    let resolved = ok(&d.send(&Request::new(command::PROJECT_RESOLVE, by_id)), &at)?;
+    assert_eq!(
+        resolved["location"]["location_id"],
+        results[2]["location_id"]
+    );
+    let events = ledger(&d)?;
+    assert_eq!(events.len(), 1 + PROJECTS.len(), "{at}");
+    for (e, r) in events[1..].iter().zip(&results) {
+        assert_eq!(e["event_id"], r["event_id"], "{at}");
+    }
+    assert!(
+        !serde_json::to_string(&events)?.contains(TITLE),
+        "{at}: owner content reached the ledger"
+    );
+    d.kill9()?;
+    let log = d.lines.iter().collect::<Vec<_>>().join("\n");
+    assert!(
+        !log.contains(TITLE),
+        "{at}: owner content was logged: {log}"
+    );
     Ok(())
 }

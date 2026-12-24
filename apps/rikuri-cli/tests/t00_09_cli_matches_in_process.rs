@@ -1166,3 +1166,184 @@ fn a_folder_is_its_notes_and_nothing_else() {
         "rikuri: this is about \"Home/Sub/Bad\\u{1b}[2J\\n計画.md\"\n"
     );
 }
+
+/// S01.06: every `project` and `location` subcommand and option against the
+/// request it stands for, and what `project resolve` adds to the answer.
+#[test]
+fn a_project_resolves_to_its_folder_as_it_is_now() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli_home = dir.path().join("cli-home");
+    let socket = server::socket_path(&cli_home);
+    start_daemon(cli_home, socket.clone()).unwrap();
+    let inproc = Kernel::open(&dir.path().join("inproc-home"), deterministic()).unwrap();
+    let init = Request::new(command::SYSTEM_INIT, json!({}));
+    same(&socket, &inproc, &step(&["init"], init)).unwrap();
+    let n = std::cell::Cell::new(0);
+    let write = |args: &[&str], cmd: &str, params: Value| {
+        n.set(n.get() + 1);
+        let key = format!("key-project-{:03}", n.get());
+        let args: Vec<&str> = [args, &["--idempotency-key", &key]].concat();
+        let s = step(&args, Request::new(cmd, params).with_idempotency_key(&key));
+        let r = same(&socket, &inproc, &s).unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        r["result"].clone()
+    };
+    let read = |args: &[&str], cmd: &str, params: Value| {
+        let r = same(&socket, &inproc, &step(args, Request::new(cmd, params))).unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        r["result"].clone()
+    };
+    let text = |v: &Value| v.as_str().unwrap().to_owned();
+    let uname = Command::new("uname").arg("-n").output().unwrap();
+    let here = rikuri_projects::device_name(&String::from_utf8(uname.stdout).unwrap()).unwrap();
+
+    let p = write(
+        &["project", "create", "--name", "KV cache"],
+        command::PROJECT_CREATE,
+        json!({"name": "KV cache"}),
+    );
+    let p = text(&p["project_id"]);
+
+    // a folder on this device goes with its real path, whatever leads to it
+    let root = dir.path().canonicalize().unwrap();
+    let folder = root.join("kv");
+    let commit = "a".repeat(40);
+    std::fs::create_dir_all(folder.join(".git")).unwrap();
+    std::fs::write(folder.join(".git/HEAD"), &commit).unwrap();
+    std::os::unix::fs::symlink(&folder, root.join("link")).unwrap();
+    let folder = folder.to_str().unwrap().to_owned();
+    let link = root.join("link").to_str().unwrap().to_owned();
+    let local = write(
+        &[
+            "location",
+            "add",
+            "--project",
+            &p,
+            "--folder",
+            &link,
+            "--authoritative",
+        ],
+        command::LOCATION_ADD,
+        json!({"project_id": p, "kind": "folder", "device": here, "address": folder,
+               "authoritative": true}),
+    );
+    // one elsewhere is not looked for here
+    let mac = write(
+        &[
+            "location",
+            "add",
+            "--project",
+            &p,
+            "--folder",
+            "/no/such",
+            "--device",
+            "Mac.local",
+        ],
+        command::LOCATION_ADD,
+        json!({"project_id": p, "kind": "folder", "device": "Mac.local", "address": "/no/such"}),
+    );
+    let git = write(
+        &["location", "add", "--project", &p, "--git", "git@h:me/kv"],
+        command::LOCATION_ADD,
+        json!({"project_id": p, "kind": "git_remote", "address": "git@h:me/kv"}),
+    );
+    let nas = write(
+        &[
+            "location",
+            "add",
+            "--project",
+            &p,
+            "--storage",
+            "smb://nas/kv",
+        ],
+        command::LOCATION_ADD,
+        json!({"project_id": p, "kind": "storage", "address": "smb://nas/kv"}),
+    );
+    let nas = text(&nas["location_id"]);
+    write(
+        &["location", "retire", "--location", &nas],
+        command::LOCATION_RETIRE,
+        json!({"location_id": nas}),
+    );
+    read(&["project", "list"], command::PROJECT_LIST, json!({}));
+    let one = read(
+        &["project", "list", "--limit", "1"],
+        command::PROJECT_LIST,
+        json!({"limit": 1}),
+    );
+    assert_eq!(one["truncated"], true);
+    read(
+        &["project", "show", "--project", &p],
+        command::PROJECT_SHOW,
+        json!({"project_id": p}),
+    );
+
+    // resolving: the daemon's answer, and `live`
+    let resolve = |args: &[&str], params: Value| {
+        let args = [&["project", "resolve"], args].concat();
+        let s = step(&args, Request::new(command::PROJECT_RESOLVE, params));
+        let (out, code) = run_cli(&socket, &s).unwrap();
+        let mut answer: Value = serde_json::from_str(&out).unwrap();
+        let said = match code {
+            0 => &mut answer["result"],
+            _ => &mut answer["error"]["details"],
+        };
+        let live = said.as_object_mut().unwrap().remove("live").unwrap();
+        let daemon = inproc.handle(&s.request).result.unwrap();
+        assert_eq!(*said, daemon, "{out}");
+        (code, live)
+    };
+    let by_id = || resolve(&["--project", &p], json!({"project_id": p}));
+    let found = json!({"state": "found", "git": {"branch": null, "commit": commit}});
+    assert_eq!(by_id(), (0, found.clone()));
+    assert_eq!(
+        resolve(&["--name", "kv CACHE"], json!({"name": "kv CACHE"})),
+        (0, found.clone())
+    );
+    // the folder moves away, something else takes its place, and it comes back
+    let away = root.join("moved");
+    std::fs::rename(&folder, &away).unwrap();
+    assert_eq!(by_id(), (3, json!({"state": "gone"})));
+    std::os::unix::fs::symlink(&away, &folder).unwrap();
+    assert_eq!(by_id(), (3, json!({"state": "leads_elsewhere"})));
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::rename(&away, &folder).unwrap();
+    assert_eq!(by_id(), (0, found));
+
+    let choose = |l: &Value| {
+        let l = text(&l["location_id"]);
+        write(
+            &["location", "choose", "--location", &l],
+            command::LOCATION_CHOOSE,
+            json!({"location_id": l}),
+        );
+    };
+    choose(&mac);
+    assert_eq!(
+        by_id(),
+        (
+            0,
+            json!({"state": "on_another_device", "this_device": here})
+        )
+    );
+    choose(&git);
+    let (code, live) = by_id();
+    assert_eq!((code, &live["state"]), (0, &json!("not_checked")));
+    // with no place that counts, the refusal is the daemon's own
+    for l in [&git, &local] {
+        let l = text(&l["location_id"]);
+        write(
+            &["location", "retire", "--location", &l],
+            command::LOCATION_RETIRE,
+            json!({"location_id": l}),
+        );
+    }
+    let s = step(
+        &["project", "resolve", "--project", &p],
+        Request::new(command::PROJECT_RESOLVE, json!({"project_id": p})),
+    );
+    let none = same(&socket, &inproc, &s).unwrap();
+    assert_eq!(none["error"]["code"], "invalid_state");
+    let health = read(&["system", "health"], command::SYSTEM_HEALTH, json!({}));
+    assert_eq!(health["state"], "healthy", "{health}");
+}

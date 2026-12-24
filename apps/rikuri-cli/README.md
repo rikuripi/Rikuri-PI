@@ -8,9 +8,11 @@ Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
 
 ## Owns
 
-- Argument parsing (`clap`) for `init`, `task create|start|step|complete`, `space create|show`, `concept create|accept|alias|merge|unmerge|show|find|list`, `claim create|supersede|show|list`, `relation create|review|correct|show|list`, `content put|show|forget`, `source capture|update|list|show|read`, `message add|list|show`, `span create|show`, `import IMPORTER FILE...|FOLDER`, `state show`, `ledger tail`, `system health`, and `raw` (a request envelope read from standard input, sent unchanged).
+- Argument parsing (`clap`) for `init`, `task create|start|step|complete`, `space create|show`, `concept create|accept|alias|merge|unmerge|show|find|list`, `claim create|supersede|show|list`, `relation create|review|correct|show|list`, `content put|show|forget`, `source capture|update|list|show|read`, `message add|list|show`, `span create|show`, `import IMPORTER FILE...|FOLDER`, `project create|list|show|resolve`, `location add|choose|retire`, `state show`, `ledger tail`, `system health`, and `raw` (a request envelope read from standard input, sent unchanged).
 - Mapping the response to the documented exit code (`rikuri-api`): 0 success, 2 usage, 3 request refused, 4 daemon unavailable, 5 daemon failure.
 - Reading the export for `import`, since the daemon opens no path a client names. Of a folder it reads the notes only ([ADR 0021 §7](../../docs/architecture/adr/0021-import-identity-and-repeated-imports.md)): nothing hidden, and nothing through a symbolic link. On stderr it says how many links and other files it did not send, and which note a refusal is about.
+- Looking at a project's folder, for the same reason: `location add --folder` on this device sends the folder's real path, and `project resolve` adds what is there now under `live`. If the folder that counts should be on this device and cannot be used, the answer becomes `not_found`, exit 3, with the daemon's answer in `details`.
+- This device's name: `$RIKURI_DEVICE`, or the first part of what `/usr/bin/uname -n` prints.
 - Locating the daemon: `--home` (default `$RIKURI_HOME`, then `~/.local/share/rikuri`) and `--socket` (default `HOME/run/rikurid.sock`).
 
 ## Must not own
@@ -28,11 +30,11 @@ None.
 
 ## Public contracts / interfaces
 
-The `rikuri` command line and its exit codes; output is the `rikuri-api` response envelope, one JSON line (`--pretty` indents it).
+The `rikuri` command line and its exit codes; output is the `rikuri-api` response envelope, one JSON line (`--pretty` indents it). `live.state` of `project resolve` is `found` (with `git`: `branch` and `commit`, null when not known; `git` null when the folder is not a repository), `on_another_device`, `not_checked`, or in a failure `gone`, `not_a_folder`, `leads_elsewhere`, `unreadable`.
 
 ## Allowed dependencies
 
-`rikuri-api`, `rikuri-domain`, `clap`, `serde_json`. Test-only: `rikurid` (library), `rikuri-testkit`, `tempfile`.
+`rikuri-api`, `rikuri-domain`, `rikuri-projects`, `clap`, `serde_json`. Test-only: `rikurid` (library), `rikuri-testkit`, `tempfile`.
 
 ## Forbidden dependencies
 
@@ -57,7 +59,8 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 
 ## Threat / control links
 
-- Threat: a client decides or caches state and disagrees with the daemon. Control: the CLI is stateless and prints the daemon's envelope unchanged.
+- Threat: a client decides or caches state and disagrees with the daemon. Control: the CLI is stateless and prints the daemon's envelope unchanged, but for `project resolve`, where it adds what it saw.
+- Threat: an old copy, or a folder that is gone, is taken for the project. Control: `project resolve` succeeds only for the one place that counts, and fails if its folder here cannot be used. Test: `a_project_resolves_to_its_folder_as_it_is_now`.
 
 ## Required tests
 
@@ -67,6 +70,7 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 - [x] S01.02: every `source`, `message` and `span` subcommand and option — `tests/t00_09_cli_matches_in_process.rs`
 - [x] S01.03: `import` with every option, a file over the request limit, and refusals — `tests/t00_09_cli_matches_in_process.rs`; a file that is missing or too large is refused before it is sent — `tests/cli_exit_codes.rs`
 - [x] S01.05: a folder sends its notes and nothing else, is recognised from another place, and a refusal names the note — `tests/t00_09_cli_matches_in_process.rs`; a folder that cannot be sent — `tests/cli_exit_codes.rs`
+- [x] S01.06: every `project` and `location` subcommand, and a folder that changes, moves or is on another device — `tests/t00_09_cli_matches_in_process.rs`; a place that cannot be added is not sent — `tests/cli_exit_codes.rs`
 - [x] T00.10: smoke through the CLI checks content in `state show` — `scripts/quality/smoke.sh`
 - [x] exit codes the parity run does not reach: 2 (usage), 4 (no daemon), 5 (a refused write) — `tests/cli_exit_codes.rs`
 
@@ -82,4 +86,7 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 - For notes: `rikuri import markdown FOLDER`. Import the vault itself, always the same folder: notes are recognised by the folder's name and their path in it, so a part of it, or a renamed one, comes in as new notes. `--vault NAME` gives another name, for a renamed vault its old one, for a second vault with the same folder name one of its own.
 - Whether a folder typed in other capitals gets its real name on macOS is not proven; `--vault` settles it. A note that iCloud keeps as a hidden placeholder (`.NAME.md.icloud`, older macOS) is passed over like every hidden file.
 - A folder is read as a whole before its size is checked: 600 MB of notes took 1.2 GB of memory and were then refused. A program that swaps a note for a symbolic link while the folder is being read could have that link followed.
+- A folder on a drive that does not answer keeps `project resolve` waiting; the daemon goes on.
+- If macOS gives the Mac another name, its folders count as on another device until `RIKURI_DEVICE` says the old one or they are added again. The device a folder is on is what the owner said, not proven.
+- `project resolve` through `rikuri raw` gives the daemon's answer only, without `live`.
 - Unix only (local socket).

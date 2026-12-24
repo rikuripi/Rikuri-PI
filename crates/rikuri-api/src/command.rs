@@ -1,6 +1,6 @@
 //! The kernel's commands and their parameters: Stage 00, then knowledge
-//! (Stage Plan S01.14), encrypted content (S01.01), sources (S01.02) and
-//! imports (S01.03). Every parameter struct refuses unknown fields, so a
+//! (Stage Plan S01.14), encrypted content (S01.01), sources (S01.02),
+//! imports (S01.03) and projects (S01.06). Every parameter struct refuses unknown fields, so a
 //! misspelled or injected field is an error rather than silently ignored.
 //!
 //! | Command | Consequential | Parameters |
@@ -46,12 +46,20 @@
 //! | `span.create` | yes | [`SpanCreate`] |
 //! | `span.show` | no | [`SpanRef`] |
 //! | `import.run` | yes, with a [`crate::payload`] | [`ImportRun`] |
+//! | `project.create` | yes | [`ProjectCreate`] |
+//! | `project.list` | no | [`ListLimit`] |
+//! | `project.show` | no | [`ProjectRef`] |
+//! | `project.resolve` | no | [`ProjectResolve`] |
+//! | `location.add` | yes | [`LocationAdd`] |
+//! | `location.choose` | yes | [`LocationRef`] |
+//! | `location.retire` | yes | [`LocationRef`] |
 
 use std::collections::BTreeSet;
 
 use rikuri_domain::{
-    AnyId, ClaimId, ConceptId, ContentId, ConversationId, DeletionUnitId, MessageId, PrivacyClass,
-    RelationId, RunId, SourceId, SourceSpanId, SourceVersionId, TaskId, Timestamp, wire_enum,
+    AnyId, ClaimId, ConceptId, ContentId, ConversationId, DeletionUnitId, LocationId, MessageId,
+    PrivacyClass, ProjectId, RelationId, RunId, SourceId, SourceSpanId, SourceVersionId, TaskId,
+    Timestamp, wire_enum,
 };
 use serde::{Deserialize, Serialize};
 
@@ -96,6 +104,13 @@ pub const MESSAGE_SHOW: &str = "message.show";
 pub const SPAN_CREATE: &str = "span.create";
 pub const SPAN_SHOW: &str = "span.show";
 pub const IMPORT_RUN: &str = "import.run";
+pub const PROJECT_CREATE: &str = "project.create";
+pub const PROJECT_LIST: &str = "project.list";
+pub const PROJECT_SHOW: &str = "project.show";
+pub const PROJECT_RESOLVE: &str = "project.resolve";
+pub const LOCATION_ADD: &str = "location.add";
+pub const LOCATION_CHOOSE: &str = "location.choose";
+pub const LOCATION_RETIRE: &str = "location.retire";
 
 /// Every command, in the order above.
 pub const ALL: &[&str] = &[
@@ -140,6 +155,13 @@ pub const ALL: &[&str] = &[
     SPAN_CREATE,
     SPAN_SHOW,
     IMPORT_RUN,
+    PROJECT_CREATE,
+    PROJECT_LIST,
+    PROJECT_SHOW,
+    PROJECT_RESOLVE,
+    LOCATION_ADD,
+    LOCATION_CHOOSE,
+    LOCATION_RETIRE,
 ];
 
 /// Commands that change canonical state and therefore need an idempotency
@@ -170,6 +192,10 @@ pub fn is_consequential(command: &str) -> bool {
             | MESSAGE_ADD
             | SPAN_CREATE
             | IMPORT_RUN
+            | PROJECT_CREATE
+            | LOCATION_ADD
+            | LOCATION_CHOOSE
+            | LOCATION_RETIRE
     )
 }
 
@@ -646,6 +672,62 @@ pub struct ImportRun {
     pub bring_back: BTreeSet<SourceId>,
 }
 
+// ------------------------------------------------------------- projects
+
+/// `project.create`: a project to keep track of. It starts `untrusted_read`:
+/// reading it never means running it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectCreate {
+    /// 1–200 characters. No two projects may have the same name, whatever
+    /// the capitals. Never copied into events.
+    pub name: String,
+}
+
+/// `project.show`: a project and its locations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectRef {
+    pub project_id: ProjectId,
+}
+
+/// `project.resolve`: the authoritative location of a project, by its ID or
+/// its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectResolve {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<ProjectId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// `location.add`: one more place where a project is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocationAdd {
+    pub project_id: ProjectId,
+    /// `folder`, `git_remote` or `storage`.
+    pub kind: String,
+    /// The device a folder is on; not for the other kinds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    /// An absolute path or a URL, without credentials. Never copied into
+    /// events.
+    pub address: String,
+    /// Whether this is now the place that counts; default false.
+    #[serde(default)]
+    pub authoritative: bool,
+}
+
+/// `location.choose`: this is the place that counts. `location.retire`: the
+/// project is no longer there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocationRef {
+    pub location_id: LocationId,
+}
+
 /// Never shows the text or the title.
 impl std::fmt::Debug for SourceCapture {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -727,7 +809,11 @@ mod tests {
                 &SOURCE_UPDATE,
                 &MESSAGE_ADD,
                 &SPAN_CREATE,
-                &IMPORT_RUN
+                &IMPORT_RUN,
+                &PROJECT_CREATE,
+                &LOCATION_ADD,
+                &LOCATION_CHOOSE,
+                &LOCATION_RETIRE
             ]
         );
     }

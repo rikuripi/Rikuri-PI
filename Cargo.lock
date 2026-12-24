@@ -643,6 +643,7 @@ dependencies = [
  "rikuri-api",
  "rikuri-domain",
  "rikuri-import",
+ "rikuri-projects",
  "rikuri-testkit",
  "rikurid",
  "serde_json",
@@ -718,6 +719,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikuri-projects"
+version = "0.1.0"
+dependencies = [
+ "rikuri-domain",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "rikuri-sources"
 version = "0.1.0"
 dependencies = [
@@ -773,6 +785,7 @@ dependencies = [
  "rikuri-import",
  "rikuri-knowledge",
  "rikuri-ledger",
+ "rikuri-projects",
  "rikuri-sources",
  "rikuri-storage",
  "rikuri-testkit",

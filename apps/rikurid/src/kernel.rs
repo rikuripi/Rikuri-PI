@@ -37,6 +37,7 @@ use crate::health::{self, ComponentHealth, ConsistencyReport};
 pub(crate) mod content;
 pub(crate) mod imports;
 pub(crate) mod knowledge;
+pub(crate) mod projects;
 pub(crate) mod sources;
 pub use content::{blob_dir, master_key_path};
 use knowledge::Write;
@@ -98,6 +99,7 @@ enum Asked<'a> {
     Content(&'a ContentStore, &'a content::Write),
     Sources(&'a ContentStore, &'a sources::Write),
     Import(&'a ContentStore, &'a imports::Run<'a>),
+    Projects(&'a projects::Write),
 }
 
 /// The rows such a command names as they were before it ran, read here so its
@@ -120,6 +122,7 @@ enum Before<'a> {
         &'a imports::Run<'a>,
         crate::candidate::ImportBefore,
     ),
+    Projects(&'a projects::Write, crate::candidate::ProjectsBefore),
 }
 
 impl<'a> Asked<'a> {
@@ -137,6 +140,9 @@ impl<'a> Asked<'a> {
             }
             Asked::Import(c, run) => {
                 Before::Import(c, run, crate::candidate::ImportBefore::read(tx, c, run)?)
+            }
+            Asked::Projects(w) => {
+                Before::Projects(w, crate::candidate::ProjectsBefore::read(tx, w)?)
             }
         })
     }
@@ -167,7 +173,7 @@ impl<'a> Asked<'a> {
             Asked::Content(..) => content::WORDS,
             Asked::Sources(..) => sources::WORDS,
             // an import's words are its payload, which is not a parameter
-            Asked::Task | Asked::Knowledge(_) | Asked::Import(..) => &[],
+            Asked::Task | Asked::Knowledge(_) | Asked::Import(..) | Asked::Projects(_) => &[],
         };
         rikuri_ledger::request_hash(command, &content::without(words, params))
     }
@@ -484,6 +490,21 @@ impl Kernel {
             command::MESSAGE_SHOW => self.read_texts(req, sources::show_message),
             command::SPAN_SHOW => self.read_texts(req, sources::show_span),
             command::IMPORT_RUN => self.import(req, payload),
+            command::PROJECT_CREATE => self.write_projects(req, projects::create),
+            command::LOCATION_ADD => self.write_projects(req, projects::add),
+            command::LOCATION_CHOOSE => self.write_projects(req, |p: command::LocationRef| {
+                Ok(projects::Write::Choose {
+                    location: p.location_id,
+                })
+            }),
+            command::LOCATION_RETIRE => self.write_projects(req, |p: command::LocationRef| {
+                Ok(projects::Write::Retire {
+                    location: p.location_id,
+                })
+            }),
+            command::PROJECT_LIST => self.read(req, projects::list),
+            command::PROJECT_SHOW => self.read(req, projects::show),
+            command::PROJECT_RESOLVE => self.read(req, projects::resolve),
             command::SPACE_SHOW => self.read(req, |tx, _: &NoParams| knowledge::show_space(tx)),
             command::CONCEPT_SHOW => self.read(req, knowledge::show_concept),
             command::CONCEPT_FIND => self.read(req, knowledge::find_concepts),
@@ -553,6 +574,19 @@ impl Kernel {
             .for_write(!matches!(write, sources::Write::CreateSpan { .. }))?;
         self.consequential(req, &key, Asked::Sources(content, &write), |tx, now| {
             self.plan_sources(tx, now, &key, content, &write)
+        })
+    }
+
+    /// A registry write, as [`Kernel::write`].
+    fn write_projects<P: DeserializeOwned>(
+        &self,
+        req: &Request,
+        parse: impl FnOnce(P) -> Result<projects::Write, Fail>,
+    ) -> Result<Applied, Fail> {
+        let write = parse(params(req)?)?;
+        let key = client_key(req)?;
+        self.consequential(req, &key, Asked::Projects(&write), |tx, now| {
+            self.plan_projects(tx, now, &key, &write)
         })
     }
 
@@ -770,6 +804,9 @@ impl Kernel {
                         &done,
                         &planned.result,
                     )?,
+                    Before::Projects(write, before) => {
+                        crate::candidate::check_projects(tx, write, before, &done, &planned.result)?
+                    }
                     Before::Import(content, run, before) => crate::candidate::check_import(
                         tx,
                         content,
@@ -1382,6 +1419,8 @@ pub(crate) mod plant {
             const { RefCell::new(None) };
         static SWAPPED_SOURCES: RefCell<Option<super::sources::Write>> =
             const { RefCell::new(None) };
+        static SWAPPED_PROJECTS: RefCell<Option<super::projects::Write>> =
+            const { RefCell::new(None) };
         static CHANGED_IMPORT: RefCell<Option<Change>> = const { RefCell::new(None) };
         static ALTERED: RefCell<Option<Alteration>> = const { RefCell::new(None) };
     }
@@ -1411,6 +1450,15 @@ pub(crate) mod plant {
 
     pub(crate) fn swapped_sources() -> Option<super::sources::Write> {
         SWAPPED_SOURCES.with(|s| s.borrow().clone())
+    }
+
+    /// The next registry plans carry out `w`, whatever was asked.
+    pub(crate) fn swap_projects(w: super::projects::Write) {
+        SWAPPED_PROJECTS.with(|s| *s.borrow_mut() = Some(w));
+    }
+
+    pub(crate) fn swapped_projects() -> Option<super::projects::Write> {
+        SWAPPED_PROJECTS.with(|s| s.borrow().clone())
     }
 
     /// The next import plans carry out a request changed by `f`.
@@ -1452,6 +1500,7 @@ pub(crate) mod plant {
         SWAPPED.with(|s| *s.borrow_mut() = None);
         SWAPPED_CONTENT.with(|s| *s.borrow_mut() = None);
         SWAPPED_SOURCES.with(|s| *s.borrow_mut() = None);
+        SWAPPED_PROJECTS.with(|s| *s.borrow_mut() = None);
         CHANGED_IMPORT.with(|c| *c.borrow_mut() = None);
         ALTERED.with(|a| *a.borrow_mut() = None);
     }
@@ -1473,6 +1522,8 @@ mod content_check_tests;
 mod imports_check_tests;
 #[cfg(test)]
 mod knowledge_check_tests;
+#[cfg(test)]
+mod projects_check_tests;
 #[cfg(test)]
 mod sources_check_tests;
 
