@@ -2,7 +2,7 @@
 //! or note is recognised by the ID its own program gave it, and becomes a
 //! new source, a new version of a known one, or nothing.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use rikuri_content::ContentError;
 use rikuri_domain::{
@@ -63,17 +63,8 @@ CREATE TRIGGER source_identity_no_delete BEFORE DELETE ON source_identity
     }],
 };
 
-/// What to do with something the owner forgot and an export still holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OnForgotten {
-    /// Leave it forgotten.
-    Skip,
-    /// The owner asked for it back: import it as a new source.
-    ImportAgain,
-}
-
 /// Who imports, where to, and how restricted new sources are.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct ImportRequest {
     pub space_id: SpaceId,
     /// For new sources. A known source keeps the class it has; the import is
@@ -82,7 +73,10 @@ pub struct ImportRequest {
     pub created_by: ActorId,
     /// When the export was observed.
     pub captured_at: Timestamp,
-    pub on_forgotten: OnForgotten,
+    /// Forgotten sources the owner asked for back, by the IDs an import
+    /// reported as skipped. Each becomes a new source, never less
+    /// restrictive than it was. Every other forgotten one stays forgotten.
+    pub bring_back: BTreeSet<SourceId>,
 }
 
 /// What became of one candidate.
@@ -120,28 +114,9 @@ fn marked(kind: SourceKind, external_id: &str) -> Vec<u8> {
 }
 
 /// Stored messages not yet matched to a candidate, by what makes them the
-/// same: the message they follow, who wrote them and what they say.
-type Unmatched = HashMap<(Option<MessageId>, MessageRole, Vec<u8>), VecDeque<Stored>>;
-
-struct Stored {
-    id: MessageId,
-    sent_at: Option<Timestamp>,
-}
-
-/// Takes the stored message `new` is, if there is one: of several that look
-/// the same, one sent at the same time.
-fn take(
-    unmatched: &mut Unmatched,
-    parent: Option<MessageId>,
-    new: &CandidateMessage<'_>,
-) -> Option<MessageId> {
-    let same = unmatched.get_mut(&(parent, new.role, new.text.as_bytes().to_vec()))?;
-    let at = same
-        .iter()
-        .position(|m| m.sent_at == new.sent_at)
-        .unwrap_or(0);
-    same.remove(at).map(|m| m.id)
-}
+/// same: the message they follow, who wrote them, when, and what they say.
+type Unmatched =
+    HashMap<(Option<MessageId>, MessageRole, Option<Timestamp>, Vec<u8>), VecDeque<MessageId>>;
 
 impl Writer<'_, '_> {
     /// Stores every candidate, in order, and says what became of each. All
@@ -155,11 +130,18 @@ impl Writer<'_, '_> {
         if !self.scope.contains(request.space_id) {
             return Err(SourceError::NotFound { kind: "space" });
         }
-        checked
+        let mut left = request.bring_back.clone();
+        let imported = checked
             .candidates()
             .iter()
-            .map(|candidate| self.import_one(request, checked, candidate))
-            .collect()
+            .map(|candidate| self.import_one(request, checked, candidate, &mut left))
+            .collect::<Result<_, _>>()?;
+        if let Some(id) = left.first() {
+            return Err(SourceError::Invalid(format!(
+                "{id} is not a forgotten source that this import can bring back"
+            )));
+        }
+        Ok(imported)
     }
 
     fn import_one(
@@ -167,6 +149,7 @@ impl Writer<'_, '_> {
         request: &ImportRequest,
         checked: &Checked<'_>,
         candidate: &Candidate<'_>,
+        bring_back: &mut BTreeSet<SourceId>,
     ) -> Result<Imported, SourceError> {
         let version = NewVersion {
             original: &candidate.original,
@@ -179,11 +162,18 @@ impl Writer<'_, '_> {
             Some(source) if source.forgotten_at.is_none() => {
                 self.import_known(request, &source, candidate, &version)
             }
-            Some(source) if request.on_forgotten == OnForgotten::Skip => Ok(Imported {
+            Some(source) if bring_back.remove(&source.id) => {
+                let class = source.privacy_class.combine(request.privacy_class);
+                self.import_new(request, class, checked.kind(), candidate, &version)
+            }
+            Some(source) => Ok(Imported {
                 source_id: source.id,
                 outcome: ImportOutcome::SkippedForgotten,
             }),
-            _ => self.import_new(request, checked.kind(), candidate, &version),
+            None => {
+                let class = request.privacy_class;
+                self.import_new(request, class, checked.kind(), candidate, &version)
+            }
         }
     }
 
@@ -227,6 +217,7 @@ impl Writer<'_, '_> {
     fn import_new(
         &self,
         request: &ImportRequest,
+        privacy_class: PrivacyClass,
         kind: SourceKind,
         candidate: &Candidate<'_>,
         version: &NewVersion<'_>,
@@ -234,7 +225,7 @@ impl Writer<'_, '_> {
         let new = NewSource {
             space_id: request.space_id,
             kind,
-            privacy_class: request.privacy_class,
+            privacy_class,
         };
         let captured = self.capture_source(&new, version)?;
         let source = &captured.source;
@@ -340,19 +331,18 @@ impl Writer<'_, '_> {
         for m in list_messages(self.tx, self.scope, conversation.id, 0, u32::MAX)? {
             let text = self.reader().read_message(m.id)?.bytes().to_vec();
             unmatched
-                .entry((m.parent, m.role, text))
+                .entry((m.parent, m.role, m.sent_at, text))
                 .or_default()
-                .push_back(Stored {
-                    id: m.id,
-                    sent_at: m.sent_at,
-                });
+                .push_back(m.id);
         }
         let mut added = 0;
         let mut ids: Vec<MessageId> = Vec::with_capacity(messages.len());
         for m in messages {
             // `read` checked that a parent comes first
             let parent = m.parent.and_then(|at| ids.get(at).copied());
-            let id = match take(&mut unmatched, parent, m) {
+            let same = (parent, m.role, m.sent_at, m.text.as_bytes().to_vec());
+            let known = unmatched.get_mut(&same).and_then(VecDeque::pop_front);
+            let id = match known {
                 Some(id) => id,
                 None => {
                     added += 1;
