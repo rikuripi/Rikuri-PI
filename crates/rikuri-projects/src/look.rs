@@ -105,9 +105,10 @@ fn packed(git: &Path, name: &str) -> Option<String> {
 }
 
 /// A regular file's text, if it is no longer than `limit`. Anything else (a
-/// link, a pipe that would wait for ever) is not read.
+/// pipe that would wait for ever) is not read, nor is a file that a link
+/// leads to, wherever on the way: it could be any file on the device.
 fn text(file: &Path, limit: u64) -> Option<String> {
-    if !file.symlink_metadata().ok()?.is_file() {
+    if file.canonicalize().ok()? != file || !file.symlink_metadata().ok()?.is_file() {
         return None;
     }
     let mut text = String::new();
@@ -123,9 +124,15 @@ fn commit(text: &str) -> Option<String> {
 }
 
 /// A name Git allows, as far as it matters here: no part leaves the folder,
-/// and nothing in it is a command to a terminal.
+/// and nothing in it is a command to a terminal, invisible, or turns the
+/// direction of what follows.
 fn is_branch(name: &str) -> bool {
-    !name.chars().any(char::is_control)
+    let unseen = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{2069}' | '\u{feff}')
+    };
+    !name.chars().any(unseen)
         && name
             .split('/')
             .all(|p| !p.is_empty() && !p.starts_with('.'))

@@ -30,7 +30,7 @@ None.
 
 ## Public contracts / interfaces
 
-The `rikuri` command line and its exit codes; output is the `rikuri-api` response envelope, one JSON line (`--pretty` indents it). `live.state` of `project resolve` is `found` (with `git`: `branch` and `commit`, null when not known; `git` null when the folder is not a repository), `on_another_device`, `not_checked`, or in a failure `gone`, `not_a_folder`, `leads_elsewhere`, `unreadable`.
+The `rikuri` command line and its exit codes; output is the `rikuri-api` response envelope, one JSON line (`--pretty` indents it). `live.state` of `project resolve` is `found` (with `git`: `branch` and `commit`, null when not known; `git` null when the folder itself has no `.git`, as for a bare repository or a part of one), `on_another_device`, `not_checked`, or in a failure `gone`, `not_a_folder`, `leads_elsewhere`, `unreadable`.
 
 ## Allowed dependencies
 
@@ -88,5 +88,6 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 - A folder is read as a whole before its size is checked: 600 MB of notes took 1.2 GB of memory and were then refused. A program that swaps a note for a symbolic link while the folder is being read could have that link followed.
 - A folder on a drive that does not answer keeps `project resolve` waiting; the daemon goes on.
 - If macOS gives the Mac another name, its folders count as on another device until `RIKURI_DEVICE` says the old one or they are added again. The device a folder is on is what the owner said, not proven.
+- Repeating a `location add --folder` for a folder on this device that has gone since fails here, even if the first one was stored; `project show` tells.
 - `project resolve` through `rikuri raw` gives the daemon's answer only, without `live`.
 - Unix only (local socket).

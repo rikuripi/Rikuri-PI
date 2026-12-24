@@ -57,6 +57,7 @@ Architecture §24, §4.31; [ADR 0021](../../docs/architecture/adr/0021-import-id
 - Threat: a password or token in an address is stored, or repeated in an error. Control: refused with a fixed reason. Test: `a_credential_is_refused_and_not_repeated`.
 - Threat: an address later makes Git run a command or read an option. Control: a short list of forms. Test: `an_address_git_would_run_or_misread_is_refused`.
 - Threat: a repository's settings run a command when somebody looks. Control: Git is not started. Test: `it_agrees_with_git_and_runs_nothing`.
+- Threat: a link inside `.git` picks a secret elsewhere and has it shown as a commit. Control: only a file under its own real path is read. Test: `a_link_inside_git_is_not_followed`.
 - Threat: a folder is swapped for a link to another. Control: the real path must be the stored one. Test: `a_folder_that_is_not_there_is_a_miss`.
 
 ## Required tests
@@ -70,8 +71,9 @@ This file; rustdoc; the [Build Record](../../docs/build-records/2026-12-24-s01-0
 
 ## Known limitations / explicit debt
 
+- A branch whose name has other capitals than its folder on disk can have an unknown commit on macOS.
 - Uncommitted changes are not looked for: only running Git, or doing its work, would tell.
 - A linked worktree and Git's newer `reftable` storage give an unknown branch or commit.
 - A server in an address is a name or an IPv4 address, not IPv6.
-- A password that looks like part of a path (`https://host/token/repo`) cannot be told from one.
+- A password or token that looks like part of a path (`https://host/token/repo`, `https://host/x;token=…`) or like an SSH user's name cannot be told from one. An address with a `:` before an `@` is refused, also when neither is a login.
 - Another program can change the folder between the look and its use.

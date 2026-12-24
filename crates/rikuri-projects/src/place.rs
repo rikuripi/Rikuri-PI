@@ -156,6 +156,9 @@ fn url<'a>(address: &'a str, schemes: &[&str]) -> Result<&'a str, PlaceError> {
         .ok_or(PlaceError(
             "this kind of address does not start like that; see `rikuri location add --help`",
         ))?;
+    if hides_login(rest) {
+        return Err(CREDENTIAL);
+    }
     let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
     let server = match authority.split_once('@') {
         None => authority,
@@ -175,6 +178,16 @@ fn url<'a>(address: &'a str, schemes: &[&str]) -> Result<&'a str, PlaceError> {
         }
     }
     Ok(path)
+}
+
+/// Whether a `:` comes before an `@`, as in `me:password@host`, anywhere: a
+/// proxy's address can hold another address, and a password can hold a `/`.
+fn hides_login(rest: &str) -> bool {
+    let plain = rest.to_ascii_lowercase();
+    let plain = plain.replace("%3a", ":").replace("%40", "@");
+    plain
+        .rsplit_once('@')
+        .is_some_and(|(before, _)| before.contains(':'))
 }
 
 const CREDENTIAL: PlaceError = PlaceError(

@@ -30,7 +30,7 @@ pub fn folder(folder: &Path, device: Option<&str>) -> Result<Value, String> {
         Some(d) => (d.to_owned(), folder.to_owned()),
         None => {
             let real = folder.canonicalize();
-            let real = real.map_err(|e| format!("cannot find {}: {e}", folder.display()))?;
+            let real = real.map_err(|e| format!("cannot find this folder: {e}"))?;
             look(&real).map_err(|e| format!("{}: {e}", real.display()))?;
             (this_device()?, real)
         }
