@@ -57,6 +57,8 @@ pub struct CandidateMessage<'a> {
     /// The place in this list, counted from 0, of the message it follows.
     pub parent: Option<usize>,
     pub role: MessageRole,
+    /// When it was sent. Part of what makes it the same message in a later
+    /// export, so the importer must read the same time the same way.
     pub sent_at: Option<Timestamp>,
     /// May be empty: a message that held only an image has no text.
     pub text: Cow<'a, str>,
