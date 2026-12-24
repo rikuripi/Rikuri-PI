@@ -563,7 +563,8 @@ fn name_the_note(response: &Response, notes: &[String]) {
     let item = response.error.as_ref().map(|e| &e.details["item"]);
     let item = item.and_then(|i| usize::try_from(i.as_u64()?).ok());
     if let Some(note) = item.and_then(|i| notes.get(i)) {
-        let _ = writeln!(std::io::stderr(), "rikuri: this is about {note}");
+        // quoted: a name can hold what a terminal would obey
+        let _ = writeln!(std::io::stderr(), "rikuri: this is about {note:?}");
     }
 }
 
@@ -583,7 +584,7 @@ fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>, Vec<String>), String>
         return Ok((request(cmd)?, vec![], vec![]));
     };
     let one_folder = match files.as_slice() {
-        [folder] if folder.is_dir() => Some(folder),
+        [folder] if folder.is_dir() || vault.is_some() => Some(folder),
         _ if vault.is_some() || files.iter().any(|f| f.is_dir()) => {
             return Err("import one folder by itself; --vault is only for a folder".into());
         }

@@ -54,15 +54,18 @@ pub fn notes(folder: &Path, name: Option<&str>) -> Result<Vec<(String, Vec<u8>)>
             }
         }
     }
-    if found.is_empty() {
-        return Err(format!("there is no note (.md) in {}", folder.display()));
-    }
-    found.sort_unstable();
     if (others, links) != (0, 0) {
         let _ = writeln!(
             std::io::stderr(),
             "rikuri: not sent: files that are not notes: {others}, symbolic links: {links}"
         );
     }
+    if found.is_empty() {
+        return Err(format!(
+            "of a folder only the notes are imported, and there is no note (.md) in {}",
+            folder.display()
+        ));
+    }
+    found.sort_unstable();
     Ok(found)
 }

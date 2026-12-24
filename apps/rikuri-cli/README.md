@@ -81,4 +81,5 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 - `import` takes one or more files, or one folder, together at most 512 MiB, not a zip. For ChatGPT: `rikuri import chatgpt conversations*.json` in the unpacked export. A file's name (not its folder) is sent with it. It waits up to an hour for the answer.
 - For notes: `rikuri import markdown FOLDER`. Import the vault itself, always the same folder: notes are recognised by the folder's name and their path in it, so a part of it, or a renamed one, comes in as new notes. `--vault NAME` gives another name, for a renamed vault its old one, for a second vault with the same folder name one of its own.
 - Whether a folder typed in other capitals gets its real name on macOS is not proven; `--vault` settles it. A note that iCloud keeps as a hidden placeholder (`.NAME.md.icloud`, older macOS) is passed over like every hidden file.
+- A folder is read as a whole before its size is checked: 600 MB of notes took 1.2 GB of memory and were then refused. A program that swaps a note for a symbolic link while the folder is being read could have that link followed.
 - Unix only (local socket).

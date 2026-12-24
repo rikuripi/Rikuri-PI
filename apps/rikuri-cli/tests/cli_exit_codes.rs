@@ -69,8 +69,17 @@ fn serve_quarantined(home: PathBuf, socket: PathBuf) -> TestResult {
     }
     let ready = socket.clone();
     std::thread::spawn(move || {
-        let Ok(kernel) = Kernel::open(&home, config(Idempotency::Enforced)) else {
-            return;
+        // A `rikuri` that another test starts right now holds a copy of the
+        // first kernel's file lock until it runs, so the first try can fail.
+        let start = Instant::now();
+        let kernel = loop {
+            match Kernel::open(&home, config(Idempotency::Enforced)) {
+                Ok(kernel) => break kernel,
+                Err(_) if start.elapsed() < Duration::from_secs(5) => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(_) => return,
+            }
         };
         let Ok(listener) = server::bind(&socket) else {
             return;
@@ -196,7 +205,9 @@ fn a_folder_that_cannot_be_sent_exits_3() {
     invalid(&[empty], "no note");
     invalid(&[vault, vault], "one folder");
     invalid(&[note, vault], "one folder");
-    invalid(&[note, "--vault", "V"], "only for a folder");
+    invalid(&[note, note, "--vault", "V"], "only for a folder");
+    invalid(&[note, "--vault", "V"], "cannot read");
+    invalid(&["/no/such/folder", "--vault", "V"], "cannot read");
     for name in ["", ".", "..", "a/b"] {
         invalid(&[vault, "--vault", name], "one name");
     }
@@ -206,8 +217,8 @@ fn a_folder_that_cannot_be_sent_exits_3() {
     refused(&[vault, "--vault", "V"], 4, "daemon_unavailable", "");
 }
 
-/// Linux lets a name be any bytes. One that is not text stops the import if
-/// it would be part of a note's path, and nothing else does.
+/// Linux lets a name be any bytes. One that is not text stops the import
+/// if it is a note's or a folder's, and not if it is another file's.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_name_that_is_not_text_matters_only_for_notes() {

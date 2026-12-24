@@ -1154,12 +1154,15 @@ fn a_folder_is_its_notes_and_nothing_else() {
     std::fs::remove_file(dir.path().join("three/Home/plan.png")).unwrap();
 
     // a note that is not text: named for the owner, on stderr only
-    place("three/Home", &[("Sub/Bad.md", b"caf\xe9")]);
+    place("three/Home", &[("Sub/Bad\u{1b}[2J\n計画.md", b"caf\xe9")]);
     let bad = [
         ("Home/Plan.md", b"ship".as_slice()),
-        ("Home/Sub/Bad.md", b"caf\xe9"),
+        ("Home/Sub/Bad\u{1b}[2J\n計画.md", b"caf\xe9"),
     ];
     let (r, said) = import(&[&at("three/Home")], &bad, "folder-key-4");
     assert_eq!(r["error"]["details"]["import"], "malformed");
-    assert_eq!(said, "rikuri: this is about Home/Sub/Bad.md\n");
+    assert_eq!(
+        said,
+        "rikuri: this is about \"Home/Sub/Bad\\u{1b}[2J\\n計画.md\"\n"
+    );
 }
