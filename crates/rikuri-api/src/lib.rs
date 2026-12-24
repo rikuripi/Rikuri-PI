@@ -3,13 +3,15 @@
 //! error states, stable error codes and documented CLI exit codes. Human
 //! rendering is a layer above this; machines read these shapes.
 //!
-//! One request per line in, one response per line out. The same envelope
+//! One request per line in, one response per line out. An import's files
+//! follow its request line as a [`payload`]. The same envelope
 //! goes through the daemon's socket and the in-process adapter, and both
 //! must give the same answers (T00.09).
 
 #[cfg(unix)]
 pub mod client;
 pub mod command;
+pub mod payload;
 
 use rikuri_domain::wire_enum;
 use serde::{Deserialize, Serialize};
@@ -39,6 +41,10 @@ pub struct Request {
     /// Command parameters, an object.
     #[serde(default = "empty_object")]
     pub params: Value,
+    /// How many bytes follow the request line (see [`payload`]). A daemon
+    /// that knows no payloads refuses the request for this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_bytes: Option<u64>,
 }
 
 fn empty_object() -> Value {
@@ -53,6 +59,26 @@ impl Request {
             request_id: None,
             idempotency_key: None,
             params,
+            payload_bytes: None,
+        }
+    }
+
+    /// How many bytes follow, or the refusal: the command takes none, or
+    /// they are too many. Decided before any of them is read.
+    pub fn payload_len(&self) -> Result<usize, ApiError> {
+        let Some(n) = self.payload_bytes else {
+            return Ok(0);
+        };
+        let refuse = |why: String| ApiError::new(ErrorCode::InvalidRequest, why);
+        if !command::takes_payload(&self.command) {
+            return Err(refuse("this command takes no payload".into()));
+        }
+        match usize::try_from(n) {
+            Ok(n) if n <= payload::MAX_PAYLOAD_BYTES => Ok(n),
+            _ => Err(refuse(format!(
+                "the payload is {n} bytes; the limit is {}",
+                payload::MAX_PAYLOAD_BYTES
+            ))),
         }
     }
 

@@ -1,7 +1,7 @@
 //! The kernel's commands and their parameters: Stage 00, then knowledge
-//! (Stage Plan S01.14), encrypted content (S01.01) and sources (S01.02). Every
-//! parameter struct refuses unknown fields, so a misspelled or injected field is an error rather than
-//! silently ignored.
+//! (Stage Plan S01.14), encrypted content (S01.01), sources (S01.02) and
+//! imports (S01.03). Every parameter struct refuses unknown fields, so a
+//! misspelled or injected field is an error rather than silently ignored.
 //!
 //! | Command | Consequential | Parameters |
 //! |---|---|---|
@@ -45,6 +45,9 @@
 //! | `message.show` | no | [`MessageRef`] |
 //! | `span.create` | yes | [`SpanCreate`] |
 //! | `span.show` | no | [`SpanRef`] |
+//! | `import.run` | yes, with a [`crate::payload`] | [`ImportRun`] |
+
+use std::collections::BTreeSet;
 
 use rikuri_domain::{
     AnyId, ClaimId, ConceptId, ContentId, ConversationId, DeletionUnitId, MessageId, PrivacyClass,
@@ -92,6 +95,7 @@ pub const MESSAGE_LIST: &str = "message.list";
 pub const MESSAGE_SHOW: &str = "message.show";
 pub const SPAN_CREATE: &str = "span.create";
 pub const SPAN_SHOW: &str = "span.show";
+pub const IMPORT_RUN: &str = "import.run";
 
 /// Every command, in the order above.
 pub const ALL: &[&str] = &[
@@ -135,6 +139,7 @@ pub const ALL: &[&str] = &[
     MESSAGE_SHOW,
     SPAN_CREATE,
     SPAN_SHOW,
+    IMPORT_RUN,
 ];
 
 /// Commands that change canonical state and therefore need an idempotency
@@ -164,7 +169,13 @@ pub fn is_consequential(command: &str) -> bool {
             | SOURCE_UPDATE
             | MESSAGE_ADD
             | SPAN_CREATE
+            | IMPORT_RUN
     )
+}
+
+/// Whether bytes may follow the request line (see [`crate::payload`]).
+pub fn takes_payload(command: &str) -> bool {
+    command == IMPORT_RUN
 }
 
 /// Parameters of commands that take none.
@@ -614,6 +625,27 @@ pub struct SpanRef {
     pub source_span_id: SourceSpanId,
 }
 
+// ------------------------------------------------------------- imports
+
+/// `import.run`: every chat or note of an export, or none of it. The files
+/// of the export are the request's payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportRun {
+    /// The importer's name, for example `chatgpt`, without its version.
+    pub importer: String,
+    /// When the export was observed; default now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at: Option<Timestamp>,
+    /// For new sources; defaults to `local_only`. A known source keeps its
+    /// class, and the import is refused if that is less restrictive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_class: Option<PrivacyClass>,
+    /// Forgotten sources to bring back, by the IDs an import listed.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub bring_back: BTreeSet<SourceId>,
+}
+
 /// Never shows the text or the title.
 impl std::fmt::Debug for SourceCapture {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -694,7 +726,8 @@ mod tests {
                 &SOURCE_CAPTURE,
                 &SOURCE_UPDATE,
                 &MESSAGE_ADD,
-                &SPAN_CREATE
+                &SPAN_CREATE,
+                &IMPORT_RUN
             ]
         );
     }

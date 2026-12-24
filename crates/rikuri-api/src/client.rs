@@ -1,7 +1,7 @@
 //! The local-socket client: one request line out, one response line in.
 //! Used by the CLI and by test harnesses, so every caller speaks the
 //! protocol the same way. The daemon is reached through a Unix domain socket
-//! in the owner-only data directory.
+//! in the owner-only data directory. An import's files follow its line.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -13,12 +13,21 @@ use crate::{ApiError, ErrorCode, MAX_REQUEST_BYTES, Request, Response};
 /// How long a client waits for the daemon's answer.
 pub const RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long it waits for the answer to a request with a payload.
+pub const PAYLOAD_RESPONSE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
 /// Sends `request` to the daemon listening on `socket` and returns its
 /// response. Any failure to connect, write or read a complete response is a
 /// client-side `daemon_unavailable` response: whether the command was applied
 /// is then unknown, and the caller retries with the same idempotency key. A
-/// request over the size limit is never sent and is `invalid_request`.
+/// request over a size limit, or whose payload is not the length it
+/// announces, is never sent and is `invalid_request`.
 pub fn send(socket: &Path, request: &Request) -> Response {
+    send_with(socket, request, &[])
+}
+
+/// As [`send`], with the payload that [`Request::payload_bytes`] announces.
+pub fn send_with(socket: &Path, request: &Request, payload: &[u8]) -> Response {
     let line = match serde_json::to_string(request) {
         Ok(line) if line.len() <= MAX_REQUEST_BYTES => line,
         Ok(line) => {
@@ -40,7 +49,23 @@ pub fn send(socket: &Path, request: &Request) -> Response {
             );
         }
     };
-    match exchange(socket, line) {
+    // the daemon would wait for bytes that never come
+    let announced = request
+        .payload_len()
+        .and_then(|n| match n == payload.len() {
+            true => Ok(()),
+            false => Err(ApiError::new(
+                ErrorCode::InvalidRequest,
+                format!(
+                    "the request announces a payload of {n} bytes, not {}, and was not sent",
+                    payload.len()
+                ),
+            )),
+        });
+    if let Err(e) = announced {
+        return Response::failure(request.request_id.clone(), e);
+    }
+    match exchange(socket, line, payload) {
         Ok(response) => response,
         Err(reason) => Response::failure(
             request.request_id.clone(),
@@ -52,19 +77,29 @@ pub fn send(socket: &Path, request: &Request) -> Response {
     }
 }
 
-fn exchange(socket: &Path, mut line: String) -> Result<Response, String> {
+fn exchange(socket: &Path, mut line: String, payload: &[u8]) -> Result<Response, String> {
     line.push('\n');
+    let timeout = match payload {
+        [] => RESPONSE_TIMEOUT,
+        _ => PAYLOAD_RESPONSE_TIMEOUT,
+    };
     let mut stream = UnixStream::connect(socket).map_err(|e| e.to_string())?;
     stream
-        .set_read_timeout(Some(RESPONSE_TIMEOUT))
+        .set_read_timeout(Some(timeout))
         .map_err(|e| e.to_string())?;
     stream
         .write_all(line.as_bytes())
         .map_err(|e| e.to_string())?;
-    stream.flush().map_err(|e| e.to_string())?;
+    // a daemon that refuses the request line reads no payload: its answer
+    // says why, and a broken pipe does not
+    let sent = stream.write_all(payload).and_then(|()| stream.flush());
     let mut reader = BufReader::new(stream);
     let mut answer = String::new();
-    let n = reader.read_line(&mut answer).map_err(|e| e.to_string())?;
+    let read = reader.read_line(&mut answer);
+    if answer.is_empty() {
+        sent.map_err(|e| e.to_string())?;
+    }
+    let n = read.map_err(|e| e.to_string())?;
     if n == 0 || !answer.ends_with('\n') {
         return Err("connection closed before a complete response".into());
     }
