@@ -133,7 +133,7 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 
 - [ ] S01.01 `rikuri-content`: encrypted blobs, per-deletion-unit DEK, key registry, materialize/forget lifecycle
 - [ ] S01.02 Canonical object families: project, source, source\_version, conversation, message, source\_span, idea, artifact, relation, version, tombstone
-- [ ] S01.03 Importer contract: source → validated candidates + provenance + hashes; parser cannot write canonical DB; all-or-nothing transaction
+- [x] S01.03 Importer contract: source → validated candidates + provenance + hashes; parser cannot write canonical DB; all-or-nothing transaction
 - [ ] S01.04 ChatGPT importer (minimum + representative + changed-schema fixtures)
 - [ ] S01.05 Markdown/Obsidian snapshot importer (links, frontmatter, Unicode/CJK)
 - [ ] S01.06 Project Registry + Resource Resolver with authoritative location and trust state (`untrusted_read` default)

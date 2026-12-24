@@ -16,5 +16,7 @@ pub mod health;
 pub mod kernel;
 pub mod keys;
 pub mod server;
+#[cfg(feature = "crash-injection")]
+pub mod test_importer;
 
 pub use kernel::{Idempotency, Kernel, KernelConfig, KernelError};

@@ -753,6 +753,7 @@ name = "rikuri-testkit"
 version = "0.1.0"
 dependencies = [
  "rikuri-domain",
+ "rikuri-import",
  "serde_json",
  "ulid",
 ]
@@ -766,6 +767,7 @@ dependencies = [
  "rikuri-api",
  "rikuri-content",
  "rikuri-domain",
+ "rikuri-import",
  "rikuri-knowledge",
  "rikuri-ledger",
  "rikuri-sources",

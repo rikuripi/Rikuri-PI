@@ -1,6 +1,6 @@
 # rikuri-import — Module Contract
 
-Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templates_v1.1.md#template-c--module-contract). Stage Plan item S01.03, first slice: the library. No real importer exists yet.
+Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templates_v1.1.md#template-c--module-contract). Stage Plan item S01.03, the library. `rikurid` runs importers through it (`import.run`). No real importer exists yet.
 
 ## Purpose
 

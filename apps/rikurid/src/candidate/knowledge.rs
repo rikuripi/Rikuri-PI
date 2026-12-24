@@ -11,7 +11,9 @@
 
 use std::collections::BTreeSet;
 
-use rikuri_domain::{ActorId, AnyId, ClaimId, ConceptId, DeletionUnitId, PrivacyClass, Timestamp};
+use rikuri_domain::{
+    ActorId, AnyId, ClaimId, ConceptId, DeletionUnitId, EventId, PrivacyClass, Timestamp,
+};
 use rikuri_knowledge::{
     self as knowledge, Alias, Claim, ClaimStatus, Concept, ConceptStatus, KnowledgeError, Node,
     Relation, RelationOrigin, RelationStatus, ReviewDecision, Space, SpaceScope,
@@ -149,14 +151,13 @@ pub(super) struct Effect {
 }
 
 impl Effect {
-    /// Compares the one event appended, the answer and the number of rows
-    /// changed with this effect.
-    pub(super) fn compare(
-        self,
+    /// Compares event `e`, which `caused_by` caused, with this effect.
+    pub(super) fn compare_event(
+        &self,
         owner: ActorId,
         e: &Event,
-        done: &Done<'_>,
-        answer: &Value,
+        key: &str,
+        caused_by: Option<EventId>,
         problems: &mut Vec<String>,
     ) {
         // Every field is listed, so one added to `Event` later fails to compile
@@ -172,14 +173,14 @@ impl Effect {
             project_id: None,
             task_id: None,
             run_id: None,
-            subject_ids: self.subjects,
-            input_refs: self.inputs,
-            result_refs: self.results,
+            subject_ids: self.subjects.clone(),
+            input_refs: self.inputs.clone(),
+            result_refs: self.results.clone(),
             security_decision_id: None,
             cost_record_id: None,
-            idempotency_key: Some(done.key.to_owned()),
-            caused_by: None,
-            metadata: object(self.metadata),
+            idempotency_key: Some(key.to_owned()),
+            caused_by,
+            metadata: object(self.metadata.clone()),
         };
         expect(
             problems,
@@ -187,8 +188,34 @@ impl Effect {
             &event,
             e,
         );
+    }
+
+    /// Compares the one event appended, the answer and the number of rows
+    /// changed with this effect.
+    pub(super) fn compare(
+        self,
+        owner: ActorId,
+        e: &Event,
+        done: &Done<'_>,
+        answer: &Value,
+        problems: &mut Vec<String>,
+    ) {
+        self.compare_event(owner, e, done.key, None, problems);
+        self.compare_answer(1, e.event_id, done, answer, problems);
+    }
+
+    /// Compares the answer of a command whose first event is `event_id`, and
+    /// the rows it changed besides its `events` events and its record.
+    pub(super) fn compare_answer(
+        self,
+        events: usize,
+        event_id: EventId,
+        done: &Done<'_>,
+        answer: &Value,
+        problems: &mut Vec<String>,
+    ) {
         let mut expected = object(self.answer);
-        expected.insert("event_id".into(), json!(e.event_id));
+        expected.insert("event_id".into(), json!(event_id));
         let expected = Value::Object(expected);
         if &expected != answer {
             problems.push(format!(
@@ -196,7 +223,7 @@ impl Effect {
                 differing(&expected, answer)
             ));
         }
-        let rows = self.rows + 1 + usize::from(done.recorded);
+        let rows = self.rows + events + usize::from(done.recorded);
         if u64::try_from(rows) != Ok(done.changes) {
             problems.push(format!(
                 "this command changes {rows} rows with its event and record, but {} rows changed",

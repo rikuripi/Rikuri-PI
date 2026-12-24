@@ -12,10 +12,10 @@ use rikuri_content::{ContentError, ContentStore};
 use rikuri_domain::{
     ActorId, AnyId, ConversationId, MessageId, PrivacyClass, SourceId, SourceVersionId, Timestamp,
 };
-use rikuri_ledger::{IdempotencyKey, IdempotencyRecord};
+use rikuri_ledger::{IdempotencyKey, IdempotencyRecord, NewEvent};
 use rikuri_sources::{
-    self as sources, MessageRole, NewMessage, NewSource, NewSpan, NewVersion, Opened, Reader,
-    SourceError, SourceKind, SourceVersion, SpanTarget, Writer,
+    self as sources, Message, MessageRole, NewMessage, NewSource, NewSpan, NewVersion, Opened,
+    Reader, Source, SourceError, SourceKind, SourceVersion, SpanTarget, Writer,
 };
 use rikuri_storage::Tx;
 use serde_json::{Map, Value, json};
@@ -34,7 +34,7 @@ pub(crate) struct Capture {
 }
 
 impl Capture {
-    fn new_version(&self, created_by: ActorId, now: Timestamp) -> NewVersion<'_> {
+    pub(crate) fn new_version(&self, created_by: ActorId, now: Timestamp) -> NewVersion<'_> {
         NewVersion {
             original: self.text.as_bytes(),
             title: self.title.as_deref(),
@@ -235,13 +235,7 @@ impl Kernel {
                 };
                 let (id, unit) = (made.source.id, made.source.deletion_unit_id);
                 e = self.new_event("source.captured", owner, key)?;
-                let mut subjects = vec![id.into(), unit.into(), made.version.id.into()];
-                subjects.extend(conversation.map(AnyId::from));
-                about(&mut e, subjects, vec![], texts(&made.version));
-                e.metadata = captured(&made.version);
-                e.metadata.insert("space_id".into(), json!(space_id));
-                e.metadata.insert("privacy_class".into(), json!(privacy));
-                e.metadata.insert("kind".into(), json!(kind));
+                about_captured(&mut e, &made.source, &made.version, conversation);
                 result = json!({"source_id": id, "deletion_unit_id": unit,
                                 "source_version_id": made.version.id,
                                 "conversation_id": conversation, "privacy_class": privacy});
@@ -249,9 +243,7 @@ impl Kernel {
             Write::Update { source, version } => {
                 let made = writer.capture_version(*source, &version.new_version(owner, now))?;
                 e = self.new_event("source.updated", owner, key)?;
-                let subjects = vec![(*source).into(), made.id.into()];
-                about(&mut e, subjects, vec![], texts(&made));
-                e.metadata = captured(&made);
+                about_updated(&mut e, &made);
                 result = json!({"source_id": source, "source_version_id": made.id,
                                 "ordinal": made.ordinal});
             }
@@ -273,17 +265,7 @@ impl Kernel {
                     created_by: owner,
                 })?;
                 e = self.new_event("message.added", owner, key)?;
-                about(
-                    &mut e,
-                    vec![made.id.into(), (*conversation).into(), (*found_in).into()],
-                    parent.iter().map(|p| (*p).into()).collect(),
-                    vec![made.content_id.into()],
-                );
-                e.metadata.insert("ordinal".into(), json!(made.ordinal));
-                e.metadata.insert("role".into(), json!(role));
-                if let Some(at) = sent_at {
-                    e.metadata.insert("sent_at".into(), json!(at));
-                }
+                about_message(&mut e, &made);
                 result = json!({"message_id": made.id, "conversation_id": conversation,
                                 "ordinal": made.ordinal});
             }
@@ -307,6 +289,53 @@ impl Kernel {
             result,
             events: vec![e],
         })
+    }
+}
+
+/// What `source.captured` says of a new source and its first version.
+pub(super) fn about_captured(
+    e: &mut NewEvent,
+    source: &Source,
+    version: &SourceVersion,
+    conversation: Option<ConversationId>,
+) {
+    let mut subjects = vec![
+        source.id.into(),
+        source.deletion_unit_id.into(),
+        version.id.into(),
+    ];
+    subjects.extend(conversation.map(AnyId::from));
+    about(e, subjects, vec![], texts(version));
+    e.metadata = captured(version);
+    e.metadata.insert("space_id".into(), json!(source.space_id));
+    e.metadata
+        .insert("privacy_class".into(), json!(source.privacy_class));
+    e.metadata.insert("kind".into(), json!(source.kind));
+}
+
+/// What `source.updated` says of a later version.
+pub(super) fn about_updated(e: &mut NewEvent, version: &SourceVersion) {
+    let subjects = vec![version.source_id.into(), version.id.into()];
+    about(e, subjects, vec![], texts(version));
+    e.metadata = captured(version);
+}
+
+/// What `message.added` says of a message.
+pub(super) fn about_message(e: &mut NewEvent, m: &Message) {
+    about(
+        e,
+        vec![
+            m.id.into(),
+            m.conversation_id.into(),
+            m.source_version_id.into(),
+        ],
+        m.parent.iter().map(|p| (*p).into()).collect(),
+        vec![m.content_id.into()],
+    );
+    e.metadata.insert("ordinal".into(), json!(m.ordinal));
+    e.metadata.insert("role".into(), json!(m.role));
+    if let Some(at) = m.sent_at {
+        e.metadata.insert("sent_at".into(), json!(at));
     }
 }
 

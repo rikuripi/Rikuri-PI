@@ -134,3 +134,32 @@ fn a_text_that_does_not_fit_one_request_exits_3() {
     assert_eq!(answer["error"]["code"], "invalid_request");
     assert!(!answer.to_string().contains("xxx"), "the text was echoed");
 }
+
+/// An export the CLI cannot read, or that is too large, is refused before
+/// anything is sent: there is no daemon here.
+#[test]
+fn an_export_that_cannot_be_sent_exits_3() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("nobody-listens.sock");
+    let large = dir.path().join("large");
+    // sparse: it takes no space on disk
+    let file = std::fs::File::create(&large).unwrap();
+    file.set_len(rikuri_api::payload::MAX_PAYLOAD_BYTES as u64 + 1)
+        .unwrap();
+    let missing = dir.path().join("missing");
+    for (path, why) in [(&missing, "cannot read"), (&large, "bytes")] {
+        let args = [
+            "--socket",
+            socket.to_str().unwrap(),
+            "import",
+            "toychat",
+            path.to_str().unwrap(),
+        ];
+        let out = rikuri(&args).unwrap();
+        assert_eq!(out.status.code(), Some(3), "{path:?}");
+        let answer = envelope(&out).unwrap();
+        assert_eq!(answer["error"]["code"], "invalid_request");
+        let message = answer["error"]["message"].as_str().unwrap();
+        assert!(message.contains(why), "{message}");
+    }
+}

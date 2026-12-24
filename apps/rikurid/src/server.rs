@@ -1,7 +1,8 @@
-//! The local socket server: one JSON request line per connection, one JSON
-//! response line back (`rikuri-api`). The socket lives in an owner-only
-//! directory and is itself owner-only. Requests are logged by command and
-//! outcome only, never by parameters, which can hold owner content.
+//! The local socket server: one JSON request line per connection, then its
+//! payload if it announces one, and one JSON response line back
+//! (`rikuri-api`). The socket lives in an owner-only directory and is itself
+//! owner-only. Requests are logged by command and outcome only, never by
+//! parameters, which can hold owner content.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -110,16 +111,23 @@ fn handle_connection(kernel: &Kernel, stream: UnixStream, log: &mut dyn Write) -
     stream.set_read_timeout(Some(REQUEST_TIMEOUT))?;
     let writer = stream.try_clone()?;
     let limit = u64::try_from(MAX_REQUEST_BYTES + 1).unwrap_or(u64::MAX);
-    let mut reader = BufReader::new(stream.take(limit));
+    let mut reader = BufReader::new(stream);
     let mut line = String::new();
-    let read = reader.read_line(&mut line);
+    let read = (&mut reader).take(limit).read_line(&mut line);
     let response = match read {
         Ok(_) if !line.ends_with('\n') => refuse(format!(
             "request must be one JSON line of at most {MAX_REQUEST_BYTES} bytes"
         )),
         Ok(_) => match serde_json::from_str::<Request>(line.trim_end()) {
             Ok(req) => {
-                let response = kernel.handle(&req);
+                // refused before any of the payload is read
+                let response = match req.payload_len() {
+                    Ok(n) => match payload(&mut reader, n) {
+                        Ok(payload) => kernel.handle_with(&req, &payload),
+                        Err(e) => Response::failure(req.request_id.clone(), e),
+                    },
+                    Err(e) => Response::failure(req.request_id.clone(), e),
+                };
                 // the command name is client text: escaped and bounded so it
                 // cannot forge or flood log lines
                 log_outcome(log, &bounded(&req.command), &response);
@@ -139,10 +147,34 @@ fn handle_connection(kernel: &Kernel, stream: UnixStream, log: &mut dyn Write) -
     send(writer, &response)
 }
 
-/// Logs a request by command and outcome only, never by parameters.
+/// Reads the `n` bytes a request announced. They are held in memory as they
+/// come, so announcing many costs nothing.
+fn payload(reader: &mut impl Read, n: usize) -> Result<Vec<u8>, ApiError> {
+    let mut bytes = vec![];
+    let limit = u64::try_from(n).unwrap_or(u64::MAX);
+    let read = reader.take(limit).read_to_end(&mut bytes);
+    match read {
+        Ok(got) if got == n => Ok(bytes),
+        Ok(got) => Err(format!("ended after {got} of {n} bytes")),
+        Err(e) => Err(format!("could not be read: {}", bounded(&e.to_string()))),
+    }
+    .map_err(|why| ApiError::new(ErrorCode::InvalidRequest, format!("the payload {why}")))
+}
+
+/// Logs a request by command and outcome only, never by parameters. A refused
+/// export also names its importer, code and item (Architecture §41.7): all
+/// of them fixed words of the program or a number.
 fn log_outcome(log: &mut dyn Write, command: &str, response: &Response) {
     let outcome = response.error.as_ref().map_or("ok", |e| e.code.as_str());
-    let _ = writeln!(log, "rikurid: {command} -> {outcome}");
+    let details = response.error.as_ref().map(|e| &e.details);
+    let of = |field: &str| details.and_then(|d| d.get(field)).filter(|v| !v.is_null());
+    let word = |field: &str| of(field).and_then(|v| v.as_str());
+    let mut why = String::new();
+    if let (Some(importer), Some(code)) = (word("importer"), word("import")) {
+        let item = of("item").map(|i| format!(" at item {i}"));
+        why = format!(" ({importer}: {code}{})", item.unwrap_or_default());
+    }
+    let _ = writeln!(log, "rikurid: {command} -> {outcome}{why}");
 }
 
 fn send(mut writer: UnixStream, response: &Response) -> io::Result<()> {

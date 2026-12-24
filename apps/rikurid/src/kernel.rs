@@ -19,6 +19,7 @@ use rikuri_domain::{
     ActorId, Clock, DeletionUnitId, EventId, ExecutionIntent, IdSource, PrivacyClass, ProjectId,
     ProjectTrust, RiskClass, RunId, TaskId, Timestamp, bounded,
 };
+use rikuri_import::Importer;
 use rikuri_ledger::{
     EventStatus, EventType, IdempotencyCheck, IdempotencyKey, IdempotencyRecord, LedgerError,
     NewEvent,
@@ -34,6 +35,7 @@ use crate::entities::{Owner, Project, Run, RunStatus, Task, TaskStatus};
 use crate::health::{self, ComponentHealth, ConsistencyReport};
 
 pub(crate) mod content;
+pub(crate) mod imports;
 pub(crate) mod knowledge;
 pub(crate) mod sources;
 pub use content::{blob_dir, master_key_path};
@@ -75,6 +77,7 @@ pub(crate) fn migrations() -> &'static [&'static Migrations] {
         &rikuri_knowledge::MIGRATIONS,
         &rikuri_content::MIGRATIONS,
         &rikuri_sources::MIGRATIONS,
+        &rikuri_sources::IMPORT_MIGRATIONS,
     ]
 }
 
@@ -94,6 +97,7 @@ enum Asked<'a> {
     Knowledge(&'a Write),
     Content(&'a ContentStore, &'a content::Write),
     Sources(&'a ContentStore, &'a sources::Write),
+    Import(&'a ContentStore, &'a imports::Run<'a>),
 }
 
 /// The rows such a command names as they were before it ran, read here so its
@@ -111,6 +115,11 @@ enum Before<'a> {
         &'a sources::Write,
         Box<crate::candidate::SourceBefore>,
     ),
+    Import(
+        &'a ContentStore,
+        &'a imports::Run<'a>,
+        crate::candidate::ImportBefore,
+    ),
 }
 
 impl<'a> Asked<'a> {
@@ -125,6 +134,9 @@ impl<'a> Asked<'a> {
             }
             Asked::Sources(c, w) => {
                 Before::Sources(c, w, Box::new(crate::candidate::SourceBefore::read(tx, w)?))
+            }
+            Asked::Import(c, run) => {
+                Before::Import(c, run, crate::candidate::ImportBefore::read(tx, c, run)?)
             }
         })
     }
@@ -141,6 +153,9 @@ impl<'a> Asked<'a> {
             Asked::Sources(c, w) if !sources::same_words(tx, c, record, w)? => {
                 Err(idempotency_conflict(record))
             }
+            Asked::Import(c, run) if !imports::same_export(tx, c, record, run)? => {
+                Err(idempotency_conflict(record))
+            }
             _ => Ok(()),
         }
     }
@@ -151,7 +166,8 @@ impl<'a> Asked<'a> {
         let words = match self {
             Asked::Content(..) => content::WORDS,
             Asked::Sources(..) => sources::WORDS,
-            Asked::Task | Asked::Knowledge(_) => &[],
+            // an import's words are its payload, which is not a parameter
+            Asked::Task | Asked::Knowledge(_) | Asked::Import(..) => &[],
         };
         rikuri_ledger::request_hash(command, &content::without(words, params))
     }
@@ -173,6 +189,7 @@ fn idempotency_conflict(record: &IdempotencyRecord) -> Fail {
 pub struct Kernel {
     store: Store,
     content: content::Service,
+    importers: Vec<Box<dyn Importer>>,
     ids: Box<dyn IdSource>,
     crash: Box<dyn CrashHook>,
     idempotency: Idempotency,
@@ -306,6 +323,8 @@ impl Kernel {
         let kernel = Kernel {
             store,
             content,
+            // the first real one is S01.04's
+            importers: vec![],
             ids: config.ids,
             crash: config.crash,
             idempotency: config.idempotency,
@@ -320,8 +339,13 @@ impl Kernel {
 
     /// The in-process adapter: one request in, one response out.
     pub fn handle(&self, req: &Request) -> Response {
+        self.handle_with(req, &[])
+    }
+
+    /// As [`Kernel::handle`], with the bytes that followed the request.
+    pub fn handle_with(&self, req: &Request, payload: &[u8]) -> Response {
         let rid = req.request_id.clone();
-        match self.dispatch(req) {
+        match self.dispatch(req, payload) {
             Ok(applied) => {
                 let mut response = Response::success(rid, applied.result);
                 response.replayed = applied.replayed;
@@ -341,7 +365,7 @@ impl Kernel {
         }
     }
 
-    fn dispatch(&self, req: &Request) -> Result<Applied, Fail> {
+    fn dispatch(&self, req: &Request, payload: &[u8]) -> Result<Applied, Fail> {
         if req.v != ENVELOPE_VERSION {
             return Err(ApiError::new(
                 ErrorCode::UnsupportedEnvelopeVersion,
@@ -359,6 +383,14 @@ impl Kernel {
         {
             return Err(invalid(format!(
                 "request_id is longer than {MAX_REQUEST_ID_CHARS} characters"
+            ))
+            .into());
+        }
+        let announced = req.payload_len()?;
+        if announced != payload.len() {
+            return Err(invalid(format!(
+                "the payload is {} bytes, not the {announced} announced",
+                payload.len()
             ))
             .into());
         }
@@ -452,6 +484,7 @@ impl Kernel {
             command::MESSAGE_LIST => self.read(req, sources::list_messages),
             command::MESSAGE_SHOW => self.read_texts(req, sources::show_message),
             command::SPAN_SHOW => self.read_texts(req, sources::show_span),
+            command::IMPORT_RUN => self.import(req, payload),
             command::SPACE_SHOW => self.read(req, |tx, _: &NoParams| knowledge::show_space(tx)),
             command::CONCEPT_SHOW => self.read(req, knowledge::show_concept),
             command::CONCEPT_FIND => self.read(req, knowledge::find_concepts),
@@ -734,6 +767,14 @@ impl Kernel {
                         tx,
                         content,
                         write,
+                        before,
+                        &done,
+                        &planned.result,
+                    )?,
+                    Before::Import(content, run, before) => crate::candidate::check_import(
+                        tx,
+                        content,
+                        run,
                         before,
                         &done,
                         &planned.result,
@@ -1079,6 +1120,7 @@ impl Kernel {
                 "knowledge": tx.schema_version("knowledge")?,
                 "content": tx.schema_version("content")?,
                 "sources": tx.schema_version("sources")?,
+                "imports": tx.schema_version("imports")?,
             }
         }))
     }
@@ -1330,6 +1372,8 @@ pub(crate) mod plant {
 
     type Planted = Box<dyn Fn(&Tx<'_>)>;
 
+    type Change = Box<dyn Fn(&mut rikuri_sources::ImportRequest)>;
+
     type Alteration = Box<dyn Fn(&Tx<'_>, &mut Planned)>;
 
     thread_local! {
@@ -1339,6 +1383,7 @@ pub(crate) mod plant {
             const { RefCell::new(None) };
         static SWAPPED_SOURCES: RefCell<Option<super::sources::Write>> =
             const { RefCell::new(None) };
+        static CHANGED_IMPORT: RefCell<Option<Change>> = const { RefCell::new(None) };
         static ALTERED: RefCell<Option<Alteration>> = const { RefCell::new(None) };
     }
 
@@ -1369,6 +1414,22 @@ pub(crate) mod plant {
         SWAPPED_SOURCES.with(|s| s.borrow().clone())
     }
 
+    /// The next import plans carry out a request changed by `f`.
+    pub(crate) fn change_import(f: impl Fn(&mut rikuri_sources::ImportRequest) + 'static) {
+        CHANGED_IMPORT.with(|c| *c.borrow_mut() = Some(Box::new(f)));
+    }
+
+    pub(crate) fn changed_import(
+        mut request: rikuri_sources::ImportRequest,
+    ) -> rikuri_sources::ImportRequest {
+        CHANGED_IMPORT.with(|c| {
+            if let Some(f) = c.borrow().as_ref() {
+                f(&mut request);
+            }
+        });
+        request
+    }
+
     /// The next plans are changed by `f` before their events are appended.
     pub(crate) fn alter(f: impl Fn(&Tx<'_>, &mut Planned) + 'static) {
         ALTERED.with(|a| *a.borrow_mut() = Some(Box::new(f)));
@@ -1392,6 +1453,7 @@ pub(crate) mod plant {
         SWAPPED.with(|s| *s.borrow_mut() = None);
         SWAPPED_CONTENT.with(|s| *s.borrow_mut() = None);
         SWAPPED_SOURCES.with(|s| *s.borrow_mut() = None);
+        CHANGED_IMPORT.with(|c| *c.borrow_mut() = None);
         ALTERED.with(|a| *a.borrow_mut() = None);
     }
 
@@ -1408,6 +1470,8 @@ pub(crate) mod plant {
 
 #[cfg(test)]
 mod content_check_tests;
+#[cfg(test)]
+mod imports_check_tests;
 #[cfg(test)]
 mod knowledge_check_tests;
 #[cfg(test)]

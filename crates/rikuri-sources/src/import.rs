@@ -10,8 +10,9 @@ use rikuri_domain::{
     SourceVersionId, SpaceId, Timestamp,
 };
 use rikuri_import::{Body, Candidate, CandidateMessage, Checked};
-use rikuri_storage::rusqlite::params;
-use rikuri_storage::{Migration, Migrations};
+use rikuri_knowledge::SpaceScope;
+use rikuri_storage::rusqlite::{Row, params};
+use rikuri_storage::{Migration, Migrations, Tx};
 use serde::Serialize;
 
 use crate::ops::parsed;
@@ -158,7 +159,8 @@ impl Writer<'_, '_> {
             captured_at: request.captured_at,
             created_by: request.created_by,
         };
-        match self.known(request.space_id, checked.kind(), &candidate.external_id)? {
+        let reader = self.reader();
+        match reader.find_import(request.space_id, checked.kind(), &candidate.external_id)? {
             Some(source) if source.forgotten_at.is_none() => {
                 self.import_known(request, &source, candidate, &version)
             }
@@ -175,43 +177,6 @@ impl Writer<'_, '_> {
                 self.import_new(request, class, checked.kind(), candidate, &version)
             }
         }
-    }
-
-    /// The source imported under this external ID: the live one, or else
-    /// the one forgotten last.
-    fn known(
-        &self,
-        space: SpaceId,
-        kind: SourceKind,
-        external_id: &str,
-    ) -> Result<Option<Source>, SourceError> {
-        let Some(mark) = self
-            .content
-            .mark(self.tx, space, &marked(kind, external_id))?
-        else {
-            return Ok(None);
-        };
-        let mut stmt = self.tx.prepare(
-            "SELECT i.source_id FROM source_identity i
-                 JOIN source USING (source_id) JOIN content_unit u USING (deletion_unit_id)
-             WHERE i.space_id = ?1 AND i.mark = ?2
-             ORDER BY u.forgotten_at_ms IS NOT NULL, i.source_id DESC LIMIT 1",
-        )?;
-        let mut rows = stmt.query(params![space.to_string(), mark])?;
-        let Some(row) = rows.next()? else {
-            return Ok(None);
-        };
-        let source = get_source(self.tx, self.scope, parsed(row, "source_id")?)?;
-        if source.forgotten_at.is_none() {
-            let stored = self.reader().read_external_id(source.id)?;
-            if stored.is_none_or(|id| id.bytes() != external_id.as_bytes()) {
-                return Err(SourceError::Corrupt(format!(
-                    "the mark and the external ID of {} do not agree",
-                    source.id
-                )));
-            }
-        }
-        Ok(Some(source))
     }
 
     fn import_new(
@@ -365,19 +330,101 @@ impl Writer<'_, '_> {
 }
 
 impl Reader<'_, '_> {
+    /// The source imported under this external ID: the live one, or else
+    /// the one forgotten last.
+    pub fn find_import(
+        &self,
+        space: SpaceId,
+        kind: SourceKind,
+        external_id: &str,
+    ) -> Result<Option<Source>, SourceError> {
+        let Some(mark) = self
+            .content
+            .mark(self.tx, space, &marked(kind, external_id))?
+        else {
+            return Ok(None);
+        };
+        let mut stmt = self.tx.prepare(
+            "SELECT i.source_id FROM source_identity i
+                 JOIN source USING (source_id) JOIN content_unit u USING (deletion_unit_id)
+             WHERE i.space_id = ?1 AND i.mark = ?2
+             ORDER BY u.forgotten_at_ms IS NOT NULL, i.source_id DESC LIMIT 1",
+        )?;
+        let mut rows = stmt.query(params![space.to_string(), mark])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let source = get_source(self.tx, self.scope, parsed(row, "source_id")?)?;
+        if source.forgotten_at.is_none() {
+            let stored = self.read_external_id(source.id)?;
+            if stored.is_none_or(|id| id.bytes() != external_id.as_bytes()) {
+                return Err(SourceError::Corrupt(format!(
+                    "the mark and the external ID of {} do not agree",
+                    source.id
+                )));
+            }
+        }
+        Ok(Some(source))
+    }
+
     /// What the source's own program calls it, or `None` if it was not
     /// imported.
     pub fn read_external_id(&self, id: SourceId) -> Result<Option<Opened>, SourceError> {
         let source = get_source(self.tx, self.scope, id)?;
-        let mut stmt = self
-            .tx
-            .prepare("SELECT external_content_id FROM source_identity WHERE source_id = ?1")?;
-        let mut rows = stmt.query(params![id.to_string()])?;
-        let Some(row) = rows.next()? else {
-            return Ok(None);
-        };
-        let content: ContentId = parsed(row, "external_content_id")?;
-        self.opened(&source, content, source.created_by, Origin::Imported)
-            .map(Some)
+        identity(self.tx, self.scope, id)?
+            .map(|i| {
+                self.opened(
+                    &source,
+                    i.external_content_id,
+                    source.created_by,
+                    Origin::Imported,
+                )
+            })
+            .transpose()
     }
+}
+
+/// Where an imported source keeps its external ID. The mark is left out: it
+/// outlives a forget, and must not be copied to where it cannot be erased.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SourceIdentity {
+    pub source_id: SourceId,
+    pub space_id: SpaceId,
+    pub external_content_id: ContentId,
+}
+
+const IDENTITIES: &str = "SELECT source_id, space_id, external_content_id FROM source_identity";
+
+fn identity_row(row: &Row<'_>) -> Result<SourceIdentity, SourceError> {
+    Ok(SourceIdentity {
+        source_id: parsed(row, "source_id")?,
+        space_id: parsed(row, "space_id")?,
+        external_content_id: parsed(row, "external_content_id")?,
+    })
+}
+
+/// The identity of a source, or `None` if it was not imported.
+pub fn identity(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    id: SourceId,
+) -> Result<Option<SourceIdentity>, SourceError> {
+    get_source(tx, scope, id)?;
+    let mut stmt = tx.prepare(&format!("{IDENTITIES} WHERE source_id = ?1"))?;
+    let mut rows = stmt.query(params![id.to_string()])?;
+    rows.next()?.map(identity_row).transpose()
+}
+
+/// Gives every identity of every space to `each`, as [`crate::audit`] does
+/// for the tables of the `sources` component.
+pub fn audit_identities(
+    tx: &Tx<'_>,
+    mut each: impl FnMut(SourceIdentity),
+) -> Result<(), SourceError> {
+    let mut stmt = tx.prepare(IDENTITIES)?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        each(identity_row(row)?);
+    }
+    Ok(())
 }

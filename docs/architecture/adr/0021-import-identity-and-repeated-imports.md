@@ -1,6 +1,6 @@
 # ADR-0021: Import identity and repeated imports
 
-Status: Proposed 2026-12-23. The owner decided section 3 the same day (decision card, "Keep it forgotten"). The rest is accepted by the owner merging the pull request that adds it. Corrected 2026-12-24 after an independent review: PR 114 merged an earlier wording, in which one switch brought back every forgotten chat in an export and a message's time only broke ties between equal messages. The owner merging the follow-up pull request accepts the text below.
+Status: Proposed 2026-12-23. The owner decided section 3 the same day (decision card, "Keep it forgotten"). The rest is accepted by the owner merging the pull request that adds it. Corrected 2026-12-24 after an independent review: PR 114 merged an earlier wording, in which one switch brought back every forgotten chat in an export and a message's time only broke ties between equal messages. The owner merging the follow-up pull request accepts the text below. Section 5 was added 2026-12-24 with the command in `rikurid`; the owner merging that pull request accepts it.
 Date: 2026-12-23
 Owners: Henry Chen (product owner, accepts); Stage 01 implementer
 Related requirements/tests: Stage Plan S01.03, S01.12, T01.01–T01.05, T01.09, T01.16; Architecture §20.1, §20.3.1, §41.7; F2; [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md) §7, [ADR 0020](0020-content-encryption-and-crypto-shredding.md) §2
@@ -65,7 +65,23 @@ What the mark reveals: with a copy of the home and its master key, someone who a
 
 S01.03 asks for hashes. They are the keyed mark (identity) and the BLAKE3 hash of each ciphertext that `rikuri-content` already keeps (integrity). A plain hash of the original is not stored, for the reason in ADR 0020 §2.
 
+### 5. How an export reaches the daemon, and what is recorded
+
+- **The client sends the bytes.** `import.run` is followed by the export's files, up to 512 MiB. The daemon opens no path a client names: it may run under its own account, and a client must not be able to use it to read files. A path in an export is only a name.
+- **One event for the import, which causes the others.** `import.completed` says which importer ran, the class, the time and the counts. Each new source, external ID, version and message has its own event that names the import as its cause. The replay requires exactly as many of them as the import says, so a lost or an added one is found.
+- **The mark is not in the ledger,** which cannot be edited. The ledger says only that a source has an external ID, and in which encrypted item. So the marks can still be erased (see "Rollback").
+- **The answer lists what stays forgotten, with the title the export gives it.** Without a title nobody could tell which source to bring back. The titles go to the client only: they are neither stored nor logged.
+- **A retry must bring the same export.** No hash of it is kept. Instead, each chat or note of the retry must be stored exactly as it is there, in some version, or be forgotten since, and there must be as many as the first time. Otherwise it is a conflict.
+- A refused import names the importer, its stable code and the item's place, in the answer and in the log.
+
+Options not chosen: a path that the daemon opens (above); one request for each chat, which could not be all or nothing; one event that lists everything, which has no bound and would need a second way to check every row.
+
 ## Consequences
+
+- The daemon answers nothing else while an import runs, and holds the whole export in memory.
+- Because the ledger does not hold the marks, the replay cannot tell that one was altered by another program that edits the database file. The next import then takes that chat for a new one, also if it had been forgotten.
+- A retry is refused as a conflict, although it brings the same export, if a chat its first run skipped as forgotten was since brought back with other words. Nothing is written then.
+- For a chat that is forgotten when the retry comes, only its presence is compared, since its words are gone.
 
 - Each imported source costs one more small encrypted file, for its ID.
 - A program that gives a chat a new ID in a later export makes a new source. Nothing merges the two.
@@ -81,7 +97,7 @@ High-risk: private data, and a trace that outlives a forget. Controls: the mark 
 
 ## Data / migration impact
 
-One new component, `imports`, with one table. Nothing registers it yet, so no home changes.
+One new component, `imports`, with one table. `rikurid` registers it since 2026-12-24, so every home it opens gains the empty table, and version 1 is frozen. After its first import a home is one-way: an earlier build does not know the events and refuses to write there.
 
 ## Rollback or reversal path
 
@@ -89,5 +105,5 @@ Before anything is imported: revert. To give up section 3 later, erase the marks
 
 ## Follow-up tests
 
-- Through `rikurid`: events, crash points, and a real export imported twice (T01.02).
+- A real export imported twice (T01.02), with S01.04.
 - With backups: a restore keeps the marks, and a forget made after the backup is applied before the next import (T01.10).

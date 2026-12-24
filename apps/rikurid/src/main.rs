@@ -18,6 +18,13 @@ fn main() -> ExitCode {
         let _ = writeln!(std::io::stdout(), "{USAGE}");
         return ExitCode::SUCCESS;
     }
+    // a panic's message can quote what was being read, so only its place is
+    // logged
+    std::panic::set_hook(Box::new(|p| {
+        let place = p.location().map(ToString::to_string);
+        let place = place.unwrap_or_else(|| "an unknown place".into());
+        let _ = writeln!(std::io::stderr(), "rikurid: internal failure at {place}");
+    }));
     let mut err = std::io::stderr();
     match run(&mut err) {
         Ok(()) => ExitCode::SUCCESS,
@@ -45,6 +52,8 @@ fn run(log: &mut dyn Write) -> Result<(), String> {
         },
     )
     .map_err(|e| format!("cannot open {}: {e}", home.display()))?;
+    #[cfg(feature = "crash-injection")]
+    let kernel = kernel.with_importers(vec![Box::new(rikurid::test_importer::Lines)]);
     let report = kernel.check_consistency();
     if !report.problems.is_empty() {
         let _ = writeln!(

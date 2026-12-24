@@ -13,6 +13,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use rikuri_api::command;
+use rikuri_api::payload::{self, PayloadFile};
 use rikuri_api::{ApiError, ErrorCode, Request, Response};
 use rikuri_domain::{IdSource, SystemIdSource};
 use serde_json::{Value, json};
@@ -73,6 +74,25 @@ enum Command {
     /// Spans: exact passages of a message or source.
     #[command(subcommand)]
     Span(SpanCommand),
+    /// Import an export: all of its chats or notes, or none.
+    Import {
+        /// The importer, for example chatgpt.
+        importer: String,
+        /// The file of the export.
+        file: PathBuf,
+        /// When the export was made, in milliseconds since 1970 UTC (default: now).
+        #[arg(long, allow_negative_numbers = true)]
+        captured_at_ms: Option<i64>,
+        /// normal, private, local_only or secret (default: local_only).
+        #[arg(long)]
+        privacy: Option<String>,
+        /// A forgotten source to bring back: its ID, as an import listed it.
+        /// Can be given more than once.
+        #[arg(long)]
+        bring_back: Vec<String>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
     /// Send a request envelope read from standard input, unchanged.
     Raw,
 }
@@ -483,8 +503,8 @@ fn main() -> ExitCode {
         Some(s) => Ok(s.clone()),
         None => rikuri_home(cli.home.clone()).map(|h| h.join("run").join("rikurid.sock")),
     };
-    let response = match (socket, request(&cli.command)) {
-        (Ok(socket), Ok(req)) => rikuri_api::client::send(&socket, &req),
+    let response = match (socket, message_for(&cli.command)) {
+        (Ok(socket), Ok((req, payload))) => rikuri_api::client::send_with(&socket, &req, &payload),
         (Err(message), _) | (_, Err(message)) => {
             Response::failure(None, ApiError::new(ErrorCode::InvalidRequest, message))
         }
@@ -522,6 +542,44 @@ fn key(given: &Option<String>) -> Result<String, String> {
         "rikuri: idempotency key {k} (to retry safely, rerun with --idempotency-key {k})"
     );
     Ok(k)
+}
+
+/// The request, and the bytes that follow it: only an import has any.
+fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>), String> {
+    let Command::Import {
+        importer,
+        file,
+        captured_at_ms,
+        privacy,
+        bring_back,
+        idempotency_key,
+    } = cmd
+    else {
+        return Ok((request(cmd)?, vec![]));
+    };
+    let bytes = read_export(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    let name = file.file_name().and_then(|n| n.to_str());
+    let export = PayloadFile {
+        path: name.ok_or("the file's name is not text")?.to_owned(),
+        bytes: &bytes,
+    };
+    let payload = payload::join(&[export]).map_err(|e| e.message)?;
+    let params = json!({"importer": importer, "captured_at": captured_at_ms,
+                        "privacy_class": privacy,
+                        "bring_back": (!bring_back.is_empty()).then_some(bring_back)});
+    let mut req = write(command::IMPORT_RUN, params, idempotency_key)?;
+    req.payload_bytes = Some(u64::try_from(payload.len()).map_err(|e| e.to_string())?);
+    Ok((req, payload))
+}
+
+/// All of a file, or enough of one that is too large for the daemon to say so.
+fn read_export(file: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    let mut bytes = vec![];
+    let limit = u64::try_from(payload::MAX_PAYLOAD_BYTES).unwrap_or(u64::MAX);
+    std::fs::File::open(file)?
+        .take(limit)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn request(cmd: &Command) -> Result<Request, String> {
@@ -589,6 +647,7 @@ fn request(cmd: &Command) -> Result<Request, String> {
         Command::Source(c) => source(c),
         Command::Message(c) => message(c),
         Command::Span(c) => span(c),
+        Command::Import { .. } => Err("an import needs its payload".into()),
         Command::Raw => {
             let text = stdin("the request")?;
             serde_json::from_str(text.trim())
