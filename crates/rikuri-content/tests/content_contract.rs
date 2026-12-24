@@ -1116,3 +1116,37 @@ fn a_large_key_table_never_holds_a_second_copy_either() {
         assert_eq!(found, expected, "key {i}");
     }
 }
+
+/// ADR 0021: a mark recognises the same bytes in the same space, and only
+/// with the key.
+#[test]
+fn a_mark_depends_on_the_bytes_the_space_and_the_key() {
+    let w = world();
+    let mark = |content: &ContentStore, space, what: &[u8]| {
+        w.store.read(|tx| content.mark(tx, space, what)).unwrap()
+    };
+    assert_eq!(mark(&w.content, w.space, b"id"), None, "no key yet");
+    let first = w.unit();
+    w.put(first, b"text");
+    let id = mark(&w.content, w.space, b"id").unwrap();
+    assert_eq!(mark(&w.content, w.space, b"id"), Some(id));
+    assert_ne!(mark(&w.content, w.space, b"ie"), Some(id));
+    assert_ne!(id, *blake3::hash(b"id").as_bytes());
+
+    // the same after a forget and after a restart
+    w.forget(first);
+    let same = ContentStore::open(&blobs(&w.dir), SecretKey::from_bytes([7; 32])).unwrap();
+    assert_eq!(mark(&same, w.space, b"id"), Some(id));
+
+    // another space, and another key
+    let other = SpaceId::generate(&w.ids).unwrap();
+    assert_eq!(mark(&w.content, other, b"id"), None);
+    let mut new = w.new_in(w.unit());
+    new.space_id = other;
+    w.try_put(&new, b"text").unwrap();
+    let elsewhere = mark(&w.content, other, b"id").unwrap();
+    assert_ne!(elsewhere, id);
+    let wrong = ContentStore::open(&blobs(&w.dir), SecretKey::from_bytes([8; 32])).unwrap();
+    let e = w.store.read(|tx| wrong.mark(tx, w.space, b"id"));
+    assert!(matches!(e, Err(ContentError::WrongMasterKey)), "{e:?}");
+}

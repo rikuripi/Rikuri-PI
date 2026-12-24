@@ -9,11 +9,13 @@
 //! for the Module Contract.
 
 mod error;
+mod import;
 mod model;
 mod ops;
 mod schema;
 
 pub use error::SourceError;
+pub use import::*;
 pub use model::*;
 pub use ops::*;
 pub use schema::MIGRATIONS;

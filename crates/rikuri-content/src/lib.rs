@@ -40,6 +40,9 @@ use files::BlobDir;
 /// memory (ADR 0020, Consequences).
 pub const MAX_CONTENT_BYTES: usize = 64 * 1024 * 1024;
 
+/// The length of a [`ContentStore::mark`].
+pub const MARK_BYTES: usize = 32;
+
 /// The stored format this build writes: XChaCha20-Poly1305, whole item.
 const FORMAT: i64 = 1;
 
@@ -486,6 +489,26 @@ impl ContentStore {
     pub fn check_files(&self, key_file: &Path) -> Result<(), ContentError> {
         key_file::check(key_file, &self.master)?;
         self.files.check()
+    }
+
+    /// A keyed fingerprint of `what` in `space`: the same bytes give the same
+    /// mark, and without the space's key a mark can be neither made nor
+    /// matched to a guess. It outlives a forget, so mark only what may be
+    /// recognised afterwards (ADR 0021). `None` while the space has no key,
+    /// so nothing in it was ever marked.
+    pub fn mark(
+        &self,
+        tx: &Tx<'_>,
+        space: SpaceId,
+        what: &[u8],
+    ) -> Result<Option<[u8; MARK_BYTES]>, ContentError> {
+        Ok(self.space_key(tx, space)?.map(|space_key| {
+            let key = SecretKey(blake3::derive_key(
+                "rikuri-content 2026-12-23 space mark v1",
+                space_key.as_bytes(),
+            ));
+            *blake3::keyed_hash(key.as_bytes(), what).as_bytes()
+        }))
     }
 
     /// The unit's row. An intact unit of another space answers as not found.

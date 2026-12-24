@@ -13,6 +13,7 @@ pub mod id;
 pub mod privacy;
 pub mod risk;
 pub mod schema;
+pub mod source;
 pub mod time;
 pub mod trust;
 mod wire;
@@ -28,6 +29,9 @@ pub use id::{
 pub use privacy::{ExecutionIntent, PrivacyClass};
 pub use risk::RiskClass;
 pub use schema::SchemaVersion;
+pub use source::{
+    MAX_IMPORTER_CHARS, MAX_TITLE_CHARS, MessageRole, SourceKind, is_importer_tag, is_title,
+};
 pub use time::{Clock, SystemClock, Timestamp};
 pub use trust::ProjectTrust;
 pub use wire::{UnknownVariant, bounded};

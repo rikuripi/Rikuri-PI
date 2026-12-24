@@ -9,6 +9,7 @@ use rikuri_content::{ContentError, ContentStore, NewContent};
 use rikuri_domain::{
     ActorId, ContentId, ContentRef, ConversationId, DeletionUnitId, IdSource, MessageId, Origin,
     PrivacyClass, Provenance, SourceId, SourceSpanId, SourceVersionId, SpaceId, Timestamp, bounded,
+    is_importer_tag, is_title,
 };
 use rikuri_knowledge::SpaceScope;
 use rikuri_storage::Tx;
@@ -25,7 +26,7 @@ const TEXT_LOCATOR: i64 = 1;
 
 // ------------------------------------------------------------ decoding
 
-fn parsed<T>(r: &Row<'_>, column: &str) -> Result<T, SourceError>
+pub(crate) fn parsed<T>(r: &Row<'_>, column: &str) -> Result<T, SourceError>
 where
     T: FromStr,
     T::Err: Display,
@@ -380,32 +381,27 @@ pub struct Writer<'a, 'c> {
 }
 
 fn check_version(new: &NewVersion<'_>) -> Result<(), SourceError> {
-    if let Some(title) = new.title {
-        let chars = title.chars().count();
-        if chars == 0 || chars > MAX_TITLE_CHARS {
-            return Err(SourceError::Invalid(format!(
-                "a title must be 1 to {MAX_TITLE_CHARS} characters, got {chars}"
-            )));
-        }
+    if let Some(title) = new.title
+        && !is_title(title)
+    {
+        return Err(SourceError::Invalid(format!(
+            "a title must be 1 to {MAX_TITLE_CHARS} characters, got {}",
+            title.chars().count()
+        )));
     }
-    if let Some(tag) = new.importer {
-        let ok = !tag.is_empty()
-            && tag.len() <= MAX_IMPORTER_CHARS
-            && tag
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b".:_@/-".contains(&b));
-        if !ok {
-            return Err(SourceError::Invalid(format!(
-                "an importer tag must be 1 to {MAX_IMPORTER_CHARS} characters of letters, digits and . _ : @ / -"
-            )));
-        }
+    if let Some(tag) = new.importer
+        && !is_importer_tag(tag)
+    {
+        return Err(SourceError::Invalid(format!(
+            "an importer tag must be 1 to {MAX_IMPORTER_CHARS} characters of letters, digits and . _ : @ / -"
+        )));
     }
     Ok(())
 }
 
 impl Writer<'_, '_> {
     /// Stores `bytes` as content of a source, with its labels.
-    fn put(
+    pub(crate) fn put(
         &self,
         space_id: SpaceId,
         deletion_unit_id: DeletionUnitId,
@@ -473,7 +469,7 @@ impl Writer<'_, '_> {
     }
 
     /// Adds the next version of a source. Whether it differs from the last
-    /// one is the importer's check (S01.03).
+    /// one is checked by [`Writer::import`].
     pub fn capture_version(
         &self,
         source: SourceId,
@@ -698,7 +694,7 @@ impl Writer<'_, '_> {
         Ok(span)
     }
 
-    fn reader(&self) -> Reader<'_, '_> {
+    pub(crate) fn reader(&self) -> Reader<'_, '_> {
         Reader {
             tx: self.tx,
             scope: self.scope,
@@ -758,7 +754,7 @@ fn passage(text: &[u8], start: u64, end: u64) -> Result<Option<&[u8]>, SourceErr
 impl Reader<'_, '_> {
     /// Decrypts one content item of `source`, checking that it carries the
     /// source's labels.
-    fn opened(
+    pub(crate) fn opened(
         &self,
         source: &Source,
         id: ContentId,

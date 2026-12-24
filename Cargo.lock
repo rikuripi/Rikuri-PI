@@ -677,6 +677,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikuri-import"
+version = "0.1.0"
+dependencies = [
+ "rikuri-domain",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "rikuri-knowledge"
 version = "0.1.0"
 dependencies = [
@@ -709,15 +718,18 @@ dependencies = [
 name = "rikuri-sources"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "proptest",
  "rikuri-content",
  "rikuri-domain",
+ "rikuri-import",
  "rikuri-knowledge",
  "rikuri-storage",
  "rikuri-testkit",
  "serde",
  "tempfile",
  "thiserror",
+ "ulid",
  "zeroize",
 ]
 
