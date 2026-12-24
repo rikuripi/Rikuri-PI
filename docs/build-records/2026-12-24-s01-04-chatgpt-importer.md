@@ -25,7 +25,7 @@
    - The importer passes the suite that every importer passes, with the made-up exports (its half of T01.01, T01.04, T01.05).
    - Changed schemas are refused with a stable code and nothing stored (T01.03); one strange message does not stop the rest and is counted.
    - All branches arrive, in an order that does not depend on the file's; times are read the same way every time.
-   - An older export after a newer one adds only the chats that are new, and the same exports in any order and number add nothing more. A retry of it gives the first answer; another export under its key is still a conflict.
+   - An older export after a newer one adds only the chats that are new, and the same exports in any order and number add nothing more. A retry of it gives the first answer; another export under its key is still a conflict. *Changed after the review, round 1: except one whose older chats differ only in what they say (ADR 0021 §6), since nothing of them is stored to compare with. The owner accepts this by merging.*
    - The planted-defect tests refuse a wrong `older` count before the commit.
    - `rikuri import chatgpt` works through the real binaries, with one file and with several.
    - Targeted tests, `scripts/quality/full-gate.sh`, no surviving mutant in a refusal, validation, recovery or integrity check on the changed lines, one independent verifier pass with no Important finding.
@@ -52,16 +52,20 @@ Run in this cloud container, which has no live node. Importer tests are in `crat
 | Done when | Result | Evidence |
 | --- | --- | --- |
 | The suite every importer passes | Pass | `every_importer_keeps_the_contract` (`rikuri-sources`), with every file cut at every byte |
-| Changed schemas refused; one strange message counted | Pass | `a_changed_format_is_refused_with_its_place`, `a_damaged_or_other_file_is_refused`, `a_message_that_cannot_be_read_is_counted_and_stops_nothing`, `half_a_character_does_not_stop_an_import` |
+| Changed schemas refused; one strange message counted | Pass | `a_changed_format_is_refused_with_its_place`, `a_damaged_or_other_file_is_refused`, `a_message_that_cannot_be_read_is_counted_and_stops_nothing`, `a_strange_message_is_counted_and_a_strange_export_refused`, `half_a_character_does_not_stop_an_import` |
 | All branches, a stable order, times | Pass | `every_branch_arrives_and_what_is_not_text_is_counted`, `the_order_does_not_depend_on_the_file`, `a_small_export_is_read_exactly` |
 | Older exports; retry and conflict | Pass | `an_older_export_adds_only_chats_that_are_new` (`rikuri-sources`), `an_older_export_is_counted_and_retried` (`rikurid`) |
 | A wrong `older` refused before the commit | Pass | `an_older_chat_that_is_misreported_is_refused`, `an_event_or_answer_that_misreports_is_refused` (`rikurid`) |
 | The real command, one file and several | Pass | `the_daemon_as_it_ships_reads_a_chatgpt_export` (`rikurid`), `an_import_is_the_same_through_both_adapters`, `an_export_that_cannot_be_sent_exits_3` (`rikuri-cli`); also run by hand with the built `rikurid` and `rikuri`, zip and changed schema included |
 
 - **Speed** (release build, made-up chats, this container): 500 chats with 10,000 messages (9 MB) in 9.5 s, repeated in 0.4 s, peak memory 58 MB. The test was a throwaway and is not kept.
-- **Mutants** on the changed lines: 123, of which 26 did not compile, 92 were caught and 5 missed. One was a memory bound in the CLI, since removed as needless. One was the check that a part without words is a file: it has a test now, shown to fail against that mutant. One is the text of an error that nobody is shown. Two are in the crash tests' own importer, which this run did not build; the crash matrix uses it.
+- **Mutants** on the changed lines, before the review: 123, of which 26 did not compile, 92 were caught and 5 missed. One was a memory bound in the CLI, since removed as needless. One was the check that a part without words is a file: it has a test now, shown to fail against that mutant. One is the text of an error that nobody is shown. Two are in the crash tests' own importer, which this run did not build; the crash matrix uses it.
 - **Full gate:** GATE
-- **Independent verifier:** VERIFIER
+- **Independent verifier, round 1** at `a13a37f`: **FAIL**, two Important findings. It drove the real binaries through 88 random histories of 40 steps against its own model, and found no loss, leak, panic or gained authority; its mutation run had 3 survivors, none in a check.
+  - *One strange message still refused the whole export,* against the contract and ADR 0021 §6. Only strange contents were counted, not a message of another shape. Now any message that cannot be read is counted, and an export is refused if most of its messages are such. The test of the changed format required the old behaviour for a missing `author` or `content` and for a strange time; those cases moved to the new test, which shows the opposite.
+  - *Another export under a used key can get the first answer,* if as many chats are older. Nothing is written, and nothing of an older chat is stored to compare with. The code is unchanged; ADR 0021 §6 and the contract above now say it, and a test pins it.
+  - Nits fixed: a part with words and a file counts the file; words beside an empty list of parts are read; a chat's own time in another form refuses the export, so that the protection against older exports cannot turn off unseen; ADR 0021 admits believed future times and a further retry conflict; the README says what a hostile file can cost in memory. Left: two files of the same name from different folders are refused.
+- **Independent verifier, follow-up:** VERIFIER
 - **Not yet proven:** a real export, its speed, and that the format is as described (T01.02, on the owner's machine); T01.01, T01.04 and T01.05 for Markdown; the macOS run.
 
 ## 5. Close Out

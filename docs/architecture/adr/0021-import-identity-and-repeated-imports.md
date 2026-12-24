@@ -80,10 +80,11 @@ Options not chosen: a path that the daemon opens (above); one request for each c
 
 OpenAI does not document the format, and it changed in 2026 (several numbered files instead of one). What is here follows public descriptions; the owner's own export is the test of it (T01.02).
 
-- **An older export does not undo a newer one.** If a chat's own update time is earlier than that of the last stored version, the chat is left alone and counted as `older`. The time is read from the stored original, so nothing new is stored. Chats that only the older export has are imported. With the same time, or none, section 2 applies. What is given up: a message that only the older export has, because it was removed from the chat since, is not added.
+- **An older export does not undo a newer one.** If a chat's own update time is earlier than that of the last stored version, the chat is left alone and counted as `older`. The time is read from the stored original, so nothing new is stored. Chats that only the older export has are imported. With the same time, or none, section 2 applies. What is given up: a message that only the older export has, because it was removed from the chat since, is not added. The export's times are believed: a chat with a time far in the future makes every later export of it `older`, which the answer's count shows.
+- **A retry of an import that left older chats alone** is compared by their number, not their words, since nothing of them was stored. So another export under the same key can get the first answer instead of a conflict, if as many of its chats are older and all the others are stored. Nothing is written in either case, and nothing would be under a new key.
 - **All branches are messages,** also those of an edited question. They are ordered by their time and ID, not by their place in the file. Times are milliseconds, rounded from the export's seconds.
 - **What is left out is counted, not hidden.** The answer has `left_out`, for the whole export: `files` (pictures, sound and other files), `hidden` (what ChatGPT itself does not show, the model's working, and the custom instructions repeated in each chat) and `unknown` (messages or parts this importer cannot read). The stored original of the chat still has all of it but the files themselves.
-- **A chat of another shape refuses the whole export** (`unsupported_format`, with the chat's number). A single message that cannot be read does not: it is counted as `unknown`.
+- **A chat of another shape refuses the whole export** (`unsupported_format`, with the chat's number). A message that cannot be read does not: it is counted as `unknown`. If more than half of an export's messages are such, the format has changed, and the export is refused.
 - **The client sends JSON files, not the zip.** Several files are one import. Reading a zip needs a new third-party package, which is the owner's choice; until then the export is unpacked first.
 
 Not chosen: storing the update time in a new column (a migration for something the original already says); making an old export a new version, as before (importing two exports in turn would add a version each time); refusing an export for one strange message (one new kind of message would then stop every import).
@@ -93,6 +94,7 @@ Not chosen: storing the update time in a new column (a migration for something t
 - The daemon answers nothing else while an import runs, and holds the whole export in memory.
 - Because the ledger does not hold the marks, the replay cannot tell that one was altered by another program that edits the database file. The next import then takes that chat for a new one, also if it had been forgotten.
 - A retry is refused as a conflict, although it brings the same export, if a chat its first run skipped as forgotten was since brought back with other words. Nothing is written then.
+- The same holds for a chat its first run skipped as older, if a version without a time was stored since.
 - For a chat that is forgotten when the retry comes, only its presence is compared, since its words are gone.
 
 - Each imported source costs one more small encrypted file, for its ID.

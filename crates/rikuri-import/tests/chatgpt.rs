@@ -60,9 +60,13 @@ mod support {
         import(&json!([chat]).to_string()).unwrap().remove(0)
     }
 
-    /// The words and what is left out of a chat with one message.
+    /// The words and what is left out of a chat with one message, in an
+    /// export with others.
     pub fn of(message: Value) -> (Vec<String>, [u64; 3]) {
-        let c = one(&chat(&[("a", None, message)]));
+        let mut fine = chat(&[("a", None, text("x")), ("b", Some("a"), text("y"))]);
+        fine["conversation_id"] = json!("fine");
+        let export = json!([fine, chat(&[("a", None, message)])]);
+        let c = import(&export.to_string()).unwrap().remove(1);
         let l = c.left_out;
         (words(&c), [l.files, l.hidden, l.unknown])
     }
@@ -248,6 +252,15 @@ fn a_message_that_cannot_be_read_is_counted_and_stops_nothing() {
             json!({"content_type": "text", "parts": [{"content_type": "x_asset_pointer"}, "a"]}),
             kept("a", [1, 0, 0]),
         ),
+        (
+            json!({"content_type": "text",
+                   "parts": [{"content_type": "x_asset_pointer", "text": "a"}]}),
+            kept("a", [1, 0, 0]),
+        ),
+        (
+            json!({"content_type": "text", "parts": [], "text": "words"}),
+            kept("words", [0, 0, 0]),
+        ),
     ] {
         assert_eq!(content(strange.clone()), expected, "{strange}");
     }
@@ -333,25 +346,13 @@ fn a_changed_format_is_refused_with_its_place() {
         change(&mut c);
         refused(&c)
     };
-    let cases: [fn(&mut Value); 9] = [
+    let cases: [fn(&mut Value); 7] = [
         |c| *c = json!("a chat"),
         |c| c["mapping"] = json!([]),
-        |c| c["mapping"]["a"]["message"]["create_time"] = json!("2026-01-01T00:00:00Z"),
-        // milliseconds
-        |c| c["mapping"]["a"]["message"]["create_time"] = json!(1_700_000_000_000_i64),
-        |c| c["mapping"]["a"]["message"]["create_time"] = json!(253_402_300_800_i64),
-        |c| {
-            c["mapping"]["a"]["message"]
-                .as_object_mut()
-                .unwrap()
-                .remove("author");
-        },
-        |c| {
-            c["mapping"]["a"]["message"]
-                .as_object_mut()
-                .unwrap()
-                .remove("content");
-        },
+        |c| c["mapping"]["a"]["parent"] = json!(1),
+        // the time that tells an older export: as text, in milliseconds
+        |c| c["update_time"] = json!("2026-01-01T00:00:00Z"),
+        |c| c["update_time"] = json!(1_700_000_000_000_i64),
         // the links, or the messages, under another name
         |c| {
             c["mapping"]["b"].as_object_mut().unwrap().remove("parent");
@@ -373,6 +374,53 @@ fn a_changed_format_is_refused_with_its_place() {
     assert_eq!(refused(&circle), Malformed);
     // an empty chat has one place and no message
     assert_eq!(words(&one(&chat(&[("r", None, Value::Null)]))).len(), 0);
+}
+
+/// One message of a shape nobody knows is counted. If most are, the format
+/// has changed.
+#[test]
+fn a_strange_message_is_counted_and_a_strange_export_refused() {
+    let strange: [fn(&mut Value); 14] = [
+        |m| *m = json!("words"),
+        |m| m["content"] = Value::Null,
+        |m| m["content"] = json!("words"),
+        |m| m["content"] = json!({"parts": ["words"]}),
+        |m| m["content"]["content_type"] = Value::Null,
+        |m| m["content"]["words"] = m["content"]["parts"].take(),
+        |m| m["author"] = Value::Null,
+        |m| m["author"]["role"] = Value::Null,
+        |m| m["author"]["role"] = json!("narrator"),
+        |m| m["metadata"] = json!([1, 2, 3]),
+        |m| m["metadata"]["is_visually_hidden_from_conversation"] = json!("yes"),
+        |m| m["create_time"] = json!("2026-01-01T00:00:00Z"),
+        // milliseconds, and the first time that is too late
+        |m| m["create_time"] = json!(1_700_000_000_000_i64),
+        |m| m["create_time"] = json!(253_402_300_800_i64),
+    ];
+    for (n, change) in strange.into_iter().enumerate() {
+        let mut m = text("odd");
+        change(&mut m);
+        let thread = |second: &Value, third: &Value| {
+            chat(&[
+                ("a", None, text("first")),
+                ("b", Some("a"), second.clone()),
+                ("c", Some("b"), third.clone()),
+                ("d", Some("c"), text("last")),
+            ])
+        };
+        // half of them is not most
+        let c = one(&thread(&m, &m));
+        assert_eq!(c.left_out, LeftOut { unknown: 2, ..NONE }, "case {n}");
+        let read: Vec<_> = words(&c).into_iter().filter(|w| !w.is_empty()).collect();
+        assert_eq!(read, ["first", "last"], "case {n}");
+        let last = messages(&c).len() - 1;
+        assert_eq!(messages(&c)[last].parent, Some(last - 1), "case {n}");
+
+        let mut most = thread(&m, &m);
+        most["mapping"]["d"]["message"] = m;
+        let e = import(&json!([most]).to_string()).unwrap_err();
+        assert_eq!((e.code, e.item), (ImportErrorCode::UnsupportedFormat, None));
+    }
 }
 
 /// T01.04.

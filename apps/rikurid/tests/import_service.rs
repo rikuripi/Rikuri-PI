@@ -649,6 +649,10 @@ fn an_older_export_is_counted_and_retried() {
         let r = send(&at(old, "1700001008.0", to), "older-key-01");
         assert_eq!(code(&r), "idempotency_conflict", "{to}");
     }
+    // what an older chat says was not stored, so only their number counts
+    let words = old.replace("In the attic.", "In the cellar.");
+    assert!(send(&words, "older-key-01").replayed);
+    assert_eq!(w.sources(), sources);
     // nothing was older the first time
     ok(send(chatgpt::LATER, "older-key-02"));
     let other = at(chatgpt::LATER, "1700010001.0", "1700010000.5");

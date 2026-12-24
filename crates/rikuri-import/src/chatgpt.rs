@@ -1,8 +1,9 @@
 //! ChatGPT's own export (Stage Plan S01.04, ADR 0021 §6): one or more JSON
 //! files, each a list of chats. OpenAI does not document the format and
 //! changes it, so what is not needed is not read, and a chat of another
-//! shape is refused. A single message this importer cannot read is counted
-//! instead: the chat's original still has it.
+//! shape is refused. A message this importer cannot read is counted instead,
+//! and the chat's original still has it; if most of them are such, the format
+//! has changed, and the export is refused.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -51,12 +52,18 @@ impl Importer for ChatGpt {
 
     fn parse<'a>(&self, files: &[SnapshotFile<'a>]) -> Result<Vec<Candidate<'a>>, ImportError> {
         let mut out = vec![];
+        let mut tally = Tally::default();
         for file in files {
             let chats: Vec<&'a RawValue> = serde_json::from_slice(file.bytes)
                 .map_err(|_| ImportError::new(Malformed, "damaged or cut short"))?;
             for raw in chats {
-                out.push(chat(raw).map_err(|e| e.at(out.len()))?);
+                out.push(chat(raw, &mut tally).map_err(|e| e.at(out.len()))?);
             }
+        }
+        if tally.unreadable > tally.messages / 2 {
+            return Err(unsupported(
+                "most messages are not in a form this importer knows",
+            ));
         }
         Ok(out)
     }
@@ -65,6 +72,14 @@ impl Importer for ChatGpt {
         let chat: Updated = serde_json::from_slice(original).ok()?;
         time(chat.update_time).ok()?
     }
+}
+
+/// The messages of a whole export.
+#[derive(Default)]
+struct Tally {
+    messages: usize,
+    /// Those with something in them, of which no word could be read.
+    unreadable: usize,
 }
 
 /// Text as the export has it. A half of a surrogate pair, which JSON can
@@ -97,6 +112,7 @@ struct Chat<'a> {
     conversation_id: Option<String>,
     id: Option<String>,
     title: Option<Text>,
+    update_time: Option<f64>,
     #[serde(borrow)]
     mapping: BTreeMap<String, Node<'a>>,
 }
@@ -105,7 +121,7 @@ struct Chat<'a> {
 struct Node<'a> {
     parent: Option<String>,
     #[serde(borrow)]
-    message: Option<Message<'a>>,
+    message: Option<&'a RawValue>,
 }
 
 #[derive(serde::Deserialize)]
@@ -166,12 +182,14 @@ fn time(seconds: Option<f64>) -> Result<Option<Timestamp>, ImportError> {
     }
 }
 
-fn chat(raw: &RawValue) -> Result<Candidate<'_>, ImportError> {
+fn chat<'a>(raw: &'a RawValue, tally: &mut Tally) -> Result<Candidate<'a>, ImportError> {
     // the JSON itself was read once already, so this is about its shape
     let chat: Chat<'_> = serde_json::from_str(raw.get())
         .map_err(|_| unsupported("a chat is not in the form this importer knows"))?;
     let id = chat.conversation_id.or(chat.id);
     let external_id = id.ok_or_else(|| unsupported("a chat has no ID"))?;
+    // or an older export could not be told from a newer one
+    time(chat.update_time)?;
     let nodes = &chat.mapping;
     // one place alone is an empty chat; more of them without a link or a
     // message mean that the fields have other names now
@@ -182,7 +200,7 @@ fn chat(raw: &RawValue) -> Result<Candidate<'_>, ImportError> {
         return Err(unsupported("a chat's messages are not where they were"));
     }
     let mut left_out = LeftOut::default();
-    let messages = messages(nodes, &mut left_out)?;
+    let messages = messages(nodes, &mut left_out, tally)?;
     let title = chat.title.map(|t| t.0).filter(|t| !t.is_empty());
     Ok(Candidate {
         external_id: external_id.into(),
@@ -200,14 +218,26 @@ fn chat(raw: &RawValue) -> Result<Candidate<'_>, ImportError> {
 fn messages<'a>(
     nodes: &BTreeMap<String, Node<'_>>,
     left_out: &mut LeftOut,
+    tally: &mut Tally,
 ) -> Result<Vec<CandidateMessage<'a>>, ImportError> {
-    type Sent<'n, 'r> = (Option<Timestamp>, &'n str, &'n Node<'r>);
-    let mut after: BTreeMap<Option<&str>, Vec<Sent<'_, '_>>> = BTreeMap::new();
+    type Sent<'n> = (Option<Timestamp>, &'n str, Option<(MessageRole, String)>);
+    let mut after: BTreeMap<Option<&str>, Vec<Sent<'_>>> = BTreeMap::new();
     for (id, node) in nodes {
-        let sent = time(node.message.as_ref().and_then(|m| m.create_time))?;
+        let mut here = LeftOut::default();
+        let (sent, said) = match node.message {
+            Some(raw) => {
+                tally.messages += 1;
+                read(raw, &mut here)
+            }
+            None => (None, None),
+        };
+        if here.unknown > 0 && said.as_ref().is_none_or(|(_, text)| text.is_empty()) {
+            tally.unreadable += 1;
+        }
+        left_out.add(here);
         // one that follows a message the export does not have is a first one
         let parent = node.parent.as_deref().filter(|p| nodes.contains_key(*p));
-        after.entry(parent).or_default().push((sent, id, node));
+        after.entry(parent).or_default().push((sent, id, said));
     }
     for siblings in after.values_mut() {
         // the last is taken first
@@ -216,9 +246,9 @@ fn messages<'a>(
     let first = after.remove(&None).unwrap_or_default();
     let mut waiting: Vec<_> = first.into_iter().map(|n| (None, n)).collect();
     let mut out = vec![];
-    while let Some((parent, (sent_at, id, node))) = waiting.pop() {
+    while let Some((parent, (sent_at, id, said))) = waiting.pop() {
         let mut last = parent;
-        if let Some((role, text)) = node.message.as_ref().and_then(|m| words(m, left_out)) {
+        if let Some((role, text)) = said {
             last = Some(out.len());
             out.push(CandidateMessage {
                 parent,
@@ -236,6 +266,20 @@ fn messages<'a>(
         return Err(ImportError::new(Malformed, circle));
     }
     Ok(out)
+}
+
+/// When a message was sent, who wrote it and its words, if it can be read.
+fn read(
+    raw: &RawValue,
+    left_out: &mut LeftOut,
+) -> (Option<Timestamp>, Option<(MessageRole, String)>) {
+    let message = serde_json::from_str::<Message<'_>>(raw.get()).ok();
+    let sent = message.map(|m| time(m.create_time).map(|sent| (sent, m)));
+    let Some(Ok((sent, message))) = sent else {
+        left_out.unknown += 1;
+        return (None, None);
+    };
+    (sent, words(&message, left_out))
 }
 
 /// Who wrote a message and its words; `None` for one that is not kept as a
@@ -278,16 +322,18 @@ fn words(message: &Message<'_>, left_out: &mut LeftOut) -> Option<(MessageRole, 
 }
 
 fn text_of(content: &Content<'_>, left_out: &mut LeftOut) -> String {
-    let Some(parts) = content.parts else {
-        let text = [content.text, content.result].into_iter().flatten().next();
-        return text.and_then(string).unwrap_or_else(|| {
-            left_out.unknown += 1;
-            String::new()
-        });
-    };
-    let Some(parts) = list::<Option<&RawValue>>(parts) else {
-        left_out.unknown += 1;
-        return String::new();
+    let parts = content.parts.map(list::<Option<&RawValue>>);
+    let parts = match parts {
+        Some(Some(parts)) if !parts.is_empty() => parts,
+        // no parts, or not a list of them
+        other => {
+            let text = [content.text, content.result].into_iter().flatten().next();
+            return text.and_then(string).unwrap_or_else(|| {
+                // an empty list has nothing to leave out
+                left_out.unknown += u64::from(!matches!(other, Some(Some(_))));
+                String::new()
+            });
+        }
     };
     let mut texts = vec![];
     for part in parts.into_iter().flatten() {
@@ -295,15 +341,20 @@ fn text_of(content: &Content<'_>, left_out: &mut LeftOut) -> String {
             texts.push(text);
             continue;
         }
-        match serde_json::from_str(part.get()) {
+        let Ok(part) = serde_json::from_str::<Part>(part.get()) else {
+            left_out.unknown += 1;
+            continue;
+        };
+        // such as image_asset_pointer
+        let is_file = part
+            .content_type
+            .is_some_and(|t| t.ends_with("asset_pointer"));
+        left_out.files += u64::from(is_file);
+        match part.text {
             // speech, as text
-            Ok(Part { text: Some(t), .. }) => texts.push(t.0),
-            // such as image_asset_pointer
-            Ok(Part {
-                content_type: Some(t),
-                ..
-            }) if t.ends_with("asset_pointer") => left_out.files += 1,
-            _ => left_out.unknown += 1,
+            Some(text) => texts.push(text.0),
+            None if is_file => {}
+            None => left_out.unknown += 1,
         }
     }
     texts.retain(|t| !t.is_empty());

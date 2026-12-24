@@ -97,7 +97,8 @@ fn read<'a>(importer: &'a dyn Importer, files: &[SnapshotFile<'a>]) -> Result<Ch
 
 /// Whether a retry of `run` carries the export its first run stored: as many
 /// chats or notes, each stored as it is there, or forgotten since. As many as
-/// the first run left alone for being older may be that instead.
+/// the first run left alone for being older may be that instead, whatever they
+/// say: their words were not stored (ADR 0021 §6).
 pub(super) fn same_export(
     tx: &Tx<'_>,
     content: &ContentStore,
