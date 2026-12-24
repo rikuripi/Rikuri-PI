@@ -64,6 +64,16 @@ pub fn is_title(title: &str) -> bool {
     (1..=MAX_TITLE_CHARS).contains(&title.chars().count())
 }
 
+/// The path of a Markdown note without its ending, or `None` if `path` does
+/// not name one: `.md` or `.markdown`, in capitals or not, after a name.
+pub fn note_path(path: &str) -> Option<&str> {
+    let (stem, ending) = path.rsplit_once('.')?;
+    let is_note = ["md", "markdown"]
+        .iter()
+        .any(|e| ending.eq_ignore_ascii_case(e));
+    (is_note && !stem.is_empty() && !stem.ends_with('/')).then_some(stem)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,5 +101,22 @@ mod tests {
         assert!(!is_title(""));
         assert!(is_title(&"é".repeat(MAX_TITLE_CHARS)));
         assert!(!is_title(&"é".repeat(MAX_TITLE_CHARS + 1)));
+    }
+
+    #[test]
+    fn a_note_is_told_by_its_ending() {
+        for (path, stem) in [
+            ("Home/a.b/Plan.md", Some("Home/a.b/Plan")),
+            ("計画.MD", Some("計画")),
+            ("v1.2.markdown", Some("v1.2")),
+            ("Plan.md.txt", None),
+            ("Plan.mdx", None),
+            ("md", None),
+            ("Home.md/Plan", None),
+            (".md", None),
+            ("Home/.md", None),
+        ] {
+            assert_eq!(note_path(path), stem, "{path}");
+        }
     }
 }

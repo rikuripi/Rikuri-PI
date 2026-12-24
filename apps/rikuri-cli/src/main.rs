@@ -7,6 +7,8 @@
 //! 0 success, 2 usage, 3 request refused, 4 daemon unavailable, 5 daemon
 //! failure.
 
+mod folder;
+
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -76,11 +78,17 @@ enum Command {
     Span(SpanCommand),
     /// Import an export: all of its chats or notes, or none.
     Import {
-        /// The importer, for example chatgpt.
+        /// The importer: chatgpt, or markdown for notes.
         importer: String,
-        /// The file of the export, or all of them if it has several.
+        /// The file of the export, or all of them if it has several; or one
+        /// folder, of which every note (.md) is imported.
         #[arg(required = true)]
         files: Vec<PathBuf>,
+        /// What to call the folder, if not by its own name. Its notes are
+        /// recognised by this and their path in it, so give the same one
+        /// every time, and another to another folder.
+        #[arg(long, value_name = "NAME")]
+        vault: Option<String>,
         /// When the export was made, in milliseconds since 1970 UTC (default: now).
         #[arg(long, allow_negative_numbers = true)]
         captured_at_ms: Option<i64>,
@@ -505,7 +513,11 @@ fn main() -> ExitCode {
         None => rikuri_home(cli.home.clone()).map(|h| h.join("run").join("rikurid.sock")),
     };
     let response = match (socket, message_for(&cli.command)) {
-        (Ok(socket), Ok((req, payload))) => rikuri_api::client::send_with(&socket, &req, &payload),
+        (Ok(socket), Ok(message)) => {
+            let response = rikuri_api::client::send_with(&socket, &message.0, &message.1);
+            name_the_note(&response, &message.2);
+            response
+        }
         (Err(message), _) | (_, Err(message)) => {
             Response::failure(None, ApiError::new(ErrorCode::InvalidRequest, message))
         }
@@ -545,30 +557,47 @@ fn key(given: &Option<String>) -> Result<String, String> {
     Ok(k)
 }
 
-/// The request, and the bytes that follow it: only an import has any.
-fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>), String> {
+/// An answer about an item of an import has only its number. For a folder,
+/// says on stderr which note that is.
+fn name_the_note(response: &Response, notes: &[String]) {
+    let item = response.error.as_ref().map(|e| &e.details["item"]);
+    let item = item.and_then(|i| usize::try_from(i.as_u64()?).ok());
+    if let Some(note) = item.and_then(|i| notes.get(i)) {
+        // quoted: a name can hold what a terminal would obey
+        let _ = writeln!(std::io::stderr(), "rikuri: this is about {note:?}");
+    }
+}
+
+/// The request, the bytes that follow it, and the notes in them: only an
+/// import has any bytes, and only that of a folder has notes.
+fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>, Vec<String>), String> {
     let Command::Import {
         importer,
         files,
+        vault,
         captured_at_ms,
         privacy,
         bring_back,
         idempotency_key,
     } = cmd
     else {
-        return Ok((request(cmd)?, vec![]));
+        return Ok((request(cmd)?, vec![], vec![]));
     };
-    let mut read = vec![];
-    for file in files {
-        let bytes =
-            read_export(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-        let name = file.file_name().and_then(|n| n.to_str());
-        read.push((name.ok_or("a file's name is not text")?, bytes));
-    }
+    let one_folder = match files.as_slice() {
+        [folder] if folder.is_dir() || vault.is_some() => Some(folder),
+        _ if vault.is_some() || files.iter().any(|f| f.is_dir()) => {
+            return Err("import one folder by itself; --vault is only for a folder".into());
+        }
+        _ => None,
+    };
+    let read = match one_folder {
+        Some(folder) => folder::notes(folder, vault.as_deref())?,
+        None => named_files(files)?,
+    };
     let export: Vec<PayloadFile<'_>> = read
         .iter()
         .map(|(name, bytes)| PayloadFile {
-            path: (*name).to_owned(),
+            path: name.clone(),
             bytes,
         })
         .collect();
@@ -578,7 +607,23 @@ fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>), String> {
                         "bring_back": (!bring_back.is_empty()).then_some(bring_back)});
     let mut req = write(command::IMPORT_RUN, params, idempotency_key)?;
     req.payload_bytes = Some(u64::try_from(payload.len()).map_err(|e| e.to_string())?);
-    Ok((req, payload))
+    let notes = match one_folder {
+        Some(_) => read.into_iter().map(|(path, _)| path).collect(),
+        None => vec![],
+    };
+    Ok((req, payload, notes))
+}
+
+/// Each file with its own name, without its folder's.
+fn named_files(files: &[PathBuf]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut read = vec![];
+    for file in files {
+        let bytes =
+            read_export(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+        let name = file.file_name().and_then(|n| n.to_str());
+        read.push((name.ok_or("a file's name is not text")?.to_owned(), bytes));
+    }
+    Ok(read)
 }
 
 /// All of a file, or enough of one that is too large for the daemon to say so.

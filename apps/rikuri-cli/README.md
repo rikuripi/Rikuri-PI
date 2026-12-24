@@ -8,8 +8,9 @@ Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
 
 ## Owns
 
-- Argument parsing (`clap`) for `init`, `task create|start|step|complete`, `space create|show`, `concept create|accept|alias|merge|unmerge|show|find|list`, `claim create|supersede|show|list`, `relation create|review|correct|show|list`, `content put|show|forget`, `source capture|update|list|show|read`, `message add|list|show`, `span create|show`, `import IMPORTER FILE`, `state show`, `ledger tail`, `system health`, and `raw` (a request envelope read from standard input, sent unchanged).
+- Argument parsing (`clap`) for `init`, `task create|start|step|complete`, `space create|show`, `concept create|accept|alias|merge|unmerge|show|find|list`, `claim create|supersede|show|list`, `relation create|review|correct|show|list`, `content put|show|forget`, `source capture|update|list|show|read`, `message add|list|show`, `span create|show`, `import IMPORTER FILE...|FOLDER`, `state show`, `ledger tail`, `system health`, and `raw` (a request envelope read from standard input, sent unchanged).
 - Mapping the response to the documented exit code (`rikuri-api`): 0 success, 2 usage, 3 request refused, 4 daemon unavailable, 5 daemon failure.
+- Reading the export for `import`, since the daemon opens no path a client names. Of a folder it reads the notes only ([ADR 0021 §7](../../docs/architecture/adr/0021-import-identity-and-repeated-imports.md)): nothing hidden, and nothing through a symbolic link. On stderr it says how many links and other files it did not send, and which note a refusal is about.
 - Locating the daemon: `--home` (default `$RIKURI_HOME`, then `~/.local/share/rikuri`) and `--socket` (default `HOME/run/rikurid.sock`).
 
 ## Must not own
@@ -65,6 +66,7 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 - [x] S01.01: `content put|show|forget`, with the text on standard input kept byte for byte — `tests/t00_09_cli_matches_in_process.rs`; a text over the request limit is refused before it is sent — `tests/cli_exit_codes.rs`
 - [x] S01.02: every `source`, `message` and `span` subcommand and option — `tests/t00_09_cli_matches_in_process.rs`
 - [x] S01.03: `import` with every option, a file over the request limit, and refusals — `tests/t00_09_cli_matches_in_process.rs`; a file that is missing or too large is refused before it is sent — `tests/cli_exit_codes.rs`
+- [x] S01.05: a folder sends its notes and nothing else, is recognised from another place, and a refusal names the note — `tests/t00_09_cli_matches_in_process.rs`; a folder that cannot be sent — `tests/cli_exit_codes.rs`
 - [x] T00.10: smoke through the CLI checks content in `state show` — `scripts/quality/smoke.sh`
 - [x] exit codes the parity run does not reach: 2 (usage), 4 (no daemon), 5 (a refused write) — `tests/cli_exit_codes.rs`
 
@@ -76,5 +78,8 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 
 - Words given on a command line (labels, claim text, a source's title) can stay in the shell's history and show in the process list while the command runs. `rikuri raw` reads the request from standard input instead, and `rikuri content put`, `source capture|update` and `message add` read the text there.
 - A stored text must fit one request (64 KiB with its JSON), except in an import.
-- `import` takes one or more files, together at most 512 MiB, not a folder or a zip. For ChatGPT: `rikuri import chatgpt conversations*.json` in the unpacked export. A file's name (not its folder) is sent with it. It waits up to an hour for the answer.
+- `import` takes one or more files, or one folder, together at most 512 MiB, not a zip. For ChatGPT: `rikuri import chatgpt conversations*.json` in the unpacked export. A file's name (not its folder) is sent with it. It waits up to an hour for the answer.
+- For notes: `rikuri import markdown FOLDER`. Import the vault itself, always the same folder: notes are recognised by the folder's name and their path in it, so a part of it, or a renamed one, comes in as new notes. `--vault NAME` gives another name, for a renamed vault its old one, for a second vault with the same folder name one of its own.
+- Whether a folder typed in other capitals gets its real name on macOS is not proven; `--vault` settles it. A note that iCloud keeps as a hidden placeholder (`.NAME.md.icloud`, older macOS) is passed over like every hidden file.
+- A folder is read as a whole before its size is checked: 600 MB of notes took 1.2 GB of memory and were then refused. A program that swaps a note for a symbolic link while the folder is being read could have that link followed.
 - Unix only (local socket).

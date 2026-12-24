@@ -15,8 +15,8 @@ use rikuri_api::{MAX_REQUEST_BYTES, Request, Response, client, command};
 use rikuri_domain::{SourceKind, SystemClock, SystemIdSource};
 use rikuri_import::{Candidate, ChatGpt, ImportError, Importer, SnapshotFile};
 use rikuri_storage::StorageError;
-use rikuri_testkit::chatgpt;
 use rikuri_testkit::importers::{ToyChat, ToyNotes};
+use rikuri_testkit::{chatgpt, markdown};
 use rikurid::crash::NoCrash;
 use rikurid::{Idempotency, Kernel, KernelConfig, server};
 use serde_json::{Value, json};
@@ -611,6 +611,41 @@ fn the_daemon_as_it_ships_reads_a_chatgpt_export() {
     assert_eq!(e.details["import"], "unsupported_format");
     assert_eq!(e.details["item"], 0);
     assert_eq!(w.events().len(), events);
+    w.clean();
+}
+
+/// S01.05: the daemon as it ships reads a folder of notes, gives each back
+/// byte for byte, and refuses all of it for one that is not text.
+#[test]
+fn the_daemon_as_it_ships_reads_a_folder_of_notes() {
+    let mut w = world();
+    w.k = None;
+    w.k = Some(as_shipped(&w.home()));
+    let send = |notes: &[(&str, &str)]| {
+        let files: Vec<_> = notes.iter().map(|(p, t)| (*p, t.as_bytes())).collect();
+        ok(w.import(json!({"importer": "markdown"}), &packed(&files)))
+    };
+    assert_eq!(counts(&send(markdown::VAULT)), [4, 0, 0, 0, 0]);
+    for (path, text) in markdown::VAULT {
+        let note = w.titled(path.strip_suffix(".md").unwrap());
+        assert_eq!(note["source"]["kind"], "markdown_note");
+        assert_eq!(note["versions"][0]["importer"], "markdown/1");
+        let version = json!({"source_version_id": note["versions"][0]["id"]});
+        let read = ok(w.k().handle(&Request::new(command::SOURCE_READ, version)));
+        assert_eq!(read["text"], *text, "{path}");
+        assert_eq!(read["provenance"]["instruction_authority"], "none");
+    }
+    assert_eq!(counts(&send(markdown::VAULT)), [0, 0, 4, 0, 0]);
+    assert_eq!(counts(&send(markdown::LATER)), [1, 1, 3, 0, 0]);
+
+    let (events, sources) = (w.events().len(), w.sources());
+    let bad = packed(&[("Home/New.md", b"fine"), ("Home/Old.md", b"caf\xe9")]);
+    let r = w.import(json!({"importer": "markdown"}), &bad);
+    let e = r.error.unwrap();
+    assert_eq!(e.details["import"], "malformed");
+    assert_eq!(e.details["item"], 1);
+    assert!(!e.message.contains("Old"), "{e:?}");
+    assert_eq!((w.events().len(), w.sources()), (events, sources));
     w.clean();
 }
 

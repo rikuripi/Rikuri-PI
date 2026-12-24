@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 
 use rikuri_api::payload::{self, PayloadFile};
 use rikuri_api::{Request, command};
-use rikuri_import::ChatGpt;
+use rikuri_import::{ChatGpt, Markdown};
 use rikuri_testkit::chatgpt;
 use rikuri_testkit::importers::ToyChat;
+use rikuri_testkit::markdown::VAULT;
 use rikuri_testkit::{FixtureClock, FixtureIds, T0, T0_TIME};
 use rikurid::crash::NoCrash;
 use rikurid::{Idempotency, Kernel, KernelConfig, server};
@@ -38,7 +39,11 @@ fn start_daemon(home: PathBuf, socket: PathBuf) -> TestResult {
         let Ok(kernel) = Kernel::open(&home, deterministic()) else {
             return;
         };
-        let kernel = kernel.with_importers(vec![Box::new(ToyChat), Box::new(ChatGpt)]);
+        let kernel = kernel.with_importers(vec![
+            Box::new(ToyChat),
+            Box::new(ChatGpt),
+            Box::new(Markdown),
+        ]);
         let Ok(listener) = server::bind(&socket) else {
             return;
         };
@@ -84,9 +89,15 @@ fn raw(envelope: Value) -> TestResult<Step> {
 
 /// Runs the real `rikuri` binary; returns its stdout line and exit code.
 fn run_cli(socket: &Path, s: &Step) -> TestResult<(String, i32)> {
+    let output = output_of(socket, s)?;
+    let out = String::from_utf8(output.stdout)?.trim_end().to_owned();
+    Ok((out, output.status.code().unwrap_or(-1)))
+}
+
+fn output_of(socket: &Path, s: &Step) -> TestResult<std::process::Output> {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_rikuri"));
     cmd.arg("--socket").arg(socket).args(&s.args);
-    let output = match &s.stdin {
+    Ok(match &s.stdin {
         None => cmd.output()?,
         Some(text) => {
             use std::io::Write;
@@ -100,9 +111,7 @@ fn run_cli(socket: &Path, s: &Step) -> TestResult<(String, i32)> {
             }
             child.wait_with_output()?
         }
-    };
-    let out = String::from_utf8(output.stdout)?.trim_end().to_owned();
-    Ok((out, output.status.code().unwrap_or(-1)))
+    })
 }
 
 /// Compares one step through both adapters; returns the CLI's response.
@@ -959,7 +968,11 @@ fn an_import_is_the_same_through_both_adapters() {
     start_daemon(cli_home, socket.clone()).unwrap();
     let inproc = Kernel::open(&dir.path().join("inproc-home"), deterministic())
         .unwrap()
-        .with_importers(vec![Box::new(ToyChat), Box::new(ChatGpt)]);
+        .with_importers(vec![
+            Box::new(ToyChat),
+            Box::new(ChatGpt),
+            Box::new(Markdown),
+        ]);
     let init = Request::new(command::SYSTEM_INIT, json!({}));
     same(&socket, &inproc, &step(&["init"], init)).unwrap();
     let params = json!({"name": "Personal"});
@@ -1040,4 +1053,116 @@ fn an_import_is_the_same_through_both_adapters() {
     let both = same(&socket, &inproc, &s).unwrap();
     assert_eq!(both["result"]["created"], 3, "{both}");
     assert_eq!(both["result"]["left_out"]["files"], 4, "{both}");
+}
+
+/// S01.05: `rikuri import markdown FOLDER` sends the notes of the folder,
+/// each with its path under the folder's name, and nothing else.
+#[test]
+fn a_folder_is_its_notes_and_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli_home = dir.path().join("cli-home");
+    let socket = server::socket_path(&cli_home);
+    start_daemon(cli_home, socket.clone()).unwrap();
+    let inproc = Kernel::open(&dir.path().join("inproc-home"), deterministic())
+        .unwrap()
+        .with_importers(vec![Box::new(Markdown)]);
+    let init = Request::new(command::SYSTEM_INIT, json!({}));
+    same(&socket, &inproc, &step(&["init"], init)).unwrap();
+    let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+        .with_idempotency_key("folder-space");
+    let args = "space create --name P --idempotency-key folder-space";
+    let args: Vec<_> = args.split(' ').collect();
+    same(&socket, &inproc, &step(&args, space)).unwrap();
+
+    let place = |at: &str, notes: &[(&str, &[u8])]| {
+        for (path, bytes) in notes {
+            let path = dir.path().join(at).join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+    };
+    let vault: Vec<_> = VAULT.iter().map(|(p, t)| (*p, t.as_bytes())).collect();
+    place("one", &vault);
+    // what stays behind: hidden, not a note, or somewhere else
+    place(
+        "one/Home",
+        &[
+            (".obsidian/plugin.md", b"\xff"),
+            (".trash/Old.md", b"\xff"),
+            (".hidden.md", b"\xff"),
+            ("beds.png", b"\xff"),
+            ("Plans/board.canvas", b"\xff"),
+        ],
+    );
+    place(
+        "elsewhere",
+        &[("secret.md", b"\xff"), ("deep/x.md", b"\xff")],
+    );
+    let link = |to: &str, at: &str| {
+        std::os::unix::fs::symlink(dir.path().join(to), dir.path().join(at)).unwrap();
+    };
+    link("elsewhere/secret.md", "one/Home/secret.md");
+    link("elsewhere", "one/Home/elsewhere");
+    link("one/Home", "one/Home/Plans/loop");
+    std::os::unix::net::UnixListener::bind(dir.path().join("one/Home/pipe.md")).unwrap();
+
+    // the same request, with these notes, to both; and what stderr says
+    let import = |args: &[&str], notes: &[(&str, &[u8])], key: &str| {
+        let mut notes = notes.to_vec();
+        notes.sort_unstable();
+        let files: Vec<_> = notes
+            .iter()
+            .map(|(path, bytes)| PayloadFile {
+                path: (*path).into(),
+                bytes,
+            })
+            .collect();
+        let payload = payload::join(&files).unwrap();
+        let mut request = Request::new(command::IMPORT_RUN, json!({"importer": "markdown"}))
+            .with_idempotency_key(key);
+        request.payload_bytes = Some(payload.len().try_into().unwrap());
+        let mut all = vec!["import", "markdown", "--idempotency-key", key];
+        all.extend(args);
+        let mut s = step(&all, request);
+        s.payload = payload;
+        let answer = same(&socket, &inproc, &s).unwrap();
+        // a retry, which changes nothing
+        let again = output_of(&socket, &s).unwrap();
+        (answer, String::from_utf8(again.stderr).unwrap())
+    };
+    let at = |path: &str| dir.path().join(path).to_str().unwrap().to_owned();
+    let (r, said) = import(&[&at("one/Home")], &vault, "folder-key-1");
+    assert_eq!(r["result"]["created"], 4, "{r}");
+    let expected = "rikuri: not sent: files that are not notes: 3, symbolic links: 3\n";
+    assert_eq!(said, expected);
+
+    // the same vault from another place, under another name, or by a link
+    std::fs::create_dir(dir.path().join("two")).unwrap();
+    place("two/Copy", &vault);
+    link("two/Copy/Home", "two/link");
+    link("two/Copy/Home", "two/other");
+    let (r, said) = import(&[&at("two/link")], &vault, "folder-key-2");
+    assert_eq!(r["result"]["unchanged"], 4, "{r}");
+    assert_eq!(said, "");
+    let work = [("Work/Plan.md", b"ship".as_slice())];
+    place("three/Home", &[("Plan.md", b"ship"), ("plan.png", b"")]);
+    let named = [&at("three/Home"), "--vault", "Work"];
+    let (r, said) = import(&named, &work, "folder-key-3");
+    assert_eq!(r["result"]["created"], 1, "{r}");
+    let one = "rikuri: not sent: files that are not notes: 1, symbolic links: 0\n";
+    assert_eq!(said, one);
+    std::fs::remove_file(dir.path().join("three/Home/plan.png")).unwrap();
+
+    // a note that is not text: named for the owner, on stderr only
+    place("three/Home", &[("Sub/Bad\u{1b}[2J\n計画.md", b"caf\xe9")]);
+    let bad = [
+        ("Home/Plan.md", b"ship".as_slice()),
+        ("Home/Sub/Bad\u{1b}[2J\n計画.md", b"caf\xe9"),
+    ];
+    let (r, said) = import(&[&at("three/Home")], &bad, "folder-key-4");
+    assert_eq!(r["error"]["details"]["import"], "malformed");
+    assert_eq!(
+        said,
+        "rikuri: this is about \"Home/Sub/Bad\\u{1b}[2J\\n計画.md\"\n"
+    );
 }
