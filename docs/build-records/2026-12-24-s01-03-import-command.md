@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.03. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0021](../architecture/adr/0021-import-identity-and-repeated-imports.md) (section 5 added here); Architecture §7.3, §20.1, §41.7; F2; [first slice](2026-12-23-s01-03-importer-contract.md) |
 | Risk tier | **High-risk**: canonical state, private data, a migration that existing homes receive, a change to the ledger's replay |
-| Status | In progress |
+| Status | `DONE`, waiting for the owner's merge |
 
 ## 1. Plan — Task Contract
 
@@ -68,13 +68,13 @@ Run in this cloud container, which has no live node. Tests are in `apps/rikurid/
 - **Speed** (release build, made-up chats, this container): 500 chats with 10,000 messages (10 MB) in 17 s, 2,000 with 40,000 (41 MB) in 75 s; repeated in 0.4 s and 2.3 s; the replay of all of it in 1.4 s; peak memory 250 MB. The test was a throwaway and is not kept.
 - **Mutants** on the changed lines (`cargo mutants --in-diff`): 242, of which 44 did not compile and 9 were missed. The 9 were the payload limit and the two waiting times written nowhere else, the exact limit of a request line, a third version, an import that finds nothing in an unused space, and a request to bring back a chat that was not forgotten. Each has a test now; those functions run again: 26 of 26 caught. The test importers were left out.
 - **Full gate:** `scripts/quality/full-gate.sh` at `d8bf466`: `RESULT: PASS (15 steps)`, 509 tests. Two runs before it failed, and neither was the product's behaviour: a test client that did not expect a refusing daemon to close first (then run 520 times without a failure), and a lint exception, now a named type. Only this record changed afterwards.
-VERIFIER
+- **Independent verifier, round 1** at `4845da5`: **PASS**, no Important finding. It drove the real binaries, 25 rounds of random imports, forgets and restarts, and payloads cut at every byte, and confirmed that a home goes back to the earlier build before a first import and not after. Its four nits are limits, now stated in ADR 0021 (Consequences) and the `rikurid` README: an altered mark goes unnoticed; one retry after a bring-back is a conflict; the replay does not compare the counts of what an import left alone; the forgotten list can be `null`. The code did not change after its check.
 - **Not yet proven:** a real export and its speed; T01.01 to T01.05 with the real importers; the macOS run.
 
 ## 5. Close Out
 
 - **Outcome:** one command hands an export to the running program, and all of the library's rules hold there, through crashes and retries. It is of use once an importer exists (S01.04).
-LIMITS
+- **Limits used:** no repair cycle of two, one review round of two.
 - **Safety:** a home opened by this build gains one empty table. After its first import an earlier build refuses to write in it. No real chat was used, and no live node was involved. To undo before a first import, revert the merge.
 - **Artifacts:** mutation output and scratch files were outside the repository and removed.
 - **Next:** S01.04, the ChatGPT importer, after the owner merges this.
@@ -83,6 +83,7 @@ LIMITS
 
 | Item | Disposition | Reason | Reactivation |
 | --- | --- | --- | --- |
+| Finding an altered mark (recompute it from the encrypted ID) | Deferred | Needs an edited database file; costs a decryption for each source | With the backup and integrity work, S01.10 |
 | Folders and zip files in `rikuri import` | Deferred | Depends on what the real exports are | S01.04, S01.05 |
 | Other requests wait while an import runs | Deferred | The daemon serves one connection at a time by design so far | Before anyone but the owner can connect |
 | Deleting encrypted files that no row names | Deferred | Deletion of files is its own decision | S01.10 |

@@ -212,6 +212,8 @@ permit another hosted run, qualify a production/reference backend or close E2.
 - With `source.capture` and `message.add`, a text, title or message must fit one request (64 KiB), and whoever captures the same chat twice gets two sources. `import.run` has neither limit.
 - **No importer is built in yet,** so `import.run` refuses every name. The first is ChatGPT's (S01.04).
 - While an import runs the daemon answers nobody else, and it holds the export in memory. Measured 2026-12-24 in a cloud container with made-up chats (release build): 2,000 chats with 40,000 messages, 41 MB, took 75 s the first time and 2 s when repeated, with a peak of 250 MB. Time grew in line with the number of messages. A real export is measured with S01.04.
+- The replay does not notice a `source_identity` mark that another program altered in the database file (ADR 0021, Consequences). Of `import.completed` it checks the counts of what the import caused; `unchanged`, `skipped`, the importer and the class are checked only before the commit.
+- `forgotten` is `null` in the answer of an import that was stored if the list could not be read afterwards. The next import of the same export gives it.
 - An import that fails late, or a crash in one, can leave encrypted files that no row names. They hold nothing readable, `system.health` counts them, and nothing deletes them yet.
 - Once an export is imported, an earlier build refuses to write in that home (quarantine), as after a source is captured.
 - `source.show` gives every version at once, and `source.list` reads every version of each source it lists, so both grow with the number of versions.

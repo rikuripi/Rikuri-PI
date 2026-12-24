@@ -79,6 +79,8 @@ Options not chosen: a path that the daemon opens (above); one request for each c
 ## Consequences
 
 - The daemon answers nothing else while an import runs, and holds the whole export in memory.
+- Because the ledger does not hold the marks, the replay cannot tell that one was altered by another program that edits the database file. The next import then takes that chat for a new one, also if it had been forgotten.
+- A retry is refused as a conflict, although it brings the same export, if a chat its first run skipped as forgotten was since brought back with other words. Nothing is written then.
 - For a chat that is forgotten when the retry comes, only its presence is compared, since its words are gone.
 
 - Each imported source costs one more small encrypted file, for its ID.
