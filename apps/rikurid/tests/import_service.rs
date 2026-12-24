@@ -5,7 +5,7 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::io::{Read, Write as _};
+use std::io::{BufRead, BufReader, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -662,12 +662,12 @@ fn a_payload_that_is_not_as_announced_is_refused() {
     let (socket, log) = serve(&mut w);
     let raw = |bytes: &[&[u8]]| -> Response {
         let mut s = UnixStream::connect(&socket).unwrap();
-        for part in bytes {
-            s.write_all(part).unwrap();
-        }
-        s.shutdown(std::net::Shutdown::Write).unwrap();
+        // as the real client: a daemon that has refused may close before all
+        // of it is sent, and its answer counts
+        let _ = bytes.iter().try_for_each(|part| s.write_all(part));
+        let _ = s.shutdown(std::net::Shutdown::Write);
         let mut answer = String::new();
-        s.read_to_string(&mut answer).unwrap();
+        BufReader::new(s).read_line(&mut answer).unwrap();
         serde_json::from_str(&answer).unwrap()
     };
     let line = |command: &str, n: usize| {
