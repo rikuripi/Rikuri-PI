@@ -435,14 +435,21 @@ fn one_endless_word_does_not_make_an_endless_passage() {
     let (_, text, start, end) = &w.answer(&w.mine, "blob", 5).hits[0];
     assert_eq!((text.chars().count(), *start, *end), (600, 0, 600));
     // a passage that must be cut is cut around what was found
-    w.note(
-        &w.mine,
-        "z",
-        &format!("see {} the harpsichord", "x".repeat(700)),
-    );
-    let (_, text, start, end) = &w.answer(&w.mine, "harpsichord", 5).hits[0];
-    assert!(text.ends_with(" the harpsichord"), "{text}");
-    assert_eq!((*start, *end), (409, 720));
+    let (long, short) = ("x".repeat(700), "x".repeat(350));
+    for (n, (text, expected)) in [
+        (format!("see {long} the oboe0"), (114, 714)),
+        (format!("see {long} the oboe1 {long}"), (409, 1009)),
+        (format!("see {short} the oboe2"), (0, 364)),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let word = format!("oboe{n}");
+        w.note(&w.mine, "z", text);
+        let (_, text, start, end) = &w.answer(&w.mine, &word, 5).hits[0];
+        assert!(text.contains(&word), "{text}");
+        assert_eq!((*start, *end), *expected, "{word}");
+    }
 }
 
 #[test]

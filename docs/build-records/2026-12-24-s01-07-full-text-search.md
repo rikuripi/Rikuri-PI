@@ -40,7 +40,8 @@ I will know this works when a note and a chat imported on this machine are found
 - **In memory only.** FTS5 has no encryption, and its list of words and places is nearly the text itself. On disk it would undo ADR 0020. In memory there is no file to protect, back up or purge. The price is reading every text at the first search after a start.
 - **Up to date by comparison.** Each search compares the ledger's newest sequence number with the one the index was built at. If it moved, the index is compared with the canonical rows, and only what differs is read, added or removed. So a missed notification cannot leave it wrong.
 - **An index for each space**, each in a database of its own. `bm25` weighs a word by how rare it is among all texts; with one index, others' texts would change the owner's ranking.
-- **The index keeps no text**, only words and places. A result's text and labels come from the canonical store in the same transaction, so nothing forgotten can be shown.
+- **The index keeps no stored text**, only words and places. A result's text and labels come from the canonical store in the same transaction, so nothing forgotten can be shown. The exception is a concept: its names are short and joined from several rows, so they and their label are kept beside the index, and collected anew whenever canonical state has changed.
+- **A concept's label covers every name shown with it**: the strictest class of all concepts merged into it (ADR 0017, PRD SEC-023).
 - **A forget** removes the unit's entries after the commit and makes FTS5 rewrite its index, because a deletion alone only marks them.
 - **A query** becomes quoted strings, joined by AND. Runs of Chinese, Japanese and Korean are cut by the character, in texts and queries alike.
 - **The passage** is FTS5's own best snippet, computed on the canonical text alone, with its place counted in characters as spans count them.
@@ -81,3 +82,16 @@ Run in this cloud container, which has no live node.
 
 - **By hand** with the built `rikurid` and `rikuri`: two notes imported from a folder; `search '"blue suitcase" piano'` and `search 东京` gave the note with its passage; after `content forget` the same words gave nothing; `!!` was refused with exit 3; the daemon's log named the command and never the words.
 - **Mutants** on the changed lines, before the review: 137, of which 24 did not compile, 105 were caught and 8 missed. Tests were added for all eight (an original that is not text, wrong labels, a wrong key, the index right after a forget), and a second run of the functions concerned caught them. Each mutant ran against the inline tests and the test files that reach search, a part of the full suite.
+
+### Review round 1 (independent verifier, at `824630a`): Fail, one Important
+
+- **I1, Important, fixed.** After a merge, a `secret` or `local_only` concept's name was returned under the surviving concept's label, for instance `normal`. Nothing passes results to a model or the cloud yet, so nothing leaked. Now the strictest class of all merged concepts is given, and the origin is the owner's only if every name is. Red run first: `a_merged_concept_keeps_the_strictest_label` failed with `Normal` instead of `Private` (commit `6631a81`), and passes with the fix (`8cc7dc6`).
+- **Nit, fixed.** A passage longer than 600 characters was cut from its start, so it could miss the match. Red run: the new case in `one_endless_word_does_not_make_an_endless_passage`, same commits. That case was then rewritten to three, because mutation showed the first fix's condition was not tested; the fix became one formula without the condition.
+- **Nits, recorded.** With a damaged text among the best results, a limited answer can be short once (README). Korean stored as separate letters is not matched by syllables (README). The sentence on what the index keeps, above, and the risk note, below, are corrected.
+- The verifier's own run of the full gate passed, and its 137 mutants left none missed.
+- **Mutants of the repair:** 16, of which 5 did not compile and 11 were caught.
+- This was repair cycle 1 of 2.
+
+### Risk note for protected paths
+
+The change edits two protected documents. ADR 0018 gets a dated clarification, that the full-text index lives in memory only and one for each space; no accepted rule is removed or loosened. The Stage Plan gets the tick of S01.07 and nothing else. No control, CI, guard or quality script is changed.

@@ -578,11 +578,11 @@ fn passage(scratch: &Connection, text: &str, query: &Query) -> Result<Passage, S
     let (from, first, to) = place.ok_or_else(|| {
         SearchError::Index("it found a text that does not hold what was searched for".into())
     })?;
-    let (mut start, end) = unspaced(text, from, to);
-    if end - start > PASSAGE_CHARS {
-        let (first, _) = unspaced(text, first, to);
-        start = start.max(first.saturating_sub(PASSAGE_CHARS / 2));
-    }
+    let (start, end) = unspaced(text, from, to);
+    let (first, _) = unspaced(text, first, to);
+    // a passage too long is cut so that it still shows the first match
+    let latest = end.saturating_sub(PASSAGE_CHARS);
+    let start = start.max(latest.min(first.saturating_sub(PASSAGE_CHARS / 2)));
     let end = end.min(start + PASSAGE_CHARS);
     Ok(Passage {
         text: text.chars().skip(start).take(end - start).collect(),
