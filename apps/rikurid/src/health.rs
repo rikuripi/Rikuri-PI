@@ -246,7 +246,9 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
                 _ => {}
             }
         }
+        // an import's parts share its key, and `sources` counts them
         if let Some(key) = &e.idempotency_key
+            && !sources.is_part(e)
             && !effects.insert((key.clone(), e.event_type.clone()))
         {
             problems.push(format!(

@@ -1,7 +1,8 @@
 //! Sources, versions, conversations, messages and spans against the ledger
 //! (S01.02), in both directions. Their events also say which encrypted items
 //! they stored, which `content.rs` compares. When a source was forgotten is
-//! its deletion unit's history, compared there.
+//! its deletion unit's history, compared there. An import's event says how
+//! many of the others it caused, and it must have caused exactly those.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -9,12 +10,12 @@ use std::str::FromStr;
 
 use rikuri_content::ItemRow;
 use rikuri_domain::{
-    AnyId, ContentId, ConversationId, IdError, MessageId, SourceId, SourceSpanId, SourceVersionId,
-    Timestamp,
+    AnyId, ContentId, ConversationId, EventId, IdError, MessageId, SourceId, SourceSpanId,
+    SourceVersionId, Timestamp,
 };
 use rikuri_ledger::Event;
 use rikuri_sources::{
-    AuditRow, Conversation, Message, Source, SourceSpan, SourceVersion, SpanTarget,
+    AuditRow, Conversation, Message, Source, SourceIdentity, SourceSpan, SourceVersion, SpanTarget,
 };
 use rikuri_storage::{StorageError, Tx};
 
@@ -29,6 +30,9 @@ pub(super) struct SourceHistory {
     conversations: BTreeMap<ConversationId, Conversation>,
     messages: BTreeMap<MessageId, Message>,
     spans: BTreeMap<SourceSpanId, SourceSpan>,
+    identities: BTreeMap<SourceId, SourceIdentity>,
+    /// The events each import says it caused and that have not come yet.
+    owed: BTreeMap<EventId, BTreeMap<&'static str, u64>>,
     /// How many versions and messages there are so far.
     version_count: BTreeMap<SourceId, u32>,
     message_count: BTreeMap<ConversationId, u32>,
@@ -72,13 +76,31 @@ impl SourceHistory {
         content: &mut ContentHistory,
         problems: &mut Vec<String>,
     ) {
-        let ours = ["source.", "message.", "span."];
-        if ours.iter().any(|p| e.event_type.starts_with(p)) && self.step(e, content).is_none() {
+        let ours = ["source.", "message.", "span.", "import."];
+        let is_ours = ours.iter().any(|p| e.event_type.starts_with(p));
+        if is_ours && (self.owe(e).is_none() || self.step(e, content).is_none()) {
             problems.push(format!(
                 "{} event {} does not follow from the events before it",
                 e.event_type, e.event_id
             ));
         }
+    }
+
+    /// Whether an import caused `e`: such events share its key, and are
+    /// counted instead.
+    pub(super) fn is_part(&self, e: &Event) -> bool {
+        e.caused_by.is_some_and(|c| self.owed.contains_key(&c))
+    }
+
+    /// Takes `e` off what its import still owes. Only an import causes source
+    /// events, and only an import identifies a source.
+    fn owe(&mut self, e: &Event) -> Option<()> {
+        let Some(cause) = e.caused_by else {
+            return (e.event_type != "source.identified").then_some(());
+        };
+        let left = self.owed.get_mut(&cause)?.get_mut(e.event_type.as_str())?;
+        *left = left.checked_sub(1)?;
+        Some(())
     }
 
     fn step(&mut self, e: &Event, content: &mut ContentHistory) -> Option<()> {
@@ -108,6 +130,26 @@ impl SourceHistory {
                     fresh(&mut self.conversations, id, conversation)?;
                 }
                 fresh(&mut self.sources, source.id, source)
+            }
+            "import.completed" => {
+                let created = number(e, "created")?;
+                let caused = BTreeMap::from([
+                    ("source.captured", created),
+                    ("source.identified", created),
+                    ("source.updated", number(e, "updated")?),
+                    ("message.added", number(e, "messages")?),
+                ]);
+                fresh(&mut self.owed, e.event_id, caused)
+            }
+            "source.identified" => {
+                let source = self.sources.get(&nth(&e.subject_ids, 0)?)?.clone();
+                let identity = SourceIdentity {
+                    source_id: source.id,
+                    space_id: source.space_id,
+                    external_content_id: nth(&e.result_refs, 0)?,
+                };
+                store(e, identity.external_content_id, &source, content)?;
+                fresh(&mut self.identities, source.id, identity)
             }
             "source.updated" => {
                 let source = self.sources.get(&nth(&e.subject_ids, 0)?)?.clone();
@@ -232,6 +274,24 @@ impl SourceHistory {
             AuditRow::Span(now) => compare(now.id, self.spans.remove(&now.id), &now, problems),
         })
         .map_err(source_failure)?;
+        rikuri_sources::audit_identities(tx, |now| {
+            let id = format!("the external ID of {}", now.source_id);
+            let expected = self.identities.remove(&now.source_id);
+            compare(id, expected, &now, problems);
+        })
+        .map_err(source_failure)?;
+        for (import, owed) in &self.owed {
+            if owed.values().any(|n| *n > 0) {
+                problems.push(format!(
+                    "import event {import} says it caused more events than the ledger has"
+                ));
+            }
+        }
+        for id in self.identities.keys() {
+            problems.push(format!(
+                "the ledger created the external ID of {id}, which does not exist"
+            ));
+        }
         let mut missing = |id: &dyn Display| {
             problems.push(format!("the ledger created {id}, which does not exist"));
         };

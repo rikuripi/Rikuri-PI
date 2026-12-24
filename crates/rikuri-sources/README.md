@@ -1,6 +1,6 @@
 # rikuri-sources — Module Contract
 
-Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templates_v1.1.md#template-c--module-contract). Stage Plan item S01.02, first slice: the library. Nothing calls it yet.
+Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templates_v1.1.md#template-c--module-contract). Stage Plan item S01.02, first slice: the library. `rikurid` calls it.
 
 ## Purpose
 
@@ -21,7 +21,7 @@ Keeps what Rikuri was given: the original of a conversation or note as captured,
 - Encryption, keys and forgetting (`rikuri-content`). It never stores text or a hash of text itself.
 - Who the caller is (`rikurid`), or spaces and scopes (`rikuri-knowledge`).
 - Reading a file format (`rikuri-import`).
-- Ledger events, idempotency, commands (`rikurid`, next slice).
+- Ledger events, idempotency, commands (`rikurid`).
 - Search, projection, backup.
 
 ## Trust level / boundary
@@ -30,7 +30,7 @@ Trusted kernel code. Imported text is untrusted data: it is stored and returned,
 
 ## Canonical data touched
 
-Its five tables. Rows are written once; the schema refuses any change or deletion. Text goes through `rikuri-content`. The migration refers to the tables of `knowledge` and `content`, so all three are registered together. `rikurid` registers it, so version 1 is frozen: a change needs a new version. The `imports` component is separate and not registered yet.
+Its five tables. Rows are written once; the schema refuses any change or deletion. Text goes through `rikuri-content`. The migration refers to the tables of `knowledge` and `content`, so all three are registered together. The `imports` component is separate. `rikurid` registers both, so version 1 of each is frozen: a change needs a new version.
 
 ## Public contracts / interfaces
 
@@ -38,7 +38,7 @@ Its five tables. Rows are written once; the schema refuses any change or deletio
 - `Writer::import(ImportRequest, Checked)` → one `Imported` (source ID and `ImportOutcome`) for each candidate. The one transaction is the caller's: roll back on an error.
 - `Reader { tx, scope, content }`: `read_original`, `read_title`, `read_message`, `read_span`, `read_external_id` → `Opened` (bytes and `Provenance`, wiped from memory when dropped).
 - Rows, without text: `get_source`, `list_sources`, `get_version`, `versions`, `get_conversation`, `conversation_of`, `list_conversations`, `get_message`, `list_messages`, `message_count`, `get_span`; `audit` gives every row of every space, for the daemon's check of state against history.
-- `MIGRATIONS`, `IMPORT_MIGRATIONS`, `SourceError`, the row and input types, `SourceKind`, `MessageRole`, `MAX_TITLE_CHARS`, `MAX_IMPORTER_CHARS`.
+- `MIGRATIONS`, `IMPORT_MIGRATIONS`, `Reader::find_import`, `identity` and `audit_identities` (which source has which external ID), `SourceIdentity`, `SourceError`, the row and input types, `SourceKind`, `MessageRole`, `MAX_TITLE_CHARS`, `MAX_IMPORTER_CHARS`.
 
 All run inside the caller's transaction. As with `rikuri-content`, the caller checks the master key file before a write and purges after a forget.
 
@@ -78,7 +78,7 @@ Architecture §19.1, §20.1, §20.3.1, §21–22; ADR 0017 §2 and §7; [ADR 002
 ## Required tests
 
 - [x] contract and property — `tests/sources_contract.rs`
-- [ ] through `rikurid`, with events, crash points and kill -9 — next slice
+- [x] through `rikurid`, with events, crash points and kill -9 — `apps/rikurid/tests/{source_service,import_service,crash_matrix}.rs`
 - [x] imports — `tests/import_contract.rs`
 - [ ] T01.06, T01.13, T01.17 — need importers and search
 
@@ -93,7 +93,7 @@ This file; rustdoc; the [Build Record](../../docs/build-records/2026-12-23-s01-0
 - While a changed chat is imported, all its stored messages are decrypted in memory, and those copies are not wiped.
 - A single message cannot be forgotten alone.
 - IDs, roles, times, sizes and the number of messages are not encrypted, and stay after a forget.
-- Some edits of the database file by another program are not noticed here: two messages of one source swapped, a changed role (which changes the reported origin, never the authority), a span moved. The daemon's check against the ledger is meant to cover them (next slice).
+- Some edits of the database file by another program are not noticed here: two messages of one source swapped, a changed role (which changes the reported origin, never the authority), a span moved. The daemon's check against the ledger covers them.
 - That only a chat holds a conversation, and that a forgotten source gets no new conversation, is checked by the operations and not by the schema.
 - Each message is one encrypted file, so a long conversation writes many small files. Measure it with S01.04.
 - Making or reading a span decrypts the whole text it points into.

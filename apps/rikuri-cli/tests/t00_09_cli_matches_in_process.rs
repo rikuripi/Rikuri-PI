@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use rikuri_api::payload::{self, PayloadFile};
 use rikuri_api::{Request, command};
+use rikuri_testkit::importers::ToyChat;
 use rikuri_testkit::{FixtureClock, FixtureIds, T0, T0_TIME};
 use rikurid::crash::NoCrash;
 use rikurid::{Idempotency, Kernel, KernelConfig, server};
@@ -34,6 +36,7 @@ fn start_daemon(home: PathBuf, socket: PathBuf) -> TestResult {
         let Ok(kernel) = Kernel::open(&home, deterministic()) else {
             return;
         };
+        let kernel = kernel.with_importers(vec![Box::new(ToyChat)]);
         let Ok(listener) = server::bind(&socket) else {
             return;
         };
@@ -54,6 +57,8 @@ fn start_daemon(home: PathBuf, socket: PathBuf) -> TestResult {
 struct Step {
     args: Vec<String>,
     request: Request,
+    /// What follows the request: an import's files.
+    payload: Vec<u8>,
     stdin: Option<String>,
 }
 
@@ -61,6 +66,7 @@ fn step(args: &[&str], request: Request) -> Step {
     Step {
         args: args.iter().map(|a| (*a).to_owned()).collect(),
         request,
+        payload: vec![],
         stdin: None,
     }
 }
@@ -69,6 +75,7 @@ fn raw(envelope: Value) -> TestResult<Step> {
     Ok(Step {
         args: vec!["raw".into()],
         request: serde_json::from_value(envelope.clone())?,
+        payload: vec![],
         stdin: Some(envelope.to_string()),
     })
 }
@@ -99,7 +106,7 @@ fn run_cli(socket: &Path, s: &Step) -> TestResult<(String, i32)> {
 /// Compares one step through both adapters; returns the CLI's response.
 fn same(socket: &Path, inproc: &Kernel, s: &Step) -> TestResult<Value> {
     let (cli_out, cli_code) = run_cli(socket, s)?;
-    let response = inproc.handle(&s.request);
+    let response = inproc.handle_with(&s.request, &s.payload);
     let expected = serde_json::to_string(&response)?;
     assert_eq!(
         cli_out,
@@ -939,4 +946,68 @@ fn source_subcommands_give_the_same_envelopes() {
     assert_eq!(str_at(&passage, "text"), "as");
     let health = read(&["system", "health"], command::SYSTEM_HEALTH, json!({}));
     assert_eq!(health["result"]["state"], "healthy", "{health}");
+}
+
+/// S01.03: `rikuri import` sends the file itself, so the daemon opens none.
+#[test]
+fn an_import_is_the_same_through_both_adapters() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli_home = dir.path().join("cli-home");
+    let socket = server::socket_path(&cli_home);
+    start_daemon(cli_home, socket.clone()).unwrap();
+    let inproc = Kernel::open(&dir.path().join("inproc-home"), deterministic())
+        .unwrap()
+        .with_importers(vec![Box::new(ToyChat)]);
+    let init = Request::new(command::SYSTEM_INIT, json!({}));
+    same(&socket, &inproc, &step(&["init"], init)).unwrap();
+    let params = json!({"name": "Personal"});
+    let space = Request::new(command::SPACE_CREATE, params).with_idempotency_key("parity-space");
+    let args = [
+        "space",
+        "create",
+        "--name",
+        "Personal",
+        "--idempotency-key",
+        "parity-space",
+    ];
+    same(&socket, &inproc, &step(&args, space)).unwrap();
+
+    let file = dir.path().join("my export.txt");
+    let import = |text: &str, more: &[&str], mut params: Value, key: &str| {
+        std::fs::write(&file, text).unwrap();
+        let mut args = vec!["import", "toychat", file.to_str().unwrap()];
+        args.extend(more);
+        args.extend(["--idempotency-key", key]);
+        params["importer"] = json!("toychat");
+        let mut request = Request::new(command::IMPORT_RUN, params).with_idempotency_key(key);
+        let export = PayloadFile {
+            path: "my export.txt".into(),
+            bytes: text.as_bytes(),
+        };
+        let payload = payload::join(&[export]).unwrap();
+        request.payload_bytes = Some(payload.len().try_into().unwrap());
+        let mut s = step(&args, request);
+        s.payload = payload;
+        same(&socket, &inproc, &s).unwrap()
+    };
+    let long = "a caf\u{e9} \u{1f512} ".repeat(20_000);
+    let export = format!("toychat 1\nchat a\tA\nmsg - user 1\t{long}\nend\n");
+    let all = ["--privacy", "private", "--captured-at-ms", "-5"];
+    let params = json!({"privacy_class": "private", "captured_at": -5});
+    let first = import(&export, &all, params.clone(), "parity-import-1");
+    assert_eq!(first["result"]["created"], 1, "{first}");
+    let again = import(&export, &all, params, "parity-import-1");
+    assert_eq!(again["replayed"], true, "{again}");
+    // refusals: a cut export, and an ID that is not there to bring back
+    let cut = &export[..export.len() - 4];
+    let refused = import(cut, &[], json!({}), "parity-import-2");
+    assert_eq!(refused["error"]["details"]["import"], "malformed");
+    let ghosts = [
+        "source_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "source_01ARZ3NDEKTSV4RRFFQ69G5FAW",
+    ];
+    let back = ["--bring-back", ghosts[0], "--bring-back", ghosts[1]];
+    let params = json!({"bring_back": ghosts});
+    let refused = import(&export, &back, params, "parity-import-3");
+    assert_eq!(refused["error"]["code"], "invalid_request");
 }

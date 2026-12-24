@@ -11,15 +11,16 @@ publish.workspace = true
 # Opt-in, first-party E2 preparation only; no production model service.
 e2-fixture = []
 # Test builds only: lets a harness stop the daemon at a named crash point
-# (RIKURI_CRASH_AT) so it can be killed with SIGKILL there, and lets the
-# T00.08 regression switch idempotency off. A build with this feature
-# reports itself Degraded in system.health.
+# (RIKURI_CRASH_AT) so it can be killed with SIGKILL there, lets the T00.08
+# regression switch idempotency off, and has a tiny importer for the crash
+# matrix. A build with this feature reports itself Degraded in system.health.
 crash-injection = []
 
 [dependencies]
 rikuri-api.workspace = true
 rikuri-content.workspace = true
 rikuri-domain.workspace = true
+rikuri-import.workspace = true
 rikuri-knowledge.workspace = true
 rikuri-ledger.workspace = true
 rikuri-sources.workspace = true

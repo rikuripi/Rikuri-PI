@@ -15,6 +15,8 @@
 //! - **S01.14**: the same for each knowledge write (`space.create` to
 //!   `relation.correct`: 44 cells), with every row and event compared before
 //!   and after, and the owner's words absent from the ledger.
+//! - **S01.03**: the same for `import.run`, over an export that brings a new
+//!   chat, a new version of a known one, and one brought back after a forget.
 //! - **T00.08**: with idempotency off, the same kill and retry apply the
 //!   create twice, and the W1 oracle (the consistency replay) reports it.
 //! - **T00.12**: across the crashes and replays, task, run and event IDs in
@@ -38,6 +40,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+use rikuri_api::payload::{self, PayloadFile};
 use rikuri_api::{Request, Response, client, command};
 use rikuri_domain::{RunId, SystemIdSource, TaskId};
 use rikurid::crash::{CrashPoint, HangAtPoint};
@@ -117,6 +120,10 @@ impl Daemon {
 
     fn send(&self, req: &Request) -> Response {
         client::send(&self.socket, req)
+    }
+
+    fn send_with(&self, req: &Request, payload: &[u8]) -> Response {
+        client::send_with(&self.socket, req, payload)
     }
 
     /// SIGKILL (`Child::kill` on Unix) and reap.
@@ -308,9 +315,19 @@ fn send_and_kill(
     point: CrashPoint,
     idempotency: bool,
 ) -> TestResult<Response> {
+    send_and_kill_with(d, req, &[], point, idempotency)
+}
+
+fn send_and_kill_with(
+    d: &mut Daemon,
+    req: &Request,
+    payload: &[u8],
+    point: CrashPoint,
+    idempotency: bool,
+) -> TestResult<Response> {
     let socket = d.socket.clone();
-    let sent = req.clone();
-    let client = std::thread::spawn(move || client::send(&socket, &sent));
+    let (sent, payload) = (req.clone(), payload.to_vec());
+    let client = std::thread::spawn(move || client::send_with(&socket, &sent, &payload));
     let marker = format!("{} {point} {}", HangAtPoint::MARKER, req.command);
     let seen = d.wait_for(&marker)?;
     d.kill9()?;
@@ -1130,5 +1147,116 @@ fn source_cell(point: CrashPoint, target: &str) -> TestResult {
     }
     let log = d.lines.iter().collect::<Vec<_>>().join("\n");
     assert!(!log.contains(TITLE), "{at}: the words were logged: {log}");
+    Ok(())
+}
+
+/// An import of `lines` (the test importer: `ID<TAB>TEXT` for each chat).
+fn import(lines: &str, bring_back: &[&Value], key: &str) -> TestResult<(Request, Vec<u8>)> {
+    let export = PayloadFile {
+        path: "export.txt".into(),
+        bytes: lines.as_bytes(),
+    };
+    let payload = payload::join(&[export]).map_err(|e| e.message)?;
+    let params = json!({"importer": "lines", "bring_back": bring_back});
+    let mut req = Request::new(command::IMPORT_RUN, params).with_idempotency_key(key);
+    req.payload_bytes = Some(u64::try_from(payload.len())?);
+    Ok((req, payload))
+}
+
+/// S01.03: SIGKILL at every crash point of an import. After the restart none
+/// of the export is there or all of it, and after the retry it is there once.
+#[test]
+fn s01_03_kill_9_at_every_point_of_an_import_then_one_effect() -> TestResult {
+    for &point in CrashPoint::ALL {
+        import_cell(point)?;
+    }
+    Ok(())
+}
+
+fn import_cell(point: CrashPoint) -> TestResult {
+    let at = format!("{point}@{}", command::IMPORT_RUN);
+    let dir = scratch()?;
+    let home = dir.path().join("home");
+    let mut d = Daemon::start(&home, &[])?;
+    ok(
+        &d.send(&Request::new(command::SYSTEM_INIT, json!({}))),
+        "init",
+    )?;
+    let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+        .with_idempotency_key("import-space");
+    ok(&d.send(&space), "space")?;
+    let (first, export) = import(
+        &format!("same-chat\t{TITLE}\nmore-chat\t{TITLE}\ngone-chat\t{TITLE}\n"),
+        &[],
+        "crash-import-1",
+    )?;
+    ok(&d.send_with(&first, &export), "first import")?;
+    // forget the third
+    let events = ledger(&d)?;
+    let mut captured = events
+        .iter()
+        .filter(|e| e["event_type"] == "source.captured");
+    let third = captured.nth(2).ok_or("three captures")?;
+    let forget = Request::new(
+        command::CONTENT_FORGET,
+        json!({"deletion_unit_id": third["subject_ids"][1]}),
+    )
+    .with_idempotency_key("import-forget");
+    ok(&d.send(&forget), "forget")?;
+    d.kill9()?;
+
+    d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
+    let (req, export) = import(
+        &format!(
+            "same-chat\t{TITLE}\nmore-chat\t{TITLE} grew\n\
+             gone-chat\t{TITLE}\nnext-chat\t{TITLE}\n"
+        ),
+        &[&third["subject_ids"][0]],
+        "crash-import-2",
+    )?;
+    let before = source_state(&d)?;
+    let lost = send_and_kill_with(&mut d, &req, &export, point, true)?;
+    assert_eq!(code(&lost), "daemon_unavailable", "{at}: {lost:?}");
+
+    d = Daemon::start(&home, &[])?;
+    assert_clean(&d, &format!("{at} after restart"))?;
+    let found = source_state(&d)?;
+    assert_eq!(found != before, after_commit(point), "{at}: {found}");
+    let retried = d.send_with(&req, &export);
+    let result = ok(&retried, &format!("{at} retry"))?;
+    assert_eq!(retried.replayed, after_commit(point), "{at}");
+    for (count, n) in [
+        ("created", 2),
+        ("updated", 1),
+        ("unchanged", 1),
+        ("skipped", 0),
+        ("messages", 3),
+    ] {
+        assert_eq!(result[count], n, "{at}: {count} in {result}");
+    }
+    let applied = source_state(&d)?;
+    if after_commit(point) {
+        assert_eq!(applied, found, "{at}: the replay wrote something");
+    }
+    let again = d.send_with(&req, &export);
+    assert!(
+        again.replayed && again.result.as_ref() == Some(&result),
+        "{at}: a second retry is not the same replay: {again:?}"
+    );
+    assert_eq!(source_state(&d)?, applied, "{at}");
+    assert_clean(&d, &format!("{at} at the end"))?;
+    // the import, two captures with their IDs, one update, three messages
+    assert_eq!(ledger(&d)?.len(), events.len() + 1 + 9, "{at}");
+
+    d.kill9()?;
+    let mut found = files_under(&home)?;
+    let log = d.lines.iter().collect::<Vec<_>>().join("\n");
+    found.push(("the log".into(), log.into_bytes()));
+    for (path, bytes) in found {
+        for words in [TITLE, "same-chat", "next-chat", "export.txt"] {
+            let held = bytes.windows(words.len()).any(|w| w == words.as_bytes());
+            assert!(!held, "{at}: {words:?} is in {}", path.display());
+        }
+    }
     Ok(())
 }

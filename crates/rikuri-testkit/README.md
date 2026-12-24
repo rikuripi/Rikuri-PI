@@ -11,6 +11,7 @@ The shared test fixtures: deterministic clocks and IDs, and an in-process crash 
 - `FixtureClock`: a `Clock` that reads a fixed time, or steps forward a fixed amount on every reading.
 - `FixtureIds`: an `IdSource` giving ULIDs 1, 2, 3, … at a fixed time, with a shared switch that makes it fail with `IdError::SourceUnavailable`.
 - `CrashInjector`: a `CrashHook` that records every crash point it reaches (point, command, `Progress`), and once armed fails the next matching point with `Crashed`, then disarms. It can be armed for any command or for one command. Clones share one state, and it always reports itself armed, so a kernel built with it is a test kernel.
+- `importers::{ToyChat, ToyNotes}`: two small importers, for chats in one file and for a folder of notes, until the real ones exist (S01.04, S01.05).
 - `T0` and `T0_TIME`, the one fixed time the fixtures use unless told otherwise (as a ULID time and as a `Timestamp`).
 
 ## Must not own
@@ -30,11 +31,11 @@ None.
 
 ## Public contracts / interfaces
 
-`FixtureClock::{fixed, stepping}`; `FixtureIds::{sequential, failure_switch}`; `CrashInjector::{new, arm, arm_for, seen, clear_seen}` (arming again replaces a pending point); `Reached`; `T0` (ULID time) and `T0_TIME` (the same instant as a `Timestamp`).
+`FixtureClock::{fixed, stepping}`; `FixtureIds::{sequential, failure_switch}`; `CrashInjector::{new, arm, arm_for, seen, clear_seen}` (arming again replaces a pending point); `Reached`; `importers::{ToyChat, ToyNotes}`; `T0` (ULID time) and `T0_TIME` (the same instant as a `Timestamp`).
 
 ## Allowed dependencies
 
-`rikuri-domain`, `ulid`. Test-only: `serde_json`.
+`rikuri-domain`, `rikuri-import` (the interface its importers have; it depends on nothing that stores), `ulid`. Test-only: `serde_json`.
 
 ## Forbidden dependencies
 

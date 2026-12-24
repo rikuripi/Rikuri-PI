@@ -24,7 +24,7 @@ use rikuri_domain::SourceKind;
 
 /// One export format. Implementations read untrusted bytes: they return an
 /// error for anything they do not understand, and never panic on it.
-pub trait Importer {
+pub trait Importer: Send + Sync {
     /// The importer and its version, such as `chatgpt/1`. Stored with every
     /// version it makes.
     fn tag(&self) -> &'static str;
