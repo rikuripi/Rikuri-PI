@@ -26,7 +26,7 @@
    - One suite, run for two different small importers, shows: refusals with stable codes; no panic on a file cut at any byte; the same candidates every time; stored as given, with the importer's tag and no authority; a second import writes no row; a changed item becomes a version and the first stays.
    - Any candidate that breaks a rule is refused before anything is stored.
    - An import that fails at any point leaves no row.
-   - A forgotten source is skipped and reported, and comes back only when asked for, as a new source.
+   - A forgotten source is skipped and reported, and comes back only when asked for by name, as a new source.
    - Another space neither sees nor affects an import.
    - No external ID, nor a plain hash of one, is on disk. The ID is gone after a forget.
    - The schema allows one live source for each external ID and refuses changes, also on a connection without helpful settings.
@@ -44,7 +44,7 @@ Asked on 2026-12-23 with a decision card: when an export holds a chat that was f
 - An importer gets bytes and returns values. Its crate depends on `rikuri-domain`, `serde` and `thiserror` only, and a test holds that list. This is how "a parser cannot write the canonical database" is kept.
 - `Checked` has private fields and one maker, `read`. `Writer::import` takes nothing else.
 - What is the same is decided by comparing bytes with the decrypted last version. No hash of a text is stored.
-- Messages are matched by what they follow, who wrote them and what they say, so they need no stored ID.
+- Messages are matched by what they follow, who wrote them, when, and what they say, so they need no stored ID.
 - `imports` is its own component, so the frozen `sources` v1 is untouched. **Nothing registers it: no home changes with this slice.**
 
 **Rollback:** revert the merge.
@@ -61,6 +61,17 @@ The mutation runs found two weak tests and one repeated rule:
 - The largest text size was compared only with itself. It is now tied to the content store's limit when compiled, and written out in a test.
 - Two rules about `external_content_id` repeated what the rule on its source already holds. They were removed. A test for the hidden row number was added.
 
+### Review round 1: two Important findings (repair cycle 1 of 2)
+
+1. **Asking for one forgotten chat brought back every forgotten chat in the export.** One switch covered the whole import. *Red run:* the reviewer's probe through the public API: chats a and b forgotten, "import again" gave `a -> Created, b -> Created`. The fix changes the request itself, so no test could fail before it; `bringing_one_back_leaves_the_others_forgotten` holds it now. The request names the sources to bring back, a name that does not fit refuses the import, and a source never returns less restricted than it was.
+2. **A reply could be stored twice, and a message with the wrong time,** when an export listed the newer of two equal questions first. *Red first:* `ee28e64`, two tests. The time is now part of what makes a message the same one, so the order does not matter.
+
+- **Class:** a choice made per import or per item in turn, where the right answer needs the one item or all of them. The rest of `Writer::import` was read again for it; the lookup of sources is by exact mark and is not affected.
+- **Test changes after the red commit:** the case "a changed time alone is the same message" is reversed, because that rule was the defect. The "import again" case names its source; that a second such request is refused is new.
+- **Nits:** ADR 0021 says what the mark shows without the key, that forgetting is for one space, and how far "cannot write" reaches. Leftover scratch files are removed.
+
+Nothing calls this code yet, so no data was affected.
+
 ## 4. Verify
 
 Run in this cloud container, which has no live node. Tests are in `crates/rikuri-sources/tests/import_contract.rs` unless named.
@@ -70,24 +81,25 @@ Run in this cloud container, which has no live node. Tests are in `crates/rikuri
 | The shared suite, two importers | Pass | `every_importer_keeps_the_contract` |
 | Broken rules refused | Pass | `every_broken_rule_is_refused_with_its_code_and_place`, `the_limits_themselves_are_allowed` (`crates/rikuri-import/tests/contract.rs`) |
 | A failed import leaves no row | Pass | `a_failed_import_leaves_no_row`: stopped after every possible number of IDs, and by a refusal in a later item |
-| Versions and messages | Pass | `a_later_export_adds_only_what_is_new`, `a_rename_is_a_version_and_a_message_that_left_the_export_stays`, `messages_that_look_the_same_are_told_apart_by_time_and_counted` |
-| Forgotten | Pass | `what_was_forgotten_stays_forgotten_until_asked_for` |
+| Versions and messages | Pass | `a_later_export_adds_only_what_is_new`, `a_rename_is_a_version_and_a_message_that_left_the_export_stays`, `messages_are_told_apart_by_time_and_role_and_counted`, `a_question_sent_again_is_one_new_message_in_any_order`, `the_order_of_an_export_does_not_matter` (property) |
+| Forgotten | Pass | `what_was_forgotten_stays_forgotten_until_asked_for`, `bringing_one_back_leaves_the_others_forgotten` |
 | Another space | Pass | `another_space_neither_sees_nor_blocks` |
 | No ID on disk | Pass | `no_external_id_is_readable_on_disk_or_after_a_forget`, `a_mark_depends_on_the_bytes_the_space_and_the_key` (`rikuri-content`) |
 | Schema | Pass | `the_schema_keeps_the_identities_on_any_connection`, `a_mark_moved_to_another_source_is_damage` |
 | Repeats add nothing, after a restart too | Pass | `a_repeated_import_never_adds_anything` (property), `an_import_is_recognised_after_a_restart` |
 | An importer cannot write | Pass | `an_importer_has_nothing_to_write_with` |
 
-- **Rust mutants** on the changed lines (`cargo mutants --in-diff`): 99, none missed. Run in parts, each with the tests of the crates it touches, because the whole set was slow.
+- **Rust mutants** on the changed lines (`cargo mutants --in-diff`): 99 on the first version, none missed (20 did not compile). After the fix the 35 in `rikuri-sources` were run again: 27 caught, 8 did not compile, none missed. Run in parts, each with the tests of the crates it touches.
 - **Schema mutants:** each trigger, CHECK, foreign key, `WITHOUT ROWID` and trigger clause of `source_identity` removed alone. One survives: the space in the "one live source" rule. A mark already differs between spaces, so the clause changes nothing a caller can reach; it lets the rule use the index.
-- **Full gate:** @@GATE@@
-- **Independent verifier:** @@VER@@
+- **Full gate:** `scripts/quality/full-gate.sh` `RESULT: PASS (15 steps)`, 490 tests, at `63897d4` (first version). After the fix: @@GATE2@@
+- **Independent verifier, round 1** at `63897d4`: **FAIL**, the two findings in §3. Everything else in "Done when" held; its own gate passed 15 of 15 and its 99 mutants left none missed.
+- **Independent verifier, round 2:** @@VER2@@
 - **Not yet proven:** use through `rikurid`, kill -9 and crash points; a real export and its speed; T01.01–T01.05 with the real importers; the macOS run.
 
 ## 5. Close Out
 
 - **Outcome:** a library through which an importer can hand over chats and notes, all or nothing, without duplicates. Nothing calls it yet.
-- **Limits used:** no repair cycle of two so far.
+- **Limits used:** one repair cycle of two, @@ROUNDS@@.
 - **Safety:** no home changes and no real chat was used. No live node was involved.
 - **Artifacts:** mutation output and scratch files were outside the repository and removed.
 - **Next:** the `rikurid` slice of S01.03, after the owner merges this one.

@@ -56,7 +56,7 @@ Architecture §20.1, §41.7, §42; ADR 0021.
 
 ## Threat / control links
 
-- Threat: a parser writes canonical data. Control: it has nothing to write with. Test: `an_importer_has_nothing_to_write_with`.
+- Threat: a parser writes canonical data. Control: no dependency can reach the store. Test: `an_importer_has_nothing_to_write_with`.
 - Threat: an importer's mistake reaches the store. Control: `Checked`. Test: `every_broken_rule_is_refused_with_its_code_and_place`.
 - Threat: imported text leaks through errors or logs. Control: fixed reasons, `Debug` without text. Test: `debug_output_never_shows_what_was_imported`.
 
