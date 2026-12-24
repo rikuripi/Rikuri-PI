@@ -178,6 +178,10 @@ pub(crate) fn check(
     Ok(problems)
 }
 
+/// A message an import stored: its ID, the one it follows, and what the
+/// export says.
+type NewOne<'m> = (MessageId, (Option<MessageId>, &'m CandidateMessage<'m>));
+
 /// Goes through the export and the events side by side.
 struct Walk<'a, 't> {
     tx: &'a Tx<'t>,
@@ -392,14 +396,12 @@ impl<'a, 't> Walk<'a, 't> {
 
     /// Finds each message of the export among the stored ones, and returns
     /// those that are new, as stored, with the one each follows.
-    #[allow(clippy::type_complexity)]
     fn matched<'m>(
         &mut self,
         conversation: ConversationId,
         messages: &'m [CandidateMessage<'m>],
         had: u32,
-    ) -> Result<VecDeque<(MessageId, (Option<MessageId>, &'m CandidateMessage<'m>))>, StorageError>
-    {
+    ) -> Result<VecDeque<NewOne<'m>>, StorageError> {
         let reader = Reader {
             tx: self.tx,
             scope: self.scope,
