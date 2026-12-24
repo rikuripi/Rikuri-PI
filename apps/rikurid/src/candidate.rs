@@ -25,12 +25,14 @@ use crate::health::{TaskHistory, check_task_history};
 mod content;
 mod imports;
 mod knowledge;
+mod projects;
 mod sources;
 mod spec;
 
 pub(crate) use content::{Before as ContentBefore, check as check_content, content_failure};
 pub(crate) use imports::{Before as ImportBefore, check as check_import};
 pub(crate) use knowledge::{Before, Done, check as check_knowledge, knowledge_failure};
+pub(crate) use projects::{Before as ProjectsBefore, check as check_projects};
 pub(crate) use sources::{Before as SourceBefore, check as check_sources, source_failure};
 pub(crate) use spec::differing;
 

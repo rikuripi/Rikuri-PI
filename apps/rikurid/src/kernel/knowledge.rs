@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use super::{Fail, Kernel, Planned, id_failure, invalid, not_initialized, owner, storage_error};
 
 /// The most rows a list returns; `truncated` says when there are more.
-const MAX_LISTED: u32 = 200;
+pub(super) const MAX_LISTED: u32 = 200;
 
 /// The language of text whose language nobody stated (BCP 47).
 const UNDETERMINED: &str = "und";

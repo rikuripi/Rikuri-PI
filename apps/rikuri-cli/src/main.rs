@@ -8,6 +8,7 @@
 //! failure.
 
 mod folder;
+mod live;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -76,6 +77,12 @@ enum Command {
     /// Spans: exact passages of a message or source.
     #[command(subcommand)]
     Span(SpanCommand),
+    /// Projects: what they are called, and the one place each really is.
+    #[command(subcommand)]
+    Project(ProjectCommand),
+    /// The places a project is.
+    #[command(subcommand)]
+    Location(LocationCommand),
     /// Import an export: all of its chats or notes, or none.
     Import {
         /// The importer: chatgpt, or markdown for notes.
@@ -489,6 +496,84 @@ enum SpanCommand {
 }
 
 #[derive(Subcommand)]
+enum ProjectCommand {
+    /// Keep track of a project. Nothing in it may run: it starts
+    /// untrusted_read.
+    Create {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    List {
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+    /// Show a project and every place it is.
+    Show {
+        #[arg(long)]
+        project: String,
+    },
+    /// Find the one place that counts. If it is a folder on this device,
+    /// look whether it is there and what Git has checked out, without
+    /// running anything.
+    Resolve {
+        #[arg(long, required_unless_present = "name", conflicts_with = "name")]
+        project: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum LocationCommand {
+    /// Add a place: a folder, a Git address or a storage address.
+    Add {
+        #[arg(long)]
+        project: String,
+        #[command(flatten)]
+        place: PlaceArgs,
+        /// The device the folder is on, as `uname -n` prints it there
+        /// (default: this one). The folder is then not looked for here.
+        #[arg(long, conflicts_with_all = ["git", "storage"])]
+        device: Option<String>,
+        /// This is now the place that counts.
+        #[arg(long)]
+        authoritative: bool,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Say that this is the place that counts.
+    Choose {
+        #[arg(long)]
+        location: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Say that the project is not there any more. It stays in the history.
+    Retire {
+        #[arg(long)]
+        location: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+}
+
+#[derive(clap::Args)]
+#[group(required = true, multiple = false)]
+struct PlaceArgs {
+    #[arg(long)]
+    folder: Option<PathBuf>,
+    /// https://…, ssh://… or user@host:path, without a password or token.
+    #[arg(long)]
+    git: Option<String>,
+    /// https://, s3://, gs://, smb://, nfs:// or sftp://, without a password
+    /// or a signed part (?…).
+    #[arg(long)]
+    storage: Option<String>,
+}
+
+#[derive(Subcommand)]
 enum StateCommand {
     Show,
 }
@@ -516,7 +601,10 @@ fn main() -> ExitCode {
         (Ok(socket), Ok(message)) => {
             let response = rikuri_api::client::send_with(&socket, &message.0, &message.1);
             name_the_note(&response, &message.2);
-            response
+            match &cli.command {
+                Command::Project(ProjectCommand::Resolve { .. }) => live::checked(response),
+                _ => response,
+            }
         }
         (Err(message), _) | (_, Err(message)) => {
             Response::failure(None, ApiError::new(ErrorCode::InvalidRequest, message))
@@ -701,6 +789,8 @@ fn request(cmd: &Command) -> Result<Request, String> {
         Command::Source(c) => source(c),
         Command::Message(c) => message(c),
         Command::Span(c) => span(c),
+        Command::Project(c) => project(c),
+        Command::Location(c) => location(c),
         Command::Import { .. } => Err("an import needs its payload".into()),
         Command::Raw => {
             let text = stdin("the request")?;
@@ -1016,5 +1106,69 @@ fn span(cmd: &SpanCommand) -> Result<Request, String> {
             command::SPAN_SHOW,
             json!({"source_span_id": span}),
         )),
+    }
+}
+
+fn project(cmd: &ProjectCommand) -> Result<Request, String> {
+    match cmd {
+        ProjectCommand::Create {
+            name,
+            idempotency_key,
+        } => write(
+            command::PROJECT_CREATE,
+            json!({"name": name}),
+            idempotency_key,
+        ),
+        ProjectCommand::List { limit } => {
+            Ok(Request::new(command::PROJECT_LIST, json!({"limit": limit})))
+        }
+        ProjectCommand::Show { project } => Ok(Request::new(
+            command::PROJECT_SHOW,
+            json!({"project_id": project}),
+        )),
+        ProjectCommand::Resolve { project, name } => Ok(Request::new(
+            command::PROJECT_RESOLVE,
+            match (project, name) {
+                (Some(id), _) => json!({"project_id": id}),
+                (None, name) => json!({"name": name}),
+            },
+        )),
+    }
+}
+
+fn location(cmd: &LocationCommand) -> Result<Request, String> {
+    match cmd {
+        LocationCommand::Add {
+            project,
+            place,
+            device,
+            authoritative,
+            idempotency_key,
+        } => {
+            let mut params = match (&place.folder, &place.git, &place.storage) {
+                (Some(folder), _, _) => live::folder(folder, device.as_deref())?,
+                (_, Some(git), _) => json!({"kind": "git_remote", "address": git}),
+                (_, _, storage) => json!({"kind": "storage", "address": storage}),
+            };
+            params["project_id"] = json!(project);
+            params["authoritative"] = json!(authoritative.then_some(true));
+            write(command::LOCATION_ADD, params, idempotency_key)
+        }
+        LocationCommand::Choose {
+            location,
+            idempotency_key,
+        } => write(
+            command::LOCATION_CHOOSE,
+            json!({"location_id": location}),
+            idempotency_key,
+        ),
+        LocationCommand::Retire {
+            location,
+            idempotency_key,
+        } => write(
+            command::LOCATION_RETIRE,
+            json!({"location_id": location}),
+            idempotency_key,
+        ),
     }
 }

@@ -170,6 +170,8 @@ macro_rules! define_ids {
 define_ids! {
     /// A project: a persistent goal and work container.
     ProjectId => "project",
+    /// One place a project is.
+    LocationId => "location",
     /// A task: an executable unit of work.
     TaskId => "task",
     /// One execution attempt of a task.

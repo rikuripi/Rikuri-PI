@@ -1,12 +1,13 @@
-//! The kernel's Stage 00 entities: the owner, the owner's default project,
+//! The kernel's own entities: the owner, projects and their locations,
 //! sample tasks and their runs. They live in the object registry
 //! (`rikuri-storage`); their history lives in the ledger.
 
 use rikuri_api::command::{Outcome, VerificationStatus};
 use rikuri_domain::{
-    ActorId, DeletionUnitId, EventId, ExecutionIntent, PrivacyClass, ProjectId, ProjectTrust,
-    RunId, SchemaVersion, TaskId, Timestamp, wire_enum,
+    ActorId, DeletionUnitId, EventId, ExecutionIntent, LocationId, PrivacyClass, ProjectId,
+    ProjectTrust, RunId, SchemaVersion, TaskId, Timestamp, wire_enum,
 };
+use rikuri_projects::Place;
 use rikuri_storage::Entity;
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +32,7 @@ impl Entity for Owner {
     }
 }
 
-/// The owner's default project. New projects are untrusted for execution.
+/// A project; the first is the owner's Inbox. New projects are untrusted for execution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Project {
@@ -50,6 +51,43 @@ impl Entity for Project {
     }
     fn privacy_class(&self) -> PrivacyClass {
         PrivacyClass::Normal
+    }
+}
+
+wire_enum! {
+    pub enum LocationStatus {
+        Current => "current",
+        /// The project is not there any more. Kept, and never resolved.
+        Retired => "retired",
+    }
+}
+
+/// One place a project is. At most one of a project's is authoritative, and
+/// that one is current.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Location {
+    pub id: LocationId,
+    pub project_id: ProjectId,
+    pub place: Place,
+    pub status: LocationStatus,
+    pub authoritative: bool,
+    pub deletion_unit_id: DeletionUnitId,
+}
+
+impl Entity for Location {
+    type Id = LocationId;
+    const KIND: &'static str = "location";
+    const SCHEMA: SchemaVersion = SchemaVersion::V1;
+    fn id(&self) -> LocationId {
+        self.id
+    }
+    /// A path says much about its owner, and nobody has classified it.
+    fn privacy_class(&self) -> PrivacyClass {
+        PrivacyClass::UNCLASSIFIED
+    }
+    fn deletion_unit(&self) -> Option<DeletionUnitId> {
+        Some(self.deletion_unit_id)
     }
 }
 

@@ -136,7 +136,7 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 - [x] S01.03 Importer contract: source → validated candidates + provenance + hashes; parser cannot write canonical DB; all-or-nothing transaction
 - [x] S01.04 ChatGPT importer (minimum + representative + changed-schema fixtures)
 - [x] S01.05 Markdown/Obsidian snapshot importer (links, frontmatter, Unicode/CJK)
-- [ ] S01.06 Project Registry + Resource Resolver with authoritative location and trust state (`untrusted_read` default)
+- [x] S01.06 Project Registry + Resource Resolver with authoritative location and trust state (`untrusted_read` default)
 - [ ] S01.07 FTS5 search returning canonical/source IDs + provenance, scoped by `SpaceScope` before ranking; `VectorIndex` trait declared (with the ADR 0018 rules in its contract), implemented only if E7 selects a backend
 - [ ] S01.08 Generated Markdown projection (one-way out); user vault imported as versioned source (one-way in). Preserve/read back edited generated content with its base references before replacement, expose a recovery reference/flag, and block destructive regeneration on preservation failure or unresolved concurrent edits; no reverse merge. See Architecture §20.3.1.
 - [ ] S01.09 Retrieval corpus: ≥ 20 known-answer questions from real imported history, frozen in `tests/retrieval/`

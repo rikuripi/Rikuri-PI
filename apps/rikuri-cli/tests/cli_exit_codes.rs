@@ -244,3 +244,54 @@ fn a_name_that_is_not_text_matters_only_for_notes() {
     std::fs::write(vault.join(OsStr::from_bytes(b"\xff.md")), "").unwrap();
     assert_eq!(code(), Some(3));
 }
+
+/// S01.06: a folder of this device that cannot be used, or a device whose
+/// name is no name, is refused before anything is sent; a place is exactly
+/// one kind of place.
+#[test]
+fn a_place_that_cannot_be_added_is_not_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    std::fs::write(&file, "").unwrap();
+    let at = |p: &std::path::Path| p.to_str().unwrap().to_owned();
+    let (here, file, gone) = (at(dir.path()), at(&file), at(&dir.path().join("gone")));
+    let add = |device: Option<&str>, more: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_rikuri"));
+        cmd.args(["--socket", "/nobody-listens", "location", "add"]);
+        cmd.args(["--project", "p", "--idempotency-key", "key-place-0001"]);
+        if let Some(d) = device {
+            cmd.env("RIKURI_DEVICE", d);
+        }
+        cmd.args(more).output().unwrap()
+    };
+    for (device, folder, said) in [
+        (None, &gone, "cannot find"),
+        (None, &file, "not a folder"),
+        (Some("no name"), &here, "set RIKURI_DEVICE"),
+    ] {
+        let out = add(device, &["--folder", folder]);
+        assert_eq!(out.status.code(), Some(3), "{out:?}");
+        let message = envelope(&out).unwrap()["error"]["message"].to_string();
+        assert!(message.contains(said), "{message}");
+    }
+    // these get as far as the daemon, which is not there
+    for (device, more) in [
+        (Some("My-Mac.local"), vec!["--folder", &here]),
+        (Some("no name"), vec!["--folder", &gone, "--device", "x"]),
+        (None, vec!["--git", "h:x"]),
+    ] {
+        let out = add(device, &more);
+        assert_eq!(out.status.code(), Some(4), "{out:?}");
+    }
+    for more in [
+        vec![],
+        vec!["--git", "h:x", "--storage", "s3://x"],
+        vec!["--git", "h:x", "--device", "x"],
+    ] {
+        assert_eq!(add(None, &more).status.code(), Some(2), "{more:?}");
+    }
+    for more in [vec![], vec!["--project", "p", "--name", "n"]] {
+        let out = rikuri(&[&["project", "resolve"], &more[..]].concat()).unwrap();
+        assert_eq!(out.status.code(), Some(2), "{more:?}");
+    }
+}
