@@ -31,7 +31,7 @@
 | --- | --- |
 | S00.13 result, and the threat-model rows that depend on it | An OpenShell release with the fixes, a `.deb` and the Podman driver |
 | ~~Current macOS core suite~~ | Done 2026-12-23, see Verify |
-| Demo and receipt | The owner runs or watches `scripts/demo/stage-00.sh` |
+| ~~Demo and receipt~~ | Done 2026-12-23, see Verify |
 | Flaky guard test (closure row 8) | Owner: a control change that starts in rikurinode's shared copy |
 | Merged branches and E2 spike code | Owner: keep or delete |
 | Small `rikuri-domain` follow-ups still listed in the gate record (first seen October 6) | A later `rikuri-domain` change; none blocks the stage |
@@ -51,6 +51,7 @@ N/A.
 
 - Added 2026-12-22 on the owner's "Ok": the [E2 daemon fixture record](2026-12-04-e2-daemon-fixture-preparation.md#owner-decision-2026-12-22) is closed with its mutation gap noted. Documentation only.
 - Follow-up, 2026-12-23 (**routine**: one evidence box from an observed CI run, documentation only): the Mac is back online and the macOS job is green on `main` at `c4463bc`, [run 51373261717](https://github.com/rikuripi/Rikuri-PI/actions/runs/51373261717), crash matrix included (9 passed). The demo was rerun at the same commit, after the first Stage 01 merges: `DEMO PASS`, exit 0.
+- Follow-up, 2026-12-23 (**routine**: documentation only, from the owner's own demo output and observed CI runs): demo box ticked, interim receipt issued with the verdict NOT COMPLETE. [Owner's output](evidence/2026-12-23-stage-00-demo/output.txt), copied from the project chat without the shell prompt.
 
 ## 5. Close Out
 
