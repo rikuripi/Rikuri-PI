@@ -22,6 +22,8 @@ fn ordinary_places_are_accepted_as_they_are() {
         (GitRemote, None, "nas:repo"),
         (Storage, None, "s3://bucket"),
         (Storage, None, "gs://bucket/a@b"),
+        (Storage, None, "s3://bucket/a%40b/12:30"),
+        (Storage, None, "sftp://me@nas:22/12:30"),
         (Storage, None, "smb://nas/share"),
         (Storage, None, "nfs://nas_1:2049/x"),
         (Storage, None, "sftp://me@nas/x"),
@@ -52,6 +54,22 @@ fn a_credential_is_refused_and_not_repeated() {
         (Storage, "smb://me:hunter2@nas/share"),
         (Storage, "s3://hunter2@bucket/x"),
         (Storage, "sftp://me:hunter2@nas/x"),
+        // further on, where a proxy's address holds another one
+        (
+            GitRemote,
+            "https://proxy.example/https://me:hunter2@github.com/me/x",
+        ),
+        (
+            GitRemote,
+            "https://proxy.example/https://hunter2@github.com/me/x",
+        ),
+        (
+            GitRemote,
+            "https://proxy.example/https%3A//me%3Ahunter2%40github.com/x",
+        ),
+        // a password with a / in it
+        (GitRemote, "https://me:123/hunter2@github.com/me/x"),
+        (Storage, "smb://nas/me:hunter2@x"),
     ] {
         let why = refusal(kind, None, address);
         assert!(why.contains("password"), "{address}: {why}");

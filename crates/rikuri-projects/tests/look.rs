@@ -96,6 +96,8 @@ fn what_git_would_not_write_is_not_known() {
         "ref: refs/heads/",
         "ref: refs/heads/a//b",
         "ref: refs/heads/a\u{1b}[2J",
+        "ref: refs/heads/a\u{202e}b",
+        "ref: refs/heads/a\u{200b}b",
         "ref: ../outside",
         "ref: refs/tags/x",
         &format!("{A}{}", "\n".repeat(4096)),
@@ -208,4 +210,32 @@ fn it_agrees_with_git_and_runs_nothing() {
     git_says(&["-c", "core.fsmonitor=false", "pack-refs", "--all"]);
     assert_eq!(git(&repo), (some("main"), some(&head)));
     assert!(!ran.exists());
+}
+
+/// A link anywhere on the way to a Git file could pick a key outside the
+/// project and have it shown as a commit.
+#[test]
+fn a_link_inside_git_is_not_followed() {
+    for link in [
+        ".git/refs",
+        ".git/refs/heads",
+        ".git/refs/heads/a",
+        ".git/packed-refs",
+    ] {
+        let (_d, repo) = folder(&[(".git/HEAD", "ref: refs/heads/a/key")]);
+        let outside = repo.parent().unwrap().join("outside");
+        for file in ["key", "a/key", "heads/a/key"] {
+            put(&outside.join(file), B);
+        }
+        put(&outside.join("list"), &format!("{B} refs/heads/a/key\n"));
+        let to = match link {
+            ".git/packed-refs" => outside.join("list"),
+            ".git/refs/heads/a" => outside.join("a"),
+            _ => outside,
+        };
+        let link = repo.join(link);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(to, &link).unwrap();
+        assert_eq!(git(&repo), (some("a/key"), None), "{link:?}");
+    }
 }
