@@ -78,3 +78,6 @@ Run in this cloud container, which has no live node.
 | 100,000 | 5.8 s | 62 ms | 0.24 s | 0.36 s | 99 MB |
 
   The word searched for was in many of them. These are not the scale record of T01.20 and do not show what a real archive on a slow disk takes.
+
+- **By hand** with the built `rikurid` and `rikuri`: two notes imported from a folder; `search '"blue suitcase" piano'` and `search 东京` gave the note with its passage; after `content forget` the same words gave nothing; `!!` was refused with exit 3; the daemon's log named the command and never the words.
+- **Mutants** on the changed lines, before the review: 137, of which 24 did not compile, 105 were caught and 8 missed. Tests were added for all eight (an original that is not text, wrong labels, a wrong key, the index right after a forget), and a second run of the functions concerned caught them. Each mutant ran against the inline tests and the test files that reach search, a part of the full suite.

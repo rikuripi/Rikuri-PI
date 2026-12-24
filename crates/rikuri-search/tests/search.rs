@@ -261,7 +261,7 @@ mod support {
         }
     }
 }
-use support::{answer, world};
+use support::{answer, query, world};
 
 #[test]
 fn every_kind_is_found_with_its_passage_and_origin() {
@@ -618,6 +618,80 @@ fn a_text_that_cannot_be_read_is_counted() {
     one(1);
     std::fs::write(&file, &good).unwrap();
     assert_eq!(w.items(me, "harbour").len(), 2);
+}
+
+#[test]
+fn an_original_that_is_not_text_is_counted() {
+    let w = world();
+    let me = &w.mine;
+    for original in [&b"harbour \xff"[..], b"\xff", b"harbour"] {
+        let new = NewSource {
+            space_id: me.id,
+            kind: SourceKind::MarkdownNote,
+            privacy_class: PrivacyClass::Private,
+        };
+        let version = NewVersion {
+            original,
+            ..w.version(me, "", "-")
+        };
+        w.sources(me, |s| s.capture_source(&new, &version));
+    }
+    let found = w.answer(me, "harbour", 9);
+    assert_eq!((found.hits.len(), found.unreadable), (1, 2));
+}
+
+/// A row edited by another program, so that a text no longer carries its
+/// source's labels, is damage too.
+#[test]
+fn a_text_with_the_wrong_labels_is_counted_and_not_shown() {
+    let w = world();
+    let me = &w.mine;
+    let said = w.chat(me, "-", &[(MessageRole::User, "harbour")]);
+    assert_eq!(w.items(me, "harbour").len(), 1);
+    let edit = |tx: &Tx<'_>| -> Result<(), StorageError> {
+        let triggers: Vec<String> = tx
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'content_item'")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        for t in triggers {
+            tx.execute_batch(&format!("DROP TRIGGER {t}"))?;
+        }
+        tx.execute(
+            "UPDATE content_item SET created_by = ?1 WHERE content_id = ?2",
+            [w.theirs.owner.to_string(), said[0].content_id.to_string()],
+        )?;
+        Ok(())
+    };
+    w.store.write(edit).unwrap();
+    let found = w.answer(me, "harbour", 9);
+    assert_eq!((found.hits.len(), found.unreadable), (0, 1));
+}
+
+/// A wrong key is not a damaged text: the search fails, whether it meets it
+/// while building the index or while reading a result.
+#[test]
+fn a_failure_of_more_than_one_text_fails_the_search() {
+    let mut w = world();
+    w.note(&w.mine, "-", "harbour");
+    let blobs = w.dir.path().join("content/encrypted-blobs");
+    let wrong = || ContentStore::open(&blobs, SecretKey::from_bytes([8; 32])).unwrap();
+    assert_eq!(w.items(&w.mine, "harbour").len(), 1);
+    w.content = wrong();
+    for index in [w.index.take(), SearchIndex::default()] {
+        w.index = index.into();
+        let failed = w.store.read(|tx| {
+            let view = View {
+                tx,
+                scope: &w.mine.scope,
+                content: &w.content,
+                state: w.state.get(),
+            };
+            let found = w.index.borrow_mut().search(&view, &query("harbour"), 9);
+            Ok::<_, StorageError>(found.err().map(|e| e.to_string()))
+        });
+        let why = failed.unwrap().expect("the search fails");
+        assert!(why.contains("master key"), "{why}");
+    }
 }
 
 #[test]

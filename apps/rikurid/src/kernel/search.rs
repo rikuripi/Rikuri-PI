@@ -225,3 +225,42 @@ fn search(
         .collect::<Result<Vec<_>, _>>()?;
     Ok(json!({"hits": hits, "truncated": truncated, "unreadable": unreadable}))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Idempotency, KernelConfig, crash::NoCrash};
+    use rikuri_api::command;
+    use rikuri_domain::{SystemClock, SystemIdSource};
+
+    /// The next search would find it gone as well, so look at the index.
+    #[test]
+    fn a_forget_empties_the_index_without_another_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = KernelConfig {
+            ids: Box::new(SystemIdSource::new()),
+            clock: Box::new(SystemClock),
+            crash: Box::new(NoCrash),
+            idempotency: Idempotency::Enforced,
+        };
+        let kernel = Kernel::open(dir.path(), config).unwrap();
+        let run = |name: &str, params: Value| {
+            let mut request = Request::new(name, params);
+            if command::is_consequential(name) && name != command::SYSTEM_INIT {
+                request = request.with_idempotency_key(&format!("search-unit-{name}"));
+            }
+            let answer = kernel.handle(&request);
+            assert!(answer.error.is_none(), "{answer:?}");
+            answer.result.unwrap()
+        };
+        run(command::SYSTEM_INIT, json!({}));
+        run(command::SPACE_CREATE, json!({"name": "Personal"}));
+        let put = run(command::CONTENT_PUT, json!({"text": "zeppelin"}));
+        run(command::SEARCH_RUN, json!({"query": "zeppelin"}));
+        let items = || kernel.search.with_index(|i| i.status()).unwrap().items;
+        assert_eq!(items(), 1);
+        let unit = json!({"deletion_unit_id": put["deletion_unit_id"]});
+        run(command::CONTENT_FORGET, unit);
+        assert_eq!(items(), 0);
+    }
+}
