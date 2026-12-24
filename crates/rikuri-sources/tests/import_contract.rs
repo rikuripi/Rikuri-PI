@@ -218,7 +218,7 @@ mod support {
                 privacy_class: PrivacyClass::Private,
                 created_by: self.owner,
                 captured_at: Timestamp(1_000),
-                on_forgotten: OnForgotten::Skip,
+                bring_back: [].into(),
             }
         }
 
@@ -324,6 +324,19 @@ mod support {
                         Ok((text(&r.read_message(m.id)?), parent.as_ref().map(text)))
                     })
                     .collect()
+            })
+            .unwrap()
+        }
+
+        /// When each message was sent, in stored order.
+        pub fn times(&self, id: SourceId) -> Vec<Option<i64>> {
+            self.read(|r| {
+                let c = conversation_of(r.tx, r.scope, id)?;
+                let messages = list_messages(r.tx, r.scope, c.id, 0, u32::MAX)?;
+                Ok(messages
+                    .iter()
+                    .map(|m| m.sent_at.map(Timestamp::millis))
+                    .collect())
             })
             .unwrap()
         }
@@ -648,7 +661,7 @@ impl Importer for Titled {
 }
 
 #[test]
-fn messages_that_look_the_same_are_told_apart_by_time_and_counted() {
+fn messages_are_told_apart_by_time_and_role_and_counted() {
     let w = world();
     let before = "toychat 1\nchat c\t\n\
         msg - user 1\tAgain?\nmsg - user 2\tAgain?\nmsg 1 assistant 3\tYes.\nend\n";
@@ -662,12 +675,30 @@ fn messages_that_look_the_same_are_told_apart_by_time_and_counted() {
         w.chats(after)[0].outcome,
         ImportOutcome::Updated { messages: 1, .. }
     ));
-    // a changed time alone is the same message; another role is not
-    let after = "toychat 1\nchat c\t\nmsg - user 9\tAgain?\nmsg - tool 9\tAgain?\nend\n";
+    // another time, no time or another role is another message; the same
+    // one twice is two
+    let after = "toychat 1\nchat c\t\nmsg - user 4\tAgain?\nmsg - user 4\tAgain?\n\
+        msg - user 9\tAgain?\nmsg - user -\tAgain?\nmsg - tool 4\tAgain?\nend\n";
     assert!(matches!(
         w.chats(after)[0].outcome,
-        ImportOutcome::Updated { messages: 1, .. }
+        ImportOutcome::Updated { messages: 4, .. }
     ));
+}
+
+/// The same question sent twice: whichever the export lists first, the
+/// reply is stored once and each question keeps its own time.
+#[test]
+fn a_question_sent_again_is_one_new_message_in_any_order() {
+    let before = "toychat 1\nchat c\t\nmsg - user 1\tAgain?\nmsg 0 assistant 2\tYes.\nend\n";
+    for after in [
+        "msg - user 1\tAgain?\nmsg 0 assistant 2\tYes.\nmsg - user 5\tAgain?\n",
+        "msg - user 5\tAgain?\nmsg - user 1\tAgain?\nmsg 1 assistant 2\tYes.\n",
+    ] {
+        let w = world();
+        let id = w.chats(before)[0].source_id;
+        w.chats(&format!("toychat 1\nchat c\t\n{after}end\n"));
+        assert_eq!(w.times(id), [Some(1), Some(2), Some(5)], "{after}");
+    }
 }
 
 #[test]
@@ -689,7 +720,7 @@ fn what_was_forgotten_stays_forgotten_until_asked_for() {
 
     // asked for: a new source, and the old one stays forgotten
     let mut request = w.request();
-    request.on_forgotten = OnForgotten::ImportAgain;
+    request.bring_back = [gone].into();
     let back = w.import_with(&request, &ToyChat, &chat_file(CHATS));
     assert_ne!(back[0].source_id, gone);
     assert!(matches!(
@@ -698,22 +729,57 @@ fn what_was_forgotten_stays_forgotten_until_asked_for() {
     ));
     let old = w.read(|r| get_source(r.tx, r.scope, gone)).unwrap();
     assert!(old.forgotten_at.is_some());
-    // from now on that one is the known one, whatever is asked
-    for request in [request, w.request()] {
-        let again = w.import_with(&request, &ToyChat, &chat_file(CHATS));
-        assert_eq!(again, {
-            let mut same = back.clone();
-            for item in &mut same {
-                item.outcome = ImportOutcome::Unchanged;
-            }
-            same
-        });
-    }
+    // from now on that one is the known one
+    let again = w.chats(CHATS);
+    assert_eq!(again[0].source_id, back[0].source_id);
+    assert!(again.iter().all(|i| i.outcome == ImportOutcome::Unchanged));
     // forgotten twice: skipped again, naming the later one
     w.forget(back[0].source_id);
     let again = w.chats(CHATS);
     assert_eq!(again[0].source_id, back[0].source_id);
     assert_eq!(again[0].outcome, ImportOutcome::SkippedForgotten);
+}
+
+#[test]
+fn bringing_one_back_leaves_the_others_forgotten() {
+    let w = world();
+    let first = w.chats(CHATS);
+    let [a, b] = [first[0].source_id, first[1].source_id];
+    w.forget(a);
+    w.forget(b);
+    let mut request = w.request();
+    // asked for as normal: it was private, and stays so
+    request.privacy_class = PrivacyClass::Normal;
+    request.bring_back = [a].into();
+    let back = w.import_with(&request, &ToyChat, &chat_file(CHATS));
+    assert!(matches!(back[0].outcome, ImportOutcome::Created { .. }));
+    assert_eq!(back[1].source_id, b);
+    assert_eq!(back[1].outcome, ImportOutcome::SkippedForgotten);
+    let new = back[0].source_id;
+    let class = w.read(|r| Ok(get_source(r.tx, r.scope, new)?.privacy_class));
+    assert_eq!(class.unwrap(), PrivacyClass::Private);
+    // one asked for more strictly gets that
+    request.privacy_class = PrivacyClass::Secret;
+    request.bring_back = [b].into();
+    let only_b = "toychat 1\nchat c-2\t\nend\n";
+    let back = w.import_with(&request, &ToyChat, &chat_file(only_b));
+    let class = w.read(|r| Ok(get_source(r.tx, r.scope, back[0].source_id)?.privacy_class));
+    assert_eq!(class.unwrap(), PrivacyClass::Secret);
+
+    // one that is live, brought back already, or not in the export: refused,
+    // and nothing is stored
+    let typed = w.typed().source.id;
+    w.forget(typed);
+    let stored = w.counts();
+    for wrong in [new, a, typed] {
+        let mut request = w.request();
+        request.bring_back = [wrong].into();
+        let files = chat_file(CHATS_LATER);
+        let checked = read(&ToyChat, &files).unwrap();
+        let e = w.store_as(&w.scope, &request, &checked).unwrap_err();
+        assert!(e.to_string().contains("can bring back"), "{e}");
+        assert_eq!(w.counts(), stored);
+    }
 }
 
 #[test]
@@ -1034,5 +1100,47 @@ proptest! {
             );
             prop_assert_eq!(w.counts(), counts);
         }
+    }
+
+    /// Each message is stored once, with its own time, when a chat grows and
+    /// the export lists its messages in another order.
+    #[test]
+    fn the_order_of_an_export_does_not_matter(
+        messages in prop::collection::vec((0usize..6, 0usize..2), 1..7),
+        first in 0usize..7,
+    ) {
+        // message i follows an earlier one or none, and is sent at i
+        let parents: Vec<Option<usize>> = messages
+            .iter()
+            .enumerate()
+            .map(|(i, (p, _))| (*p < i).then_some(*p))
+            .collect();
+        let export = |order: &[usize]| {
+            let mut out = "toychat 1\nchat c\t\n".to_owned();
+            for &i in order {
+                let parent = parents[i]
+                    .and_then(|p| order.iter().position(|&o| o == p))
+                    .map_or("-".to_owned(), |at| at.to_string());
+                let word = ["yes", "no"][messages[i].1];
+                out.push_str(&format!("msg {parent} user {i}\t{word}\n"));
+            }
+            out + "end\n"
+        };
+        // the newest first, but every parent before its children
+        let mut backwards: Vec<usize> = Vec::new();
+        while backwards.len() < messages.len() {
+            let next = (0..messages.len()).rev().find(|i| {
+                !backwards.contains(i) && parents[*i].is_none_or(|p| backwards.contains(&p))
+            });
+            backwards.extend(next);
+        }
+        let earlier: Vec<usize> = (0..first.min(messages.len())).collect();
+        let w = world();
+        let id = w.chats(&export(&earlier))[0].source_id;
+        w.chats(&export(&backwards));
+        let mut times = w.times(id);
+        times.sort_unstable();
+        let expected: Vec<_> = (0..messages.len() as i64).map(Some).collect();
+        prop_assert_eq!(times, expected);
     }
 }

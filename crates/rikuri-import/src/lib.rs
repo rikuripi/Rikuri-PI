@@ -1,9 +1,9 @@
 //! The importer contract (Stage Plan S01.03; Architecture §20.1, ADR 0021).
 //!
 //! An [`Importer`] turns the files of an export into [`Candidate`]s: what
-//! could become sources. It gets bytes and gives values. It has no database,
-//! file, clock or network to use, and this crate depends on nothing that
-//! would give it one.
+//! could become sources. It gets bytes and gives values. This crate depends
+//! on nothing that can reach the store, and importers open no file, clock or
+//! network of their own.
 //!
 //! [`read`] runs an importer and checks everything it returned. Only `read`
 //! makes a [`Checked`] set, and only a `Checked` set can be stored
