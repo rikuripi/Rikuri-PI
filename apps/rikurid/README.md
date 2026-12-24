@@ -210,7 +210,7 @@ permit another hosted run, qualify a production/reference backend or close E2.
 - **Losing `keys/master.key` and its spare loses the stored content**, and a copy of the whole home holds both the lock and the key. A backup that leaves `keys/` out comes with S01.10.
 - A key file lost while the daemon runs cannot be saved from its memory: read out what matters, or restore the spare after stopping it.
 - With `source.capture` and `message.add`, a text, title or message must fit one request (64 KiB), and whoever captures the same chat twice gets two sources. `import.run` has neither limit.
-- The one importer built in is ChatGPT's (`chatgpt`). It has read made-up exports only.
+- The importers built in are `chatgpt` and `markdown`. They have read made-up exports only.
 - While an import runs the daemon answers nobody else, and it holds the export in memory. Measured 2026-12-24 in a cloud container with made-up chats (release build): 2,000 chats with 40,000 messages, 41 MB, took 75 s the first time and 2 s when repeated, with a peak of 250 MB. Time grew in line with the number of messages. A file made to be hostile needs more: up to 18 times its size was seen (278 MB of empty messages took 5 GB, debug build). A real export is measured with T01.02.
 - The replay does not notice a `source_identity` mark that another program altered in the database file (ADR 0021, Consequences). Of `import.completed` it checks the counts of what the import caused; `unchanged`, `older`, `skipped`, the importer and the class are checked only before the commit.
 - `forgotten` is `null` in the answer of an import that was stored if the list could not be read afterwards. The next import of the same export gives it.

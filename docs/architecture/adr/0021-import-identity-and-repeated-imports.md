@@ -1,6 +1,6 @@
 # ADR-0021: Import identity and repeated imports
 
-Status: Proposed 2026-12-23. The owner decided section 3 the same day (decision card, "Keep it forgotten"). The rest is accepted by the owner merging the pull request that adds it. Corrected 2026-12-24 after an independent review: PR 114 merged an earlier wording, in which one switch brought back every forgotten chat in an export and a message's time only broke ties between equal messages. The owner merging the follow-up pull request accepts the text below. Section 5 was added 2026-12-24 with the command in `rikurid`; the owner merging that pull request accepts it. Section 6 was added 2026-12-24 with the ChatGPT importer, on the same terms.
+Status: Proposed 2026-12-23. The owner decided section 3 the same day (decision card, "Keep it forgotten"). The rest is accepted by the owner merging the pull request that adds it. Corrected 2026-12-24 after an independent review: PR 114 merged an earlier wording, in which one switch brought back every forgotten chat in an export and a message's time only broke ties between equal messages. The owner merging the follow-up pull request accepts the text below. Section 5 was added 2026-12-24 with the command in `rikurid`; the owner merging that pull request accepts it. Section 6 was added 2026-12-24 with the ChatGPT importer, and section 7 with the Markdown importer, on the same terms.
 Date: 2026-12-23
 Owners: Henry Chen (product owner, accepts); Stage 01 implementer
 Related requirements/tests: Stage Plan S01.03, S01.12, T01.01–T01.05, T01.09, T01.16; Architecture §20.1, §20.3.1, §41.7; F2; [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md) §7, [ADR 0020](0020-content-encryption-and-crypto-shredding.md) §2
@@ -89,6 +89,21 @@ OpenAI does not document the format, and it changed in 2026 (several numbered fi
 
 Not chosen: storing the update time in a new column (a migration for something the original already says); making an old export a new version, as before (importing two exports in turn would add a version each time); refusing an export for one strange message (one new kind of message would then stop every import).
 
+### 7. Folders of notes, such as an Obsidian vault (S01.05)
+
+- **A note is known by the name of its folder and its path in it,** such as `Home/Plans/Garden.md`. Notes have no ID of their own, and Rikuri does not write one into the owner's files. So:
+  - The same vault is recognised wherever it lies, also on another machine, as long as its folder has the same name.
+  - Two vaults with the same paths stay apart by the names of their folders. If those are the same too, `--vault NAME` gives one of them another name. Without it, the notes that have the same path in both would be taken for versions of one note: nothing is lost, but the history of the two is mixed.
+  - A renamed vault keeps its history with `--vault OLD-NAME`. Without it, every note is imported again as a new source.
+  - A note that was moved or renamed is a new source, and the old one stays. **So a forgotten note comes back if it was moved or renamed in the vault.**
+- **A note is kept byte for byte,** with its links, its frontmatter and its line ends. That is all of its text, so nothing is `left_out`. Its title is its path without the ending, since names repeat in a vault, and the list of forgotten notes has only titles.
+- **The client reads the folder** and sends its `.md` and `.markdown` files. It passes over what is hidden, such as `.obsidian`, `.trash` and `.git`. It follows no symbolic link inside the folder, so that one cannot bring in files from elsewhere. It says how many links and other files it did not send.
+- **One note that is not UTF-8 text refuses the whole import** (`malformed`), and the client says which note it is. Nothing could show such a note, and the owner can save it again as UTF-8.
+- **An older copy of a vault, imported later, becomes the last version,** because a note does not say when it was changed. The earlier versions stay.
+- A note that left the vault stays in Rikuri, as a chat that left an export does. Forgetting is a step of its own.
+
+Not chosen: an ID written into the frontmatter (it changes the owner's files, which stay theirs, Architecture §20.3); a name that must be given every time (one mistake in typing it imports everything again); following a moved note by its text (two notes can say the same, and an empty one says nothing); storing links and properties as rows (nothing reads them yet, and they can be read from the stored notes when S01.07 or S01.08 needs them, so no Markdown or YAML package was added); sending the time a file was changed (copying or syncing a vault changes it).
+
 ## Consequences
 
 - The daemon answers nothing else while an import runs, and holds the whole export in memory.
@@ -99,8 +114,8 @@ Not chosen: storing the update time in a new column (a migration for something t
 
 - Each imported source costs one more small encrypted file, for its ID.
 - A program that gives a chat a new ID in a later export makes a new source. Nothing merges the two.
-- A note that is moved or renamed is a new source if its importer uses the path as the ID. S01.05 decides what it uses, and how two vaults with the same paths are told apart.
-- An older export imported after a newer one becomes the latest version if its importer cannot tell the time of a chat. ChatGPT's can (section 6).
+- A path is compared byte by byte. If another system writes the same name with other characters (é as one or as two, for example), the note is a new source. Making them equal needs another package.
+- An older export imported after a newer one becomes the latest version if its importer cannot tell the time of a chat. ChatGPT's can (section 6); Markdown's cannot (section 7).
 - Changing the space's key would orphan every mark. No key change exists yet; when it does (ADR 0020, S01.10), it must rewrite them.
 - A message whose time a later export writes differently is another message. An importer must therefore read times the same way every time. The same holds for what it leaves out: if a later version of the importer kept a message that this one leaves out, the messages after it would be added again.
 - Two messages that are the same in every way, time included, with different replies, can be matched the wrong way round if a later export lists them in another order. The replies are then stored twice.

@@ -168,3 +168,68 @@ fn an_export_that_cannot_be_sent_exits_3() {
         assert!(message.contains(why), "{message}");
     }
 }
+
+/// A folder the CLI cannot send as one vault is refused before anything is
+/// sent.
+#[test]
+fn a_folder_that_cannot_be_sent_exits_3() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("nobody-listens.sock");
+    let (empty, vault) = (dir.path().join("empty"), dir.path().join("vault"));
+    let note = vault.join("a.md");
+    std::fs::create_dir(&empty).unwrap();
+    std::fs::create_dir(&vault).unwrap();
+    std::fs::write(&note, "a").unwrap();
+    std::fs::write(empty.join("a.txt"), "a").unwrap();
+    let [empty, vault, note] = [&empty, &vault, &note].map(|p| p.to_str().unwrap());
+    let refused = |args: &[&str], code: i32, error: &str, why: &str| {
+        let socket = socket.to_str().unwrap();
+        let args = [&["--socket", socket, "import", "markdown"], args].concat();
+        let out = rikuri(&args).unwrap();
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        let answer = envelope(&out).unwrap();
+        assert_eq!(answer["error"]["code"], error, "{args:?}");
+        let message = answer["error"]["message"].as_str().unwrap();
+        assert!(message.contains(why), "{message}");
+    };
+    let invalid = |args: &[&str], why: &str| refused(args, 3, "invalid_request", why);
+    invalid(&[empty], "no note");
+    invalid(&[vault, vault], "one folder");
+    invalid(&[note, vault], "one folder");
+    invalid(&[note, "--vault", "V"], "only for a folder");
+    for name in ["", ".", "..", "a/b"] {
+        invalid(&[vault, "--vault", name], "one name");
+    }
+    invalid(&["/", "--vault", "a/b"], "one name");
+    // sent, but nobody is there
+    refused(&[vault], 4, "daemon_unavailable", "");
+    refused(&[vault, "--vault", "V"], 4, "daemon_unavailable", "");
+}
+
+/// Linux lets a name be any bytes. One that is not text stops the import if
+/// it would be part of a note's path, and nothing else does.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_name_that_is_not_text_matters_only_for_notes() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("nobody-listens.sock");
+    let vault = dir.path().join("vault");
+    std::fs::create_dir(&vault).unwrap();
+    std::fs::write(vault.join("a.md"), "a").unwrap();
+    let code = || {
+        let args = [
+            socket.to_str().unwrap(),
+            "import",
+            "markdown",
+            vault.to_str().unwrap(),
+        ];
+        let out = rikuri(&[&["--socket"], args.as_slice()].concat()).unwrap();
+        out.status.code()
+    };
+    std::fs::write(vault.join(OsStr::from_bytes(b"\xff.png")), "").unwrap();
+    assert_eq!(code(), Some(4));
+    std::fs::write(vault.join(OsStr::from_bytes(b"\xff.md")), "").unwrap();
+    assert_eq!(code(), Some(3));
+}

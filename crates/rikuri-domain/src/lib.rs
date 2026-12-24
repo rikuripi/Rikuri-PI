@@ -31,6 +31,7 @@ pub use risk::RiskClass;
 pub use schema::SchemaVersion;
 pub use source::{
     MAX_IMPORTER_CHARS, MAX_TITLE_CHARS, MessageRole, SourceKind, is_importer_tag, is_title,
+    note_path,
 };
 pub use time::{Clock, SystemClock, Timestamp};
 pub use trust::ProjectTrust;

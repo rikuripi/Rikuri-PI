@@ -19,7 +19,7 @@ use rikuri_domain::{
     ActorId, Clock, DeletionUnitId, EventId, ExecutionIntent, IdSource, PrivacyClass, ProjectId,
     ProjectTrust, RiskClass, RunId, TaskId, Timestamp, bounded,
 };
-use rikuri_import::{ChatGpt, Importer};
+use rikuri_import::{ChatGpt, Importer, Markdown};
 use rikuri_ledger::{
     EventStatus, EventType, IdempotencyCheck, IdempotencyKey, IdempotencyRecord, LedgerError,
     NewEvent,
@@ -323,7 +323,7 @@ impl Kernel {
         let kernel = Kernel {
             store,
             content,
-            importers: vec![Box::new(ChatGpt)],
+            importers: vec![Box::new(ChatGpt), Box::new(Markdown)],
             ids: config.ids,
             crash: config.crash,
             idempotency: config.idempotency,

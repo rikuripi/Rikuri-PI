@@ -15,6 +15,7 @@ use rikuri_storage::Store;
 use rikuri_storage::rusqlite::Connection;
 use rikuri_testkit::chatgpt;
 use rikuri_testkit::importers::{ToyChat, ToyNotes};
+use rikuri_testkit::markdown;
 use rikuri_testkit::{FixtureClock, FixtureIds, T0, T0_TIME};
 
 #[cfg(test)]
@@ -458,9 +459,51 @@ fn every_importer_keeps_the_contract() {
             ),
         ],
     });
+    keeps_the_contract(&Case {
+        importer: &Markdown,
+        export: folder(markdown::VAULT),
+        later: folder(markdown::LATER),
+        refused: vec![
+            (vec![], NotRecognized),
+            (vec![file("Home/photo.jpg", "")], NotRecognized),
+            (vec![file("Plan.md", "no folder")], NotRecognized),
+            (
+                vec![
+                    file("Home/a.md", "a"),
+                    SnapshotFile {
+                        path: "Home/b.md",
+                        bytes: b"\xff",
+                    },
+                ],
+                Malformed,
+            ),
+            (
+                vec![file("Home/a.md", "a"), file("Home/a.md", "b")],
+                InvalidCandidate,
+            ),
+        ],
+    });
+}
+
+fn folder<'a>(notes: &[(&'a str, &'a str)]) -> Vec<SnapshotFile<'a>> {
+    notes.iter().map(|(path, text)| file(path, text)).collect()
 }
 
 // --------------------------------------------------- what an import does
+
+/// S01.05: the folder's name is part of what a note is known by.
+#[test]
+fn two_vaults_with_the_same_paths_stay_apart() {
+    let w = world();
+    let home = w.import(&Markdown, &folder(&[("Home/Plan.md", "dig")]));
+    let work = w.import(&Markdown, &folder(&[("Work/Plan.md", "ship")]));
+    assert!(matches!(work[0].outcome, ImportOutcome::Created { .. }));
+    assert_eq!(w.captured(home[0].source_id).len(), 1);
+    // a note that left the folder stays, and one under another name is new
+    let moved = w.import(&Markdown, &folder(&[("Home/Old/Plan.md", "dig")]));
+    assert!(matches!(moved[0].outcome, ImportOutcome::Created { .. }));
+    assert_eq!(w.captured(home[0].source_id).len(), 1);
+}
 
 /// F2, T01.05: whatever is imported again, and in whatever order, nothing is
 /// added but what was never there.
@@ -1054,6 +1097,33 @@ proptest! {
             prop_assert!(
                 w.chats(export).iter().all(|i| i.outcome == ImportOutcome::Unchanged)
             );
+            prop_assert_eq!(w.counts(), counts);
+        }
+    }
+
+    /// T01.05 for folders of notes: each note has its last text and one
+    /// version for each change, and a folder imported twice adds nothing.
+    #[test]
+    fn a_folder_imported_twice_adds_nothing(
+        history in prop::collection::vec(
+            prop::collection::btree_map(0usize..4, "[a\r\n日\u{3099}]{0,3}", 1..4), 1..5)
+    ) {
+        let paths = ["A/a.md", "A/b/a.md", "B/a.md", "B/日 é.md"];
+        let w = world();
+        let mut changes: [Vec<String>; 4] = Default::default();
+        for snapshot in &history {
+            let notes: Vec<_> = snapshot.iter().map(|(n, t)| (paths[*n], t.as_str())).collect();
+            let stored = w.import(&Markdown, &folder(&notes));
+            for (item, (n, text)) in stored.iter().zip(snapshot) {
+                if changes[*n].last() != Some(text) {
+                    changes[*n].push(text.clone());
+                }
+                let texts: Vec<_> = w.captured(item.source_id).into_iter().map(|v| v.1).collect();
+                prop_assert_eq!(&texts, &changes[*n]);
+            }
+            let counts = w.counts();
+            let again = w.import(&Markdown, &folder(&notes));
+            prop_assert!(again.iter().all(|i| i.outcome == ImportOutcome::Unchanged));
             prop_assert_eq!(w.counts(), counts);
         }
     }

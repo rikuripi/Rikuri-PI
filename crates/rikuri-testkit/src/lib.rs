@@ -16,6 +16,7 @@
 
 pub mod chatgpt;
 pub mod importers;
+pub mod markdown;
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};

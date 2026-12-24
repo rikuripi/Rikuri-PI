@@ -13,6 +13,7 @@
 mod chatgpt;
 mod check;
 mod error;
+mod markdown;
 mod model;
 
 pub use chatgpt::ChatGpt;
@@ -20,6 +21,7 @@ pub use check::{
     Checked, MAX_CANDIDATES, MAX_EXTERNAL_ID_BYTES, MAX_MESSAGES, MAX_TEXT_BYTES, read,
 };
 pub use error::{ImportError, ImportErrorCode};
+pub use markdown::Markdown;
 pub use model::{Body, Candidate, CandidateMessage, LeftOut, SnapshotFile};
 
 use rikuri_domain::{SourceKind, Timestamp};
