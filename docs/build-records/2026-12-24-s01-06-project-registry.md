@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.06. Nothing here closes or claims a gate |
 | Related ADR / requirement | Architecture §24, §4.31, §27.6; PRD PROJ-001, PROJ-002; [ADR 0021](../architecture/adr/0021-import-identity-and-repeated-imports.md) §5 (the daemon opens no path a client names) |
 | Risk tier | **High-risk**: canonical state, execution trust, untrusted folders, and addresses that can hold credentials |
-| Status | In progress |
+| Status | Verified; waiting for the owner to merge |
 
 ## 1. Plan — Task Contract
 
