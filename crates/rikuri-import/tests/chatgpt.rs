@@ -233,6 +233,10 @@ fn a_message_that_cannot_be_read_is_counted_and_stops_nothing() {
             kept("a\nd", [0, 0, 3]),
         ),
         (
+            json!({"content_type": "text", "parts": ["a", {"content_type": "new"}]}),
+            kept("a", [0, 0, 1]),
+        ),
+        (
             json!({"content_type": "code", "text": {"x": 1}}),
             kept("", [0, 0, 1]),
         ),

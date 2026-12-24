@@ -558,12 +558,10 @@ fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>), String> {
     else {
         return Ok((request(cmd)?, vec![]));
     };
-    let mut left = payload::MAX_PAYLOAD_BYTES;
     let mut read = vec![];
     for file in files {
         let bytes =
-            read_export(file, left).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-        left -= bytes.len();
+            read_export(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
         let name = file.file_name().and_then(|n| n.to_str());
         read.push((name.ok_or("a file's name is not text")?, bytes));
     }
@@ -583,11 +581,10 @@ fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>), String> {
     Ok((req, payload))
 }
 
-/// All of a file, or enough of one that is too large for the daemon to say
-/// so: with its header, `left` bytes are more than fit.
-fn read_export(file: &std::path::Path, left: usize) -> std::io::Result<Vec<u8>> {
+/// All of a file, or enough of one that is too large for the daemon to say so.
+fn read_export(file: &std::path::Path) -> std::io::Result<Vec<u8>> {
     let mut bytes = vec![];
-    let limit = u64::try_from(left).unwrap_or(u64::MAX);
+    let limit = u64::try_from(payload::MAX_PAYLOAD_BYTES).unwrap_or(u64::MAX);
     std::fs::File::open(file)?
         .take(limit)
         .read_to_end(&mut bytes)?;

@@ -31,3 +31,53 @@
    - Targeted tests, `scripts/quality/full-gate.sh`, no surviving mutant in a refusal, validation, recovery or integrity check on the changed lines, one independent verifier pass with no Important finding.
 4. **Authority:** Stage Plan S01.04 under AGENTS.md §6, "Continuing work", after the owner merged S01.03 (PR 118). Tools: Rust toolchain in this cloud container (no live node), web pages about the export format, GitHub through the task's own PR. No new third-party package. One independent check. **The owner merges.**
 5. **Limits:** One task; at most two repair cycles and two review rounds. No time or cost budget is configured. No real chat enters the repository or this container.
+
+## 2. Design
+
+[ADR 0021 §6](../architecture/adr/0021-import-identity-and-repeated-imports.md) has the decisions and what was not chosen. The format was taken from public descriptions read on 2026-12-24, which disagree in places: [a schema write-up](https://github.com/xuy/docs-for-agents/blob/main/ChatGPT_export_schema.md), [an importer's issue on exports of several parts](https://github.com/Superkikim/nexus-ai-chat-importer/issues/90), [a parser's README](https://github.com/temnoon/openai_export_parser), [a forum thread](https://community.openai.com/t/decoding-exported-data-by-parsing-conversations-json-and-or-chat-html/403144?page=2), and the [reforecast note](../../doc/research/stage-01-reforecast/README.md). So the importer reads as little as it can: only `parent` links (a report says `children` is gone), any of the fields known to hold words, and any file names.
+
+Module Contracts changed: `rikuri-import`, `rikuri-sources`, `rikurid`, `rikuri-cli`, `rikuri-testkit`.
+
+`serde_json`, already used across the workspace, is now also a dependency of `rikuri-import`, with its `raw_value` feature, which keeps each chat's original bytes. No package was added to the lockfile.
+
+## 3. Implement
+
+- **Test code changed besides new tests:** `contract.rs` lists `serde_json` as an allowed dependency and its candidates have `left_out`. In `import_service.rs` the importer that does not exist is now called `claude`, the list of known importers has `chatgpt/1`, `import.completed` has `older`, and `a_new_daemon_has_no_importer_yet` became `a_daemon_without_importers_says_so`, since the daemon has one. No check was loosened.
+- **Order of work:** the first draft of the importer was written just before the Task Contract above, which AGENTS.md §3 asks for first. No test had run by then.
+
+## 4. Verify
+
+Run in this cloud container, which has no live node. Importer tests are in `crates/rikuri-import/tests/chatgpt.rs`.
+
+| Done when | Result | Evidence |
+| --- | --- | --- |
+| The suite every importer passes | Pass | `every_importer_keeps_the_contract` (`rikuri-sources`), with every file cut at every byte |
+| Changed schemas refused; one strange message counted | Pass | `a_changed_format_is_refused_with_its_place`, `a_damaged_or_other_file_is_refused`, `a_message_that_cannot_be_read_is_counted_and_stops_nothing`, `half_a_character_does_not_stop_an_import` |
+| All branches, a stable order, times | Pass | `every_branch_arrives_and_what_is_not_text_is_counted`, `the_order_does_not_depend_on_the_file`, `a_small_export_is_read_exactly` |
+| Older exports; retry and conflict | Pass | `an_older_export_adds_only_chats_that_are_new` (`rikuri-sources`), `an_older_export_is_counted_and_retried` (`rikurid`) |
+| A wrong `older` refused before the commit | Pass | `an_older_chat_that_is_misreported_is_refused`, `an_event_or_answer_that_misreports_is_refused` (`rikurid`) |
+| The real command, one file and several | Pass | `the_daemon_as_it_ships_reads_a_chatgpt_export` (`rikurid`), `an_import_is_the_same_through_both_adapters`, `an_export_that_cannot_be_sent_exits_3` (`rikuri-cli`); also run by hand with the built `rikurid` and `rikuri`, zip and changed schema included |
+
+- **Speed** (release build, made-up chats, this container): 500 chats with 10,000 messages (9 MB) in 9.5 s, repeated in 0.4 s, peak memory 58 MB. The test was a throwaway and is not kept.
+- **Mutants** on the changed lines: 123, of which 26 did not compile, 92 were caught and 5 missed. One was a memory bound in the CLI, since removed as needless. One was the check that a part without words is a file: it has a test now, shown to fail against that mutant. One is the text of an error that nobody is shown. Two are in the crash tests' own importer, which this run did not build; the crash matrix uses it.
+- **Full gate:** GATE
+- **Independent verifier:** VERIFIER
+- **Not yet proven:** a real export, its speed, and that the format is as described (T01.02, on the owner's machine); T01.01, T01.04 and T01.05 for Markdown; the macOS run.
+
+## 5. Close Out
+
+- **Outcome:** a ChatGPT export can be imported with `rikuri import chatgpt conversations*.json`, as far as made-up exports can show.
+- **Limits used:** LIMITS
+- **Safety:** no real chat was used, no live node was involved, no third-party package was added. After its first import an earlier build refuses to write in a home, as since S01.03. To undo before a first import, revert the merge.
+- **Artifacts:** mutation output, the speed test and scratch files were outside the repository and removed.
+- **Next:** S01.05, the Markdown and Obsidian importer, after the owner merges this. T01.02 when the owner has an export.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| Reading the zip itself | Deferred | Needs a new third-party package: the owner's choice | If unpacking proves a nuisance |
+| Storing pictures and other files | Deferred | They are counted; storing them is a feature of its own | Owner's choice after the first real import |
+| Noticing that a numbered file was not given (`export_manifest.json`) | Deferred | Its form is known only by hearsay | T01.02 |
+| A faster first import, and answering others meanwhile | Deferred | Whether it matters depends on a real export | T01.02 |
+| Copies of one chat under several IDs, reported after a workspace merge | Deferred | They come in as separate chats; nothing is lost | If the owner's export has them |
