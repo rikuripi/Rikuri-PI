@@ -1,0 +1,57 @@
+Building rikurid and the rikuri command (about a minute the first time)
+
+== 1. A task survives a forced restart
+{
+  "v": 1,
+  "ok": true,
+  "result": {
+    "initialized": true,
+    "owner": {
+      "actor_id": "actor_01MAK84TE8T3AJ5VAQSGRJ1KNV",
+      "project_id": "project_01MAK84TE8T3AJ5VAQSGRJ1KNW"
+    },
+    "project": {
+      "intent": "auto",
+      "name": "Inbox",
+      "project_id": "project_01MAK84TE8T3AJ5VAQSGRJ1KNW",
+      "trust": "untrusted_read"
+    },
+    "schema": {
+      "content": 1,
+      "knowledge": 2,
+      "ledger": 2,
+      "sources": 1,
+      "storage": 2
+    },
+    "tasks": [
+      {
+        "current_run": null,
+        "last_run": null,
+        "privacy_class": "normal",
+        "runs": 0,
+        "status": "created",
+        "steps_completed": 0,
+        "task_id": "task_01MAK84TEE9ZRKDXAV2B0JJ5WQ",
+        "title": "Water the tomatoes",
+        "version": 1
+      }
+    ],
+    "tasks_truncated": false
+  },
+  "replayed": false
+}
+Pulling the plug: kill -9 on rikurid (process 3777673)
+rikurid is dead; nothing answers. Starting it again.
+PASS: the state after the restart is identical, and rikurid reports healthy.
+
+== 2. A broken change is refused
+A correct test passes. Now the same test with a mistake in it:
+  assertion `left == right` failed: deliberately broken
+    left: 4
+   right: 5
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+PASS: the broken change is refused.
+The same thing on GitHub, where the red check blocked the merge (October 6 drill):
+  https://github.com/rikuripi/Rikuri-PI/actions/runs/37548496990
+
+== DEMO PASS

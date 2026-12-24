@@ -35,7 +35,7 @@ Build items S00.01–S00.13 as worded in the Stage Plan. S00.12 (E2) includes th
 ## Required acceptance / demonstrations
 
 - [x] T00.01–T00.12 green with linked evidence — evidence: one row per test in [Evidence](#evidence) below; reconciled 2026-12-22 ([wrap-up record](../../build-records/2026-12-22-stage-00-wrap-up.md)). T00.12's "deletion-governed" part stays only partly proven until forget exists (Stage 01).
-- [ ] Owner demo: run `init`, create a sample task, see the same state after a forced restart, and see a deliberately broken change fail CI — evidence: script ready, `scripts/demo/stage-00.sh` (2026-12-22); waits for the owner to watch it. The script shows the gate's test step refusing the broken change locally and links the CI drill that blocked a merge.
+- [x] Owner demo: run `init`, create a sample task, see the same state after a forced restart, and see a deliberately broken change fail CI — evidence: the owner ran `scripts/demo/stage-00.sh` on the reference machine on 2026-12-23, `DEMO PASS` ([output](../../build-records/evidence/2026-12-23-stage-00-demo/output.txt)). The paste does not show the commit; its schema list matches `main` from `6abe600` (PR #112) on. Part 2 is the gate's test step run locally; the CI half is the October 6 drill (https://github.com/rikuripi/Rikuri-PI/actions/runs/37548496990), where the red check blocked the merge.
 - [x] Receipt format agreed with the owner before the first build change (Stage Plan next actions) — evidence: owner decision 2026-10-05, [kickoff Build Record](../../build-records/2026-10-05-stage-00-kickoff.md#owner-decisions-2026-10-05-in-session); format in [Receipt](#receipt) below.
 
 ## Required engineering gates
@@ -159,7 +159,32 @@ Your decision: <the next owner decision>
 Reproduce one claim: <one command>
 ```
 
-Not yet issued. The script exists since 2026-12-22 and takes well under three minutes; the receipt is filled in when the owner has watched it.
+Issued 2026-12-23, after the owner's demo run. It is an interim receipt: Stage 00 stays open until S00.13 has a result, and the receipt is then reissued.
+
+```text
+Stage 00 receipt — Bootstrap + Kernel      2026-12-23
+Verdict: NOT COMPLETE  (6 Pass · 0 Fail · 1 Not yet proven)
+
+Try it (≈3 min):  scripts/demo/stage-00.sh
+  Owner ran it on the reference machine, 2026-12-23: DEMO PASS.
+
+What you can check            Result          Proof (test · date · link)
+Task survives forced restart  Pass            T00.07 crash matrix · 2026-12-23 · run 51507441205
+CLI → store → ledger is real  Pass            T00.09 trace · 2026-12-23 · run 51507441205
+Broken change is blocked      Pass            T00.01 red-test run · 2026-10-06 · run 37548496990
+Planted key blocked, unshown  Pass            T00.02 · 2026-10-05 · run 37397273842
+Core checks pass on macOS     Pass            T00.03 macOS job on main · 2026-12-23 · run 51507441205
+Pi driveable headlessly       Pass            E2 · 2026-12-22 · run 50975041771
+Sandbox backend admissible    Not yet proven  S00.13 · paused 2026-12-22 · no result yet
+
+Limitations: nothing here shows that untrusted code can be contained; that is
+  S00.13 and Stage 03. Crash points 4, 5, 7 and 8 come with their systems. Pi
+  was driven through a test endpoint, not the production one (Stage 04).
+Your decision: none now. When S00.13 has a result: close Stage 00 or not.
+Reproduce one claim: scripts/demo/stage-00.sh
+```
+
+Runs, all on `main` or a drill branch: [51507441205](https://github.com/rikuripi/Rikuri-PI/actions/runs/51507441205) (`c26e929`, Ubuntu and macOS), [37548496990](https://github.com/rikuripi/Rikuri-PI/actions/runs/37548496990), [37397273842](https://github.com/rikuripi/Rikuri-PI/actions/runs/37397273842), [50975041771](https://github.com/rikuripi/Rikuri-PI/actions/runs/50975041771).
 
 ## Exit decision
 
