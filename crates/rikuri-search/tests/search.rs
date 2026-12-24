@@ -177,13 +177,23 @@ mod support {
         }
 
         pub fn concept(&self, of: &Space, label: &str) -> ConceptId {
+            self.concept_as(of, label, PrivacyClass::Normal, of.owner)
+        }
+
+        pub fn concept_as(
+            &self,
+            of: &Space,
+            label: &str,
+            privacy_class: PrivacyClass,
+            created_by: ActorId,
+        ) -> ConceptId {
             let new = NewConcept {
                 space_id: of.id,
                 label,
                 language: "en",
                 status: ConceptStatus::Accepted,
-                created_by: of.owner,
-                privacy_class: PrivacyClass::Normal,
+                created_by,
+                privacy_class,
                 deletion_unit: None,
             };
             self.change(|tx| create_concept(tx, &of.scope, &self.ids, T0_TIME, &new))
@@ -424,6 +434,15 @@ fn one_endless_word_does_not_make_an_endless_passage() {
     w.note(&w.mine, "y", &format!("blob {}", "b".repeat(5000)));
     let (_, text, start, end) = &w.answer(&w.mine, "blob", 5).hits[0];
     assert_eq!((text.chars().count(), *start, *end), (600, 0, 600));
+    // a passage that must be cut is cut around what was found
+    w.note(
+        &w.mine,
+        "z",
+        &format!("see {} the harpsichord", "x".repeat(700)),
+    );
+    let (_, text, start, end) = &w.answer(&w.mine, "harpsichord", 5).hits[0];
+    assert!(text.ends_with(" the harpsichord"), "{text}");
+    assert_eq!((*start, *end), (409, 720));
 }
 
 #[test]
@@ -579,6 +598,46 @@ fn a_change_is_found_and_what_it_replaced_is_not() {
     w.change(|tx| unmerge_concept(tx, &me.scope, auto));
     assert_eq!(w.items(me, "voiture"), [Item::Concept(auto)]);
     assert_eq!(w.items(me, "car"), [Item::Concept(car)]);
+}
+
+/// A concept found by the names of several is as private as the most private
+/// of them, whichever survived, and the owner's word only if all are.
+#[test]
+fn a_merged_concept_keeps_the_strictest_label() {
+    let w = world();
+    let me = &w.mine;
+    let label = |q: &str| {
+        let found = w.found(me, q, 9);
+        assert_eq!(found.hits.len(), 1, "{q}");
+        let of = &found.hits[0].provenance;
+        (of.privacy_class(), of.origin())
+    };
+    let user = Origin::UserAuthored;
+    for (n, class) in PrivacyClass::ALL.iter().copied().enumerate() {
+        let open = w.concept(me, &format!("office{n}"));
+        let kept = w.concept_as(me, &format!("nightjar{n}"), class, me.owner);
+        for (from, into) in [(kept, open), (open, kept)] {
+            w.change(|tx| merge_concepts(tx, &me.scope, from, into));
+            for q in [format!("nightjar{n}"), format!("office{n}")] {
+                assert_eq!(label(&q), (class, user), "{q}");
+            }
+            w.change(|tx| unmerge_concept(tx, &me.scope, from));
+            assert_eq!(label(&format!("nightjar{n}")), (class, user));
+            assert_eq!(
+                label(&format!("office{n}")),
+                (PrivacyClass::Normal, user),
+                "alone again"
+            );
+        }
+    }
+    let mine = w.concept(me, "harbour");
+    let other = w.concept_as(me, "quay", PrivacyClass::Normal, w.theirs.owner);
+    w.change(|tx| merge_concepts(tx, &me.scope, other, mine));
+    assert_eq!(label("harbour"), (PrivacyClass::Normal, Origin::Imported));
+    let named = w.concept(me, "pier");
+    let them = w.theirs.owner;
+    w.change(|tx| add_alias(tx, &me.scope, T0_TIME, named, "jetty", "en", them));
+    assert_eq!(label("pier"), (PrivacyClass::Normal, Origin::Imported));
 }
 
 /// One damaged file does not hide the rest, is said, and is looked for again.
