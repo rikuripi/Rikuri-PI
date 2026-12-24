@@ -1,0 +1,575 @@
+[
+ {
+  "title": "Holiday plans",
+  "create_time": 1700000100.0,
+  "update_time": 1700000301.0,
+  "moderation_results": [],
+  "current_node": "a1b",
+  "conversation_id": "chat-suitcase",
+  "is_archived": false,
+  "default_model_slug": "a-model",
+  "id": "chat-suitcase",
+  "nodes": [
+   {
+    "id": "root",
+    "message": null,
+    "parent": null,
+    "children": [
+     "s1"
+    ]
+   },
+   {
+    "id": "s1",
+    "message": {
+     "id": "s1",
+     "author": {
+      "role": "system",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": null,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       ""
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "is_visually_hidden_from_conversation": true
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "root",
+    "children": [
+     "s2"
+    ]
+   },
+   {
+    "id": "s2",
+    "message": {
+     "id": "s2",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": null,
+     "update_time": null,
+     "content": {
+      "content_type": "user_editable_context",
+      "user_profile": "I collect suitcases",
+      "user_instructions": "Be brief"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "is_visually_hidden_from_conversation": true
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "s1",
+    "children": [
+     "u1b",
+     "u1a"
+    ]
+   },
+   {
+    "id": "u1b",
+    "message": {
+     "id": "u1b",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700000300.25,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Where is the red suitcase?"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "s2",
+    "children": [
+     "a1b"
+    ]
+   },
+   {
+    "id": "u1a",
+    "message": {
+     "id": "u1a",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700000100.607954,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Where is the blue suitcase?"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "s2",
+    "children": [
+     "t1"
+    ]
+   },
+   {
+    "id": "t1",
+    "message": {
+     "id": "t1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700000101.0,
+     "update_time": null,
+     "content": {
+      "content_type": "thoughts",
+      "thoughts": [
+       {
+        "summary": "Looking",
+        "content": "Pianos hide things"
+       }
+      ],
+      "source_analysis_msg_id": "x"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "u1a",
+    "children": [
+     "t2"
+    ]
+   },
+   {
+    "id": "t2",
+    "message": {
+     "id": "t2",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700000102.0,
+     "update_time": null,
+     "content": {
+      "content_type": "reasoning_recap",
+      "content": "Thought for 2s"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "t1",
+    "children": [
+     "a1a"
+    ]
+   },
+   {
+    "id": "a1a",
+    "message": {
+     "id": "a1a",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700000103.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Behind the piano."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "t2",
+    "children": []
+   },
+   {
+    "id": "a1b",
+    "message": {
+     "id": "a1b",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700000301.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "In the attic."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "u1b",
+    "children": []
+   }
+  ]
+ },
+ {
+  "title": null,
+  "create_time": 1700001000.0,
+  "update_time": 1700001008.0,
+  "moderation_results": [],
+  "current_node": "a1",
+  "conversation_id": "chat-files",
+  "is_archived": false,
+  "default_model_slug": "a-model",
+  "id": "chat-files",
+  "nodes": [
+   {
+    "id": "root",
+    "message": null,
+    "parent": null,
+    "children": [
+     "u1"
+    ]
+   },
+   {
+    "id": "u1",
+    "message": {
+     "id": "u1",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700001000.0,
+     "update_time": null,
+     "content": {
+      "content_type": "multimodal_text",
+      "parts": [
+       {
+        "content_type": "image_asset_pointer",
+        "asset_pointer": "sediment://file_a",
+        "size_bytes": 1200,
+        "width": 64,
+        "height": 64,
+        "metadata": {
+         "sanitized": true
+        }
+       },
+       "What is this? 日本語のメモ 🧳"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "attachments": [
+       {
+        "id": "file_a",
+        "name": "a.png"
+       },
+       {
+        "id": "file_b",
+        "name": "b.pdf"
+       }
+      ]
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "root",
+    "children": [
+     "c1"
+    ]
+   },
+   {
+    "id": "c1",
+    "message": {
+     "id": "c1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700001001.0,
+     "update_time": null,
+     "content": {
+      "content_type": "code",
+      "language": "python",
+      "response_format_name": null,
+      "text": "print(6 * 7)"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "u1",
+    "children": [
+     "x1"
+    ]
+   },
+   {
+    "id": "x1",
+    "message": {
+     "id": "x1",
+     "author": {
+      "role": "tool",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700001002.0,
+     "update_time": null,
+     "content": {
+      "content_type": "execution_output",
+      "text": "42"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "c1",
+    "children": [
+     "b1"
+    ]
+   },
+   {
+    "id": "b1",
+    "message": {
+     "id": "b1",
+     "author": {
+      "role": "tool",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700001003.0,
+     "update_time": null,
+     "content": {
+      "content_type": "tether_browsing_display",
+      "result": "L0: a page",
+      "summary": null,
+      "assets": null
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "x1",
+    "children": [
+     "d1"
+    ]
+   },
+   {
+    "id": "d1",
+    "message": {
+     "id": "d1",
+     "author": {
+      "role": "tool",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700001004.0,
+     "update_time": null,
+     "content": {
+      "content_type": "multimodal_text",
+      "parts": [
+       {
+        "content_type": "image_asset_pointer",
+        "asset_pointer": "sediment://file_c",
+        "size_bytes": 1200,
+        "width": 64,
+        "height": 64,
+        "metadata": {
+         "sanitized": true
+        }
+       }
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "b1",
+    "children": [
+     "v1"
+    ]
+   },
+   {
+    "id": "v1",
+    "message": {
+     "id": "v1",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700001005.0,
+     "update_time": null,
+     "content": {
+      "content_type": "multimodal_text",
+      "parts": [
+       {
+        "content_type": "audio_transcription",
+        "text": "and by voice",
+        "direction": "in"
+       },
+       {
+        "content_type": "real_time_user_audio_video_asset_pointer",
+        "frames_asset_pointers": []
+       }
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "d1",
+    "children": [
+     "w1"
+    ]
+   },
+   {
+    "id": "w1",
+    "message": {
+     "id": "w1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700001006.0,
+     "update_time": null,
+     "content": {
+      "content_type": "super_widget",
+      "widget": {
+       "kind": "map"
+      }
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "v1",
+    "children": [
+     "o1"
+    ]
+   },
+   {
+    "id": "o1",
+    "message": {
+     "id": "o1",
+     "author": {
+      "role": "narrator",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700001007.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Meanwhile"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "w1",
+    "children": [
+     "a1"
+    ]
+   },
+   {
+    "id": "a1",
+    "message": {
+     "id": "a1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1700001008.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Done.",
+       "",
+       "Really."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "o1",
+    "children": []
+   }
+  ]
+ }
+]

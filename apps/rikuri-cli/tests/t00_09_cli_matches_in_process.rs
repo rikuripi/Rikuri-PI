@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 use rikuri_api::payload::{self, PayloadFile};
 use rikuri_api::{Request, command};
+use rikuri_import::ChatGpt;
+use rikuri_testkit::chatgpt;
 use rikuri_testkit::importers::ToyChat;
 use rikuri_testkit::{FixtureClock, FixtureIds, T0, T0_TIME};
 use rikurid::crash::NoCrash;
@@ -36,7 +38,7 @@ fn start_daemon(home: PathBuf, socket: PathBuf) -> TestResult {
         let Ok(kernel) = Kernel::open(&home, deterministic()) else {
             return;
         };
-        let kernel = kernel.with_importers(vec![Box::new(ToyChat)]);
+        let kernel = kernel.with_importers(vec![Box::new(ToyChat), Box::new(ChatGpt)]);
         let Ok(listener) = server::bind(&socket) else {
             return;
         };
@@ -957,7 +959,7 @@ fn an_import_is_the_same_through_both_adapters() {
     start_daemon(cli_home, socket.clone()).unwrap();
     let inproc = Kernel::open(&dir.path().join("inproc-home"), deterministic())
         .unwrap()
-        .with_importers(vec![Box::new(ToyChat)]);
+        .with_importers(vec![Box::new(ToyChat), Box::new(ChatGpt)]);
     let init = Request::new(command::SYSTEM_INIT, json!({}));
     same(&socket, &inproc, &step(&["init"], init)).unwrap();
     let params = json!({"name": "Personal"});
@@ -1010,4 +1012,32 @@ fn an_import_is_the_same_through_both_adapters() {
     let params = json!({"bring_back": ghosts});
     let refused = import(&export, &back, params, "parity-import-3");
     assert_eq!(refused["error"]["code"], "invalid_request");
+
+    // an export of several files goes as one import
+    let parts = [
+        ("conversations-000.json", chatgpt::REPRESENTATIVE),
+        ("conversations-001.json", chatgpt::MINIMUM),
+    ];
+    let mut args = vec!["import".to_owned(), "chatgpt".into()];
+    for (name, text) in parts {
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        args.push(path.to_str().unwrap().into());
+    }
+    args.extend(["--idempotency-key".into(), "parity-import-4".into()]);
+    let files = parts.map(|(name, text)| PayloadFile {
+        path: name.into(),
+        bytes: text.as_bytes(),
+    });
+    let payload = payload::join(&files).unwrap();
+    let params = json!({"importer": "chatgpt"});
+    let mut request =
+        Request::new(command::IMPORT_RUN, params).with_idempotency_key("parity-import-4");
+    request.payload_bytes = Some(payload.len().try_into().unwrap());
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut s = step(&args, request);
+    s.payload = payload;
+    let both = same(&socket, &inproc, &s).unwrap();
+    assert_eq!(both["result"]["created"], 3, "{both}");
+    assert_eq!(both["result"]["left_out"]["files"], 4, "{both}");
 }

@@ -642,6 +642,7 @@ dependencies = [
  "clap",
  "rikuri-api",
  "rikuri-domain",
+ "rikuri-import",
  "rikuri-testkit",
  "rikurid",
  "serde_json",
@@ -681,7 +682,9 @@ name = "rikuri-import"
 version = "0.1.0"
 dependencies = [
  "rikuri-domain",
+ "rikuri-testkit",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 

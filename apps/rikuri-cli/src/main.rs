@@ -78,8 +78,9 @@ enum Command {
     Import {
         /// The importer, for example chatgpt.
         importer: String,
-        /// The file of the export.
-        file: PathBuf,
+        /// The file of the export, or all of them if it has several.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
         /// When the export was made, in milliseconds since 1970 UTC (default: now).
         #[arg(long, allow_negative_numbers = true)]
         captured_at_ms: Option<i64>,
@@ -548,7 +549,7 @@ fn key(given: &Option<String>) -> Result<String, String> {
 fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>), String> {
     let Command::Import {
         importer,
-        file,
+        files,
         captured_at_ms,
         privacy,
         bring_back,
@@ -557,13 +558,23 @@ fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>), String> {
     else {
         return Ok((request(cmd)?, vec![]));
     };
-    let bytes = read_export(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-    let name = file.file_name().and_then(|n| n.to_str());
-    let export = PayloadFile {
-        path: name.ok_or("the file's name is not text")?.to_owned(),
-        bytes: &bytes,
-    };
-    let payload = payload::join(&[export]).map_err(|e| e.message)?;
+    let mut left = payload::MAX_PAYLOAD_BYTES;
+    let mut read = vec![];
+    for file in files {
+        let bytes =
+            read_export(file, left).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+        left -= bytes.len();
+        let name = file.file_name().and_then(|n| n.to_str());
+        read.push((name.ok_or("a file's name is not text")?, bytes));
+    }
+    let export: Vec<PayloadFile<'_>> = read
+        .iter()
+        .map(|(name, bytes)| PayloadFile {
+            path: (*name).to_owned(),
+            bytes,
+        })
+        .collect();
+    let payload = payload::join(&export).map_err(|e| e.message)?;
     let params = json!({"importer": importer, "captured_at": captured_at_ms,
                         "privacy_class": privacy,
                         "bring_back": (!bring_back.is_empty()).then_some(bring_back)});
@@ -572,10 +583,11 @@ fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>), String> {
     Ok((req, payload))
 }
 
-/// All of a file, or enough of one that is too large for the daemon to say so.
-fn read_export(file: &std::path::Path) -> std::io::Result<Vec<u8>> {
+/// All of a file, or enough of one that is too large for the daemon to say
+/// so: with its header, `left` bytes are more than fit.
+fn read_export(file: &std::path::Path, left: usize) -> std::io::Result<Vec<u8>> {
     let mut bytes = vec![];
-    let limit = u64::try_from(payload::MAX_PAYLOAD_BYTES).unwrap_or(u64::MAX);
+    let limit = u64::try_from(left).unwrap_or(u64::MAX);
     std::fs::File::open(file)?
         .take(limit)
         .read_to_end(&mut bytes)?;

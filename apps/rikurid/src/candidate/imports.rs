@@ -27,6 +27,8 @@ struct Known {
     source: Option<Source>,
     /// Whether the last version is what the export has.
     same: bool,
+    /// Whether the last version is newer than what the export has.
+    older: bool,
     versions: u32,
     messages: u32,
     items: Vec<ItemRow>,
@@ -85,6 +87,10 @@ impl Before {
                 if let Some(last) = versions.last() {
                     known.same = holds(&reader, last.id, &c.original, c.title.as_deref())
                         .map_err(source_failure)?;
+                    known.older = !known.same
+                        && reader
+                            .is_older(source.id, &run.checked, c)
+                            .map_err(source_failure)?;
                 }
                 if source.kind.is_conversation() {
                     known.messages = sources::conversation_of(tx, &scope, source.id)
@@ -243,6 +249,10 @@ impl<'a, 't> Walk<'a, 't> {
                 }
                 if known.same {
                     self.counts.unchanged += 1;
+                    return Ok(Some(()));
+                }
+                if known.older {
+                    self.counts.older += 1;
                     return Ok(Some(()));
                 }
                 self.counts.updated += 1;

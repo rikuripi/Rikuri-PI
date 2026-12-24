@@ -76,5 +76,5 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 
 - Words given on a command line (labels, claim text, a source's title) can stay in the shell's history and show in the process list while the command runs. `rikuri raw` reads the request from standard input instead, and `rikuri content put`, `source capture|update` and `message add` read the text there.
 - A stored text must fit one request (64 KiB with its JSON), except in an import.
-- `import` takes one file of at most 512 MiB, not a folder or a zip. The file's name (not its folder) is sent with it. It waits up to an hour for the answer.
+- `import` takes one or more files, together at most 512 MiB, not a folder or a zip. For ChatGPT: `rikuri import chatgpt conversations*.json` in the unpacked export. A file's name (not its folder) is sent with it. It waits up to an hour for the answer.
 - Unix only (local socket).

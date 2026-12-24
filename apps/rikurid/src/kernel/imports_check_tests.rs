@@ -7,7 +7,9 @@ use std::collections::BTreeSet;
 use rikuri_api::payload::{self, PayloadFile};
 use rikuri_api::{ErrorCode, Request, Response, command};
 use rikuri_domain::{ActorId, PrivacyClass, SystemClock, SystemIdSource, Timestamp};
+use rikuri_import::ChatGpt;
 use rikuri_storage::{StorageError, Tx};
+use rikuri_testkit::chatgpt;
 use rikuri_testkit::importers::ToyChat;
 use serde_json::{Value, json};
 
@@ -30,7 +32,10 @@ fn ok(r: Response) -> Value {
 }
 
 fn export(chats: &[&str]) -> Vec<u8> {
-    let text = format!("toychat 1\n{}end\n", chats.concat());
+    packed(&format!("toychat 1\n{}end\n", chats.concat()))
+}
+
+fn packed(text: &str) -> Vec<u8> {
     let file = PayloadFile {
         path: "e".into(),
         bytes: text.as_bytes(),
@@ -68,7 +73,7 @@ fn world() -> World {
         },
     )
     .expect("kernel opens")
-    .with_importers(vec![Box::new(ToyChat)]);
+    .with_importers(vec![Box::new(ToyChat), Box::new(ChatGpt)]);
     ok(k.handle(&Request::new(command::SYSTEM_INIT, json!({}))));
     let write = |cmd: &str, params: Value, key: &str| {
         let key = format!("import-key-{key}");
@@ -295,6 +300,37 @@ fn a_row_the_export_does_not_explain_is_refused() {
     w.works();
 }
 
+/// A chat from an older export is left alone and counted (S01.04).
+#[test]
+fn an_older_chat_that_is_misreported_is_refused() {
+    let mut w = world();
+    let params = json!({"importer": "chatgpt", "privacy_class": "private"});
+    let later = packed(chatgpt::LATER);
+    ok(w.k.handle_with(&import(params.clone(), &later, "later"), &later));
+    w.export = packed(chatgpt::REPRESENTATIVE);
+    w.req = import(params, &w.export, "older");
+    type Defect = fn(&mut Planned);
+    let cases: [(Defect, &str); 3] = [
+        (|p| p.result["older"] = json!(0), "in: older"),
+        (
+            |p| drop(p.events[0].metadata.insert("older".into(), json!(0))),
+            "in: metadata",
+        ),
+        (
+            |p| drop(p.events[0].metadata.insert("updated".into(), json!(1))),
+            "in: metadata",
+        ),
+    ];
+    for (change, reason) in cases {
+        plant::alter(move |_, p| change(p));
+        w.refused(reason);
+    }
+    let r = ok(w.k.handle_with(&w.req, &w.export));
+    let counts = ["created", "updated", "unchanged", "older"].map(|f| r[f].as_u64());
+    assert_eq!(counts, [0, 0, 1, 1].map(Some));
+    assert_eq!(w.k.check_consistency().problems, Vec::<String>::new());
+}
+
 /// The events come in order: the import, the grown chat (a version and a
 /// message), the one brought back (source, ID, message) and the new one
 /// (source, ID, two messages).
@@ -305,7 +341,7 @@ fn an_event_or_answer_that_misreports_is_refused() {
         p.events[e].metadata.insert(field.into(), v);
     }
     let w = world();
-    let cases: [(Defect, &str); 24] = [
+    let cases: [(Defect, &str); 26] = [
         (|p| p.events.clear(), "produced no event"),
         (|p| p.events.truncate(1), "importing item 1 could"),
         (|p| p.events.truncate(9), "importing item 4 could"),
@@ -338,6 +374,8 @@ fn an_event_or_answer_that_misreports_is_refused() {
         (|p| note(p, 0, "file", json!("e")), "in: metadata"),
         (|p| p.result["updated"] = json!(0), "in: updated"),
         (|p| p.result["unchanged"] = json!(0), "in: unchanged"),
+        (|p| p.result["older"] = json!(1), "in: older"),
+        (|p| note(p, 0, "older", json!(1)), "in: metadata"),
         (|p| p.result["skipped"] = json!(0), "in: skipped"),
         (|p| p.result["importer"] = json!("t/2"), "in: importer"),
         (|p| p.result["title"] = json!("Back"), "in: title"),

@@ -97,6 +97,9 @@ pub enum ImportOutcome {
     },
     /// Exactly as stored. Nothing was written.
     Unchanged,
+    /// From before the last version, as its own program tells. Nothing was
+    /// written, so an old export does not undo a newer one.
+    Older,
     /// Forgotten before, and left so. Nothing was written.
     SkippedForgotten,
 }
@@ -162,7 +165,7 @@ impl Writer<'_, '_> {
         let reader = self.reader();
         match reader.find_import(request.space_id, checked.kind(), &candidate.external_id)? {
             Some(source) if source.forgotten_at.is_none() => {
-                self.import_known(request, &source, candidate, &version)
+                self.import_known(request, &source, checked, candidate, &version)
             }
             Some(source) if bring_back.remove(&source.id) => {
                 let class = source.privacy_class.combine(request.privacy_class);
@@ -240,6 +243,7 @@ impl Writer<'_, '_> {
         &self,
         request: &ImportRequest,
         source: &Source,
+        checked: &Checked<'_>,
         candidate: &Candidate<'_>,
         version: &NewVersion<'_>,
     ) -> Result<Imported, SourceError> {
@@ -253,6 +257,12 @@ impl Writer<'_, '_> {
             return Ok(Imported {
                 source_id: source.id,
                 outcome: ImportOutcome::Unchanged,
+            });
+        }
+        if self.reader().is_older(source.id, checked, candidate)? {
+            return Ok(Imported {
+                source_id: source.id,
+                outcome: ImportOutcome::Older,
             });
         }
         let version = self.capture_version(source.id, version)?;
@@ -330,6 +340,20 @@ impl Writer<'_, '_> {
 }
 
 impl Reader<'_, '_> {
+    /// Whether `candidate` is from before the last version of the live
+    /// source `id`.
+    pub fn is_older(
+        &self,
+        id: SourceId,
+        checked: &Checked<'_>,
+        candidate: &Candidate<'_>,
+    ) -> Result<bool, SourceError> {
+        match versions(self.tx, self.scope, id)?.last() {
+            Some(last) => Ok(checked.is_older(candidate, self.read_original(last.id)?.bytes())),
+            None => Ok(false),
+        }
+    }
+
     /// The source imported under this external ID: the live one, or else
     /// the one forgotten last.
     pub fn find_import(

@@ -31,7 +31,7 @@ The trusted Rikuri daemon: the only process that changes canonical state (Archit
   - Candidate check (`src/candidate/sources.rs`): as for content, for each new row and text. Replay (`src/health/sources.rs`): source events against source rows and the encrypted items they stored, both ways.
 - Imports (Stage Plan S01.03, [ADR 0021](../../docs/architecture/adr/0021-import-identity-and-repeated-imports.md) §5): the write `import.run` (`src/kernel/imports.rs`). The export's files follow the request (`rikuri_api::payload`); the importer the client names reads them before the transaction, and `rikuri-sources` stores what it found in one.
   - `import.completed` holds the counts, and causes one `source.captured`, `source.identified`, `source.updated` or `message.added` for each thing stored. All share the idempotency key.
-  - The answer has the counts, and `forgotten`: what the export has that stays forgotten, with the title the export gives it. That list is not recorded.
+  - The answer has the counts, and `forgotten`: what the export has that stays forgotten, with the title the export gives it. That list is not recorded. `left_out` counts what the export has and Rikuri's messages do not (ADR 0021 §6); it comes from the export alone, so a retry says the same.
   - A retry must bring the same chats or notes; no hash of an export is kept.
   - A refused export is `invalid_request` with details `importer`, `import` (its stable code) and `item`, which are also logged. An importer that panics costs only that import.
   - Candidate check (`src/candidate/imports.rs`): goes through the export and the events side by side. Replay (`src/health/sources.rs`): each import must have caused exactly what it says.
@@ -210,9 +210,9 @@ permit another hosted run, qualify a production/reference backend or close E2.
 - **Losing `keys/master.key` and its spare loses the stored content**, and a copy of the whole home holds both the lock and the key. A backup that leaves `keys/` out comes with S01.10.
 - A key file lost while the daemon runs cannot be saved from its memory: read out what matters, or restore the spare after stopping it.
 - With `source.capture` and `message.add`, a text, title or message must fit one request (64 KiB), and whoever captures the same chat twice gets two sources. `import.run` has neither limit.
-- **No importer is built in yet,** so `import.run` refuses every name. The first is ChatGPT's (S01.04).
-- While an import runs the daemon answers nobody else, and it holds the export in memory. Measured 2026-12-24 in a cloud container with made-up chats (release build): 2,000 chats with 40,000 messages, 41 MB, took 75 s the first time and 2 s when repeated, with a peak of 250 MB. Time grew in line with the number of messages. A real export is measured with S01.04.
-- The replay does not notice a `source_identity` mark that another program altered in the database file (ADR 0021, Consequences). Of `import.completed` it checks the counts of what the import caused; `unchanged`, `skipped`, the importer and the class are checked only before the commit.
+- The one importer built in is ChatGPT's (`chatgpt`). It has read made-up exports only.
+- While an import runs the daemon answers nobody else, and it holds the export in memory. Measured 2026-12-24 in a cloud container with made-up chats (release build): 2,000 chats with 40,000 messages, 41 MB, took 75 s the first time and 2 s when repeated, with a peak of 250 MB. Time grew in line with the number of messages. A real export is measured with T01.02.
+- The replay does not notice a `source_identity` mark that another program altered in the database file (ADR 0021, Consequences). Of `import.completed` it checks the counts of what the import caused; `unchanged`, `older`, `skipped`, the importer and the class are checked only before the commit.
 - `forgotten` is `null` in the answer of an import that was stored if the list could not be read afterwards. The next import of the same export gives it.
 - An import that fails late, or a crash in one, can leave encrypted files that no row names. They hold nothing readable, `system.health` counts them, and nothing deletes them yet.
 - Once an export is imported, an earlier build refuses to write in that home (quarantine), as after a source is captured.

@@ -94,7 +94,7 @@ The owner asked for it before anything else (decision card, "Spare key first", 2
 ## Consequences
 
 - Reading any content needs the daemon and the master key. No other tool can open the files.
-- Each stored item costs a file sync. A large import pays that per item; measure it with S01.04.
+- Each stored item costs a file sync. A large import pays that per item; measure it with a real export (T01.02).
 - Content is encrypted in one piece in memory, so an item has a size limit (64 MiB). Larger media needs a chunked format, which would be a new format version.
 
 ## Security / privacy impact

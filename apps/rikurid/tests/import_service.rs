@@ -13,8 +13,9 @@ use std::sync::{Arc, Mutex};
 use rikuri_api::payload::{self, MAX_PAYLOAD_BYTES, PayloadFile};
 use rikuri_api::{MAX_REQUEST_BYTES, Request, Response, client, command};
 use rikuri_domain::{SourceKind, SystemClock, SystemIdSource};
-use rikuri_import::{Candidate, ImportError, Importer, SnapshotFile};
+use rikuri_import::{Candidate, ChatGpt, ImportError, Importer, SnapshotFile};
 use rikuri_storage::StorageError;
+use rikuri_testkit::chatgpt;
 use rikuri_testkit::importers::{ToyChat, ToyNotes};
 use rikurid::crash::NoCrash;
 use rikurid::{Idempotency, Kernel, KernelConfig, server};
@@ -53,7 +54,7 @@ impl Importer for Panics {
 mod support {
     use super::*;
 
-    pub fn open(home: &std::path::Path) -> Kernel {
+    pub fn as_shipped(home: &std::path::Path) -> Kernel {
         Kernel::open(
             home,
             KernelConfig {
@@ -64,9 +65,13 @@ mod support {
             },
         )
         .expect("kernel opens")
-        .with_importers(vec![
+    }
+
+    pub fn open(home: &std::path::Path) -> Kernel {
+        as_shipped(home).with_importers(vec![
             Box::new(ToyChat),
             Box::new(ToyNotes),
+            Box::new(ChatGpt),
             Box::new(Panics),
         ])
     }
@@ -329,7 +334,7 @@ fn an_import_is_one_event_that_causes_the_others() {
         whole["metadata"],
         json!({"space_id": space["id"], "privacy_class": "local_only",
                "kind": "chatgpt_conversation", "importer": "toychat/1", "captured_at": 5,
-               "created": 1, "updated": 0, "unchanged": 0, "skipped": 0, "messages": 2})
+               "created": 1, "updated": 0, "unchanged": 0, "older": 0, "skipped": 0, "messages": 2})
     );
     for e in parts {
         assert_eq!(e["caused_by"], whole["event_id"], "{e}");
@@ -530,7 +535,7 @@ fn an_export_that_cannot_be_read_changes_nothing() {
     let good = chats(&whole);
     for (params, export) in [
         (json!({"importer": "toychat/1"}), &good[..]),
-        (json!({"importer": "chatgpt"}), &good),
+        (json!({"importer": "claude"}), &good),
         (json!({}), &good),
         (json!({"importer": "toychat", "path": "/etc/passwd"}), &good),
         (json!({"importer": "toychat"}), &good[..good.len() - 1]),
@@ -541,9 +546,12 @@ fn an_export_that_cannot_be_read_changes_nothing() {
         let e = r.error.unwrap();
         assert_eq!(e.details, Value::Null, "{e:?}");
     }
-    let r = w.import(json!({"importer": "chatgpt"}), &good);
+    let r = w.import(json!({"importer": "claude"}), &good);
     let message = r.error.unwrap().message;
-    assert!(message.contains("toychat/1, toynotes/1"), "{message}");
+    assert!(
+        message.contains("toychat/1, toynotes/1, chatgpt/1"),
+        "{message}"
+    );
     // no key, or a payload that is not as long as announced or not wanted
     let mut keyless = request(json!({"importer": "toychat"}), &good, "x");
     keyless.idempotency_key = None;
@@ -565,9 +573,91 @@ fn an_export_that_cannot_be_read_changes_nothing() {
     w.clean();
 }
 
-/// The daemon as it ships has no importer until S01.04.
+/// The daemon as it ships reads ChatGPT's export, in as many files as it has.
 #[test]
-fn a_new_daemon_has_no_importer_yet() {
+fn the_daemon_as_it_ships_reads_a_chatgpt_export() {
+    let mut w = world();
+    w.k = None;
+    w.k = Some(as_shipped(&w.home()));
+    let export = packed(&[
+        ("conversations-000.json", chatgpt::REPRESENTATIVE.as_bytes()),
+        ("conversations-001.json", chatgpt::MINIMUM.as_bytes()),
+    ]);
+    let gpt = json!({"importer": "chatgpt"});
+    let r = ok(w.import(gpt.clone(), &export));
+    assert_eq!(counts(&r), [3, 0, 0, 0, 14]);
+    assert_eq!(r["older"], 0);
+    let left_out = json!({"files": 4, "hidden": 3, "unknown": 2});
+    assert_eq!(r["left_out"], left_out);
+    let plans = w.titled("Holiday plans");
+    assert_eq!(
+        w.words(&plans),
+        [
+            "Where is the blue suitcase?",
+            "Behind the piano.",
+            "Where is the red suitcase?",
+            "In the attic."
+        ]
+    );
+    assert_eq!(plans["versions"][0]["importer"], "chatgpt/1");
+    let again = ok(w.import(gpt.clone(), &export));
+    assert_eq!(counts(&again), [0, 0, 3, 0, 0]);
+    // what the export has, not what is new
+    assert_eq!(again["left_out"], left_out);
+
+    let events = w.events().len();
+    let e = w.import(gpt, &chats(chatgpt::CHANGED_SCHEMA)).error;
+    let e = e.unwrap();
+    assert_eq!(e.details["import"], "unsupported_format");
+    assert_eq!(e.details["item"], 0);
+    assert_eq!(w.events().len(), events);
+    w.clean();
+}
+
+/// An older export is left alone, says so, and can be retried; its key does
+/// not cover another export.
+#[test]
+fn an_older_export_is_counted_and_retried() {
+    let w = world();
+    let gpt = json!({"importer": "chatgpt"});
+    ok(w.import(gpt.clone(), &chats(chatgpt::LATER)));
+    let sources = w.sources();
+    let send = |export: &str, key: &str| {
+        let export = chats(export);
+        let req = request(gpt.clone(), &export, key);
+        w.k().handle_with(&req, &export)
+    };
+    let old = chatgpt::REPRESENTATIVE;
+    let first = ok(send(old, "older-key-01"));
+    assert_eq!(counts(&first), [0, 0, 1, 0, 0]);
+    assert_eq!(first["older"], 1);
+    assert_eq!(w.sources(), sources);
+    let whole = w.events().pop().unwrap();
+    assert_eq!(whole["event_type"], "import.completed");
+    assert_eq!(whole["metadata"]["older"], 1);
+    let retried = send(old, "older-key-01");
+    assert!(retried.replayed, "{retried:?}");
+    assert_eq!(ok(retried), first);
+
+    // as many chats, but more of them older, or one that is newer
+    let at = |export: &str, from: &str, to: &str| {
+        let time = |t: &str| format!("\"update_time\": {t},");
+        assert!(export.contains(&time(from)));
+        export.replace(&time(from), &time(to))
+    };
+    for to in ["1700001007.0", "1700001009.0"] {
+        let r = send(&at(old, "1700001008.0", to), "older-key-01");
+        assert_eq!(code(&r), "idempotency_conflict", "{to}");
+    }
+    // nothing was older the first time
+    ok(send(chatgpt::LATER, "older-key-02"));
+    let other = at(chatgpt::LATER, "1700010001.0", "1700010000.5");
+    assert_eq!(code(&send(&other, "older-key-02")), "idempotency_conflict");
+    w.clean();
+}
+
+#[test]
+fn a_daemon_without_importers_says_so() {
     let mut w = world();
     w.k = w.k.take().map(|k| k.with_importers(vec![]));
     let r = w.import(json!({"importer": "toychat"}), &chats(&toy(&[TEA])));

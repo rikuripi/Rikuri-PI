@@ -38,7 +38,7 @@ Its five tables. Rows are written once; the schema refuses any change or deletio
 - `Writer::import(ImportRequest, Checked)` → one `Imported` (source ID and `ImportOutcome`) for each candidate. The one transaction is the caller's: roll back on an error.
 - `Reader { tx, scope, content }`: `read_original`, `read_title`, `read_message`, `read_span`, `read_external_id` → `Opened` (bytes and `Provenance`, wiped from memory when dropped).
 - Rows, without text: `get_source`, `list_sources`, `get_version`, `versions`, `get_conversation`, `conversation_of`, `list_conversations`, `get_message`, `list_messages`, `message_count`, `get_span`; `audit` gives every row of every space, for the daemon's check of state against history.
-- `MIGRATIONS`, `IMPORT_MIGRATIONS`, `Reader::find_import`, `identity` and `audit_identities` (which source has which external ID), `SourceIdentity`, `SourceError`, the row and input types, `SourceKind`, `MessageRole`, `MAX_TITLE_CHARS`, `MAX_IMPORTER_CHARS`.
+- `MIGRATIONS`, `IMPORT_MIGRATIONS`, `Reader::{find_import, is_older}`, `identity` and `audit_identities` (which source has which external ID), `SourceIdentity`, `SourceError`, the row and input types, `SourceKind`, `MessageRole`, `MAX_TITLE_CHARS`, `MAX_IMPORTER_CHARS`.
 
 All run inside the caller's transaction. As with `rikuri-content`, the caller checks the master key file before a write and purges after a forget.
 
@@ -89,11 +89,12 @@ This file; rustdoc; the [Build Record](../../docs/build-records/2026-12-23-s01-0
 ## Known limitations / explicit debt
 
 - A keyed mark of the external ID stays after a forget (ADR 0021 §3).
-- An import holds the write transaction until all its files are written; a failed one leaves its encrypted files as orphans. Measure both with S01.04.
+- An import holds the write transaction until all its files are written; a failed one leaves its encrypted files as orphans. Measure both with a real export (T01.02).
+- A chat from an older export is left alone as a whole (ADR 0021 §6), so a message only that export has is not added.
 - While a changed chat is imported, all its stored messages are decrypted in memory, and those copies are not wiped.
 - A single message cannot be forgotten alone.
 - IDs, roles, times, sizes and the number of messages are not encrypted, and stay after a forget.
 - Some edits of the database file by another program are not noticed here: two messages of one source swapped, a changed role (which changes the reported origin, never the authority), a span moved. The daemon's check against the ledger covers them.
 - That only a chat holds a conversation, and that a forgotten source gets no new conversation, is checked by the operations and not by the schema.
-- Each message is one encrypted file, so a long conversation writes many small files. Measure it with S01.04.
+- Each message is one encrypted file, so a long conversation writes many small files. Measure it with T01.02.
 - Making or reading a span decrypts the whole text it points into.

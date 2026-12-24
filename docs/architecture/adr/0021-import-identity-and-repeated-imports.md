@@ -1,6 +1,6 @@
 # ADR-0021: Import identity and repeated imports
 
-Status: Proposed 2026-12-23. The owner decided section 3 the same day (decision card, "Keep it forgotten"). The rest is accepted by the owner merging the pull request that adds it. Corrected 2026-12-24 after an independent review: PR 114 merged an earlier wording, in which one switch brought back every forgotten chat in an export and a message's time only broke ties between equal messages. The owner merging the follow-up pull request accepts the text below. Section 5 was added 2026-12-24 with the command in `rikurid`; the owner merging that pull request accepts it.
+Status: Proposed 2026-12-23. The owner decided section 3 the same day (decision card, "Keep it forgotten"). The rest is accepted by the owner merging the pull request that adds it. Corrected 2026-12-24 after an independent review: PR 114 merged an earlier wording, in which one switch brought back every forgotten chat in an export and a message's time only broke ties between equal messages. The owner merging the follow-up pull request accepts the text below. Section 5 was added 2026-12-24 with the command in `rikurid`; the owner merging that pull request accepts it. Section 6 was added 2026-12-24 with the ChatGPT importer, on the same terms.
 Date: 2026-12-23
 Owners: Henry Chen (product owner, accepts); Stage 01 implementer
 Related requirements/tests: Stage Plan S01.03, S01.12, T01.01–T01.05, T01.09, T01.16; Architecture §20.1, §20.3.1, §41.7; F2; [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md) §7, [ADR 0020](0020-content-encryption-and-crypto-shredding.md) §2
@@ -76,6 +76,18 @@ S01.03 asks for hashes. They are the keyed mark (identity) and the BLAKE3 hash o
 
 Options not chosen: a path that the daemon opens (above); one request for each chat, which could not be all or nothing; one event that lists everything, which has no bound and would need a second way to check every row.
 
+### 6. ChatGPT's export (S01.04)
+
+OpenAI does not document the format, and it changed in 2026 (several numbered files instead of one). What is here follows public descriptions; the owner's own export is the test of it (T01.02).
+
+- **An older export does not undo a newer one.** If a chat's own update time is earlier than that of the last stored version, the chat is left alone and counted as `older`. The time is read from the stored original, so nothing new is stored. Chats that only the older export has are imported. With the same time, or none, section 2 applies. What is given up: a message that only the older export has, because it was removed from the chat since, is not added.
+- **All branches are messages,** also those of an edited question. They are ordered by their time and ID, not by their place in the file. Times are milliseconds, rounded from the export's seconds.
+- **What is left out is counted, not hidden.** The answer has `left_out`, for the whole export: `files` (pictures, sound and other files), `hidden` (what ChatGPT itself does not show, the model's working, and the custom instructions repeated in each chat) and `unknown` (messages or parts this importer cannot read). The stored original of the chat still has all of it but the files themselves.
+- **A chat of another shape refuses the whole export** (`unsupported_format`, with the chat's number). A single message that cannot be read does not: it is counted as `unknown`.
+- **The client sends JSON files, not the zip.** Several files are one import. Reading a zip needs a new third-party package, which is the owner's choice; until then the export is unpacked first.
+
+Not chosen: storing the update time in a new column (a migration for something the original already says); making an old export a new version, as before (importing two exports in turn would add a version each time); refusing an export for one strange message (one new kind of message would then stop every import).
+
 ## Consequences
 
 - The daemon answers nothing else while an import runs, and holds the whole export in memory.
@@ -86,9 +98,9 @@ Options not chosen: a path that the daemon opens (above); one request for each c
 - Each imported source costs one more small encrypted file, for its ID.
 - A program that gives a chat a new ID in a later export makes a new source. Nothing merges the two.
 - A note that is moved or renamed is a new source if its importer uses the path as the ID. S01.05 decides what it uses, and how two vaults with the same paths are told apart.
-- An older export imported after a newer one becomes the latest version. Nothing is lost, but the title and original shown last are the old ones. S01.04 decides whether to use the chat's own update time.
+- An older export imported after a newer one becomes the latest version if its importer cannot tell the time of a chat. ChatGPT's can (section 6).
 - Changing the space's key would orphan every mark. No key change exists yet; when it does (ADR 0020, S01.10), it must rewrite them.
-- A message whose time a later export writes differently is another message. An importer must therefore read times the same way every time (S01.04).
+- A message whose time a later export writes differently is another message. An importer must therefore read times the same way every time. The same holds for what it leaves out: if a later version of the importer kept a message that this one leaves out, the messages after it would be added again.
 - Two messages that are the same in every way, time included, with different replies, can be matched the wrong way round if a later export lists them in another order. The replies are then stored twice.
 
 ## Security / privacy impact

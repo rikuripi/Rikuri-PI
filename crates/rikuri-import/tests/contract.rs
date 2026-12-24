@@ -45,6 +45,7 @@ fn note(id: &str) -> Candidate<'static> {
         title: None,
         original: Cow::Borrowed(b"SECRET-WORDS"),
         body: Body::Note,
+        left_out: LeftOut::default(),
     }
 }
 
@@ -226,6 +227,6 @@ fn an_importer_has_nothing_to_write_with() {
         .filter_map(|l| l.split(['.', ' ', '=']).next())
         .filter(|name| !name.is_empty())
         .collect();
-    assert_eq!(ours, ["rikuri-domain", "serde", "thiserror"]);
+    assert_eq!(ours, ["rikuri-domain", "serde", "serde_json", "thiserror"]);
     assert!(!manifest.contains("dependencies.") && !manifest.contains("build-dependencies"));
 }

@@ -10,17 +10,19 @@
 //! (`rikuri-sources`), so an importer's mistake is refused before anything is
 //! written.
 
+mod chatgpt;
 mod check;
 mod error;
 mod model;
 
+pub use chatgpt::ChatGpt;
 pub use check::{
     Checked, MAX_CANDIDATES, MAX_EXTERNAL_ID_BYTES, MAX_MESSAGES, MAX_TEXT_BYTES, read,
 };
 pub use error::{ImportError, ImportErrorCode};
-pub use model::{Body, Candidate, CandidateMessage, SnapshotFile};
+pub use model::{Body, Candidate, CandidateMessage, LeftOut, SnapshotFile};
 
-use rikuri_domain::SourceKind;
+use rikuri_domain::{SourceKind, Timestamp};
 
 /// One export format. Implementations read untrusted bytes: they return an
 /// error for anything they do not understand, and never panic on it.
@@ -41,4 +43,10 @@ pub trait Importer: Send + Sync {
     /// Reads all of it, or fails. The same files always give the same
     /// candidates in the same order.
     fn parse<'a>(&self, files: &[SnapshotFile<'a>]) -> Result<Vec<Candidate<'a>>, ImportError>;
+
+    /// When its own program last changed the conversation or note, from an
+    /// original this importer made. `None` if the original does not say.
+    fn updated_at(&self, _original: &[u8]) -> Option<Timestamp> {
+        None
+    }
 }
