@@ -1,6 +1,6 @@
 //! The kernel's commands and their parameters: Stage 00, then knowledge
 //! (Stage Plan S01.14), encrypted content (S01.01), sources (S01.02),
-//! imports (S01.03) and projects (S01.06). Every parameter struct refuses unknown fields, so a
+//! imports (S01.03), projects (S01.06) and search (S01.07). Every parameter struct refuses unknown fields, so a
 //! misspelled or injected field is an error rather than silently ignored.
 //!
 //! | Command | Consequential | Parameters |
@@ -53,6 +53,7 @@
 //! | `location.add` | yes | [`LocationAdd`] |
 //! | `location.choose` | yes | [`LocationRef`] |
 //! | `location.retire` | yes | [`LocationRef`] |
+//! | `search.run` | no | [`SearchRun`] |
 
 use std::collections::BTreeSet;
 
@@ -111,6 +112,7 @@ pub const PROJECT_RESOLVE: &str = "project.resolve";
 pub const LOCATION_ADD: &str = "location.add";
 pub const LOCATION_CHOOSE: &str = "location.choose";
 pub const LOCATION_RETIRE: &str = "location.retire";
+pub const SEARCH_RUN: &str = "search.run";
 
 /// Every command, in the order above.
 pub const ALL: &[&str] = &[
@@ -162,6 +164,7 @@ pub const ALL: &[&str] = &[
     LOCATION_ADD,
     LOCATION_CHOOSE,
     LOCATION_RETIRE,
+    SEARCH_RUN,
 ];
 
 /// Commands that change canonical state and therefore need an idempotency
@@ -577,6 +580,23 @@ pub struct SourceList {
     /// 1–200; default 50.
     #[serde(default = "default_limit")]
     pub limit: u32,
+}
+
+/// `search.run`: the owner's messages, notes, titles, stored texts, concepts
+/// and claims that hold every word of the query, best match first.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchRun {
+    /// Words, and phrases in `"quotes"`; at most 200 characters. There is no
+    /// other syntax.
+    pub query: String,
+    /// 1–200; default 20.
+    #[serde(default = "default_hits")]
+    pub limit: u32,
+}
+
+fn default_hits() -> u32 {
+    20
 }
 
 /// `source.show`: one source, its versions and its conversation.

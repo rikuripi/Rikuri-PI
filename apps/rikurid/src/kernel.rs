@@ -38,6 +38,7 @@ pub(crate) mod content;
 pub(crate) mod imports;
 pub(crate) mod knowledge;
 pub(crate) mod projects;
+mod search;
 pub(crate) mod sources;
 pub use content::{blob_dir, master_key_path};
 use knowledge::Write;
@@ -195,6 +196,7 @@ fn idempotency_conflict(record: &IdempotencyRecord) -> Fail {
 pub struct Kernel {
     store: Store,
     content: content::Service,
+    search: search::Service,
     importers: Vec<Box<dyn Importer>>,
     ids: Box<dyn IdSource>,
     crash: Box<dyn CrashHook>,
@@ -329,6 +331,7 @@ impl Kernel {
         let kernel = Kernel {
             store,
             content,
+            search: search::Service::default(),
             importers: vec![Box::new(ChatGpt), Box::new(Markdown)],
             ids: config.ids,
             crash: config.crash,
@@ -505,6 +508,7 @@ impl Kernel {
             command::PROJECT_LIST => self.read(req, projects::list),
             command::PROJECT_SHOW => self.read(req, projects::show),
             command::PROJECT_RESOLVE => self.read(req, projects::resolve),
+            command::SEARCH_RUN => self.run_search(req),
             command::SPACE_SHOW => self.read(req, |tx, _: &NoParams| knowledge::show_space(tx)),
             command::CONCEPT_SHOW => self.read(req, knowledge::show_concept),
             command::CONCEPT_FIND => self.read(req, knowledge::find_concepts),
@@ -866,7 +870,8 @@ impl Kernel {
             ..done
         };
         at(CrashPoint::AfterCommit, done)?;
-        if let Asked::Content(_, content::Write::Forget { .. }) = asked {
+        if let Asked::Content(_, content::Write::Forget { unit }) = asked {
+            self.search.forget(*unit);
             self.purge_content();
         }
         at(CrashPoint::BeforeResponse, done)?;
@@ -1216,7 +1221,7 @@ impl Kernel {
             self.idempotency == Idempotency::Enforced,
             self.store.now(),
         );
-        let mut components = vec![store, consistency, content, build];
+        let mut components = vec![store, consistency, content, self.search.health(), build];
         let quarantine = self.quarantined();
         if let Some(reason) = &quarantine {
             // Critical while writes are refused, even if the cause has since

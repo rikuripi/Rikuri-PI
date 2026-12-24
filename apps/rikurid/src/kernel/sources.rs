@@ -368,7 +368,7 @@ fn opened(o: &Opened) -> Result<Value, Fail> {
 }
 
 /// `row` with the fields of `more` beside its own.
-fn with(row: impl serde::Serialize, more: Value) -> Result<Value, Fail> {
+pub(super) fn with(row: impl serde::Serialize, more: Value) -> Result<Value, Fail> {
     let mut row =
         serde_json::to_value(row).map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
     if let (Value::Object(row), Value::Object(more)) = (&mut row, more) {
@@ -379,7 +379,7 @@ fn with(row: impl serde::Serialize, more: Value) -> Result<Value, Fail> {
 
 /// A version's title: null when it has none or it was forgotten. One that
 /// cannot be read says why, and does not hide the rest of the answer.
-fn title(reader: &Reader<'_, '_>, v: &SourceVersion) -> Value {
+pub(super) fn title(reader: &Reader<'_, '_>, v: &SourceVersion) -> Value {
     match reader.read_title(v.id) {
         Ok(t) => json!({"title": t.map(|t| String::from_utf8_lossy(t.bytes()).into_owned())}),
         Err(SourceError::Content(ContentError::Forgotten { .. })) => json!({"title": null}),

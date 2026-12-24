@@ -1,0 +1,80 @@
+# Build Record — S01.07 Full-text search
+
+| Field | Value |
+| --- | --- |
+| Change | The owner can search everything they stored by its words, and gets the passage, where it is and who wrote it |
+| Date | 2026-12-24 |
+| Author / agent session | Claude Code project session "Build Rikuri's full-text search" |
+| Branch | `claude/project-thread-p5cnhe` |
+| Base | `4acac2c` (main at start) |
+| Stage Gate | Foundation-0 Stage 01, S01.07. Nothing here closes or claims a gate |
+| Related ADR / requirement | Architecture §23; [ADR 0018](../architecture/adr/0018-proposed-retrieval-index-boundary-and-backend-experiment.md) §1 and its new clarification; ADR 0017 §2; ADR 0020; PRD PROJ-003 (lexical part) |
+| Risk tier | **High-risk**: decrypted private content, forgetting, and the boundary between spaces |
+| Status | In verification |
+
+## 1. Plan — Task Contract
+
+1. **Outcome:** The owner types a few words and finds the message, note or thought that holds them, with a way back to the exact original passage.
+2. **Scope:** Stage Plan S01.07. High-risk.
+   - `rikuri-search` (new crate): the query, the FTS5 index, and the `VectorIndex` contract, declared only.
+   - `rikuri-sources`: one read, which texts are current.
+   - `rikuri-api`, `rikurid`, `rikuri-cli`: the read `search.run`, `rikuri search`, the health component `search`, and the forget's step in the index.
+   - Not included: a vector backend or its test suite (S01.16), the retrieval corpus and tuning against it (S01.09), the projection (S01.08), task titles, project names, a project's own files, older versions of notes, results by date.
+3. **Done when:**
+   - `search.run` finds messages, notes, titles, stored texts, concepts and claims, each with its ID, provenance and passage, and a span of that passage opens the same text.
+   - Another space's content is not returned, not counted, and does not change the order or the answer (T01.17, for search).
+   - After a forget, the text is not found and its words are not in the index (T01.09, for search).
+   - An index built anew answers as one kept up to date (T01.08, for this index).
+   - Searching writes no file, and no word of a text or query is on disk.
+   - Chinese, Japanese and Korean words are found inside a sentence (T01.13, for search).
+   - Nothing in a query is an operator. A text that cannot be read is counted, not hidden.
+   - The CLI and the in-process adapter give the same answers.
+   - Targeted tests, `scripts/quality/full-gate.sh`, no surviving mutant in a refusal, validation, recovery or integrity check on the changed lines, one independent verifier pass with no Important finding.
+4. **Authority:** Stage Plan S01.07 under AGENTS.md §6, "Continuing work", after the owner merged S01.06 (PR 121). Tools: Rust toolchain in this cloud container (no live node), GitHub through the task's own PR. No new third-party package: FTS5 is part of the SQLite already bundled. One independent check. **The owner merges**, and by merging accepts the clarification of ADR 0018.
+5. **Limits:** One task; at most two repair cycles and two review rounds. No time or cost budget is configured.
+
+I will know this works when a note and a chat imported on this machine are found by words inside them, the passage opens as a span, and after `content forget` the same search finds nothing.
+
+## 2. Design
+
+- **In memory only.** FTS5 has no encryption, and its list of words and places is nearly the text itself. On disk it would undo ADR 0020. In memory there is no file to protect, back up or purge. The price is reading every text at the first search after a start.
+- **Up to date by comparison.** Each search compares the ledger's newest sequence number with the one the index was built at. If it moved, the index is compared with the canonical rows, and only what differs is read, added or removed. So a missed notification cannot leave it wrong.
+- **An index for each space**, each in a database of its own. `bm25` weighs a word by how rare it is among all texts; with one index, others' texts would change the owner's ranking.
+- **The index keeps no text**, only words and places. A result's text and labels come from the canonical store in the same transaction, so nothing forgotten can be shown.
+- **A forget** removes the unit's entries after the commit and makes FTS5 rewrite its index, because a deletion alone only marks them.
+- **A query** becomes quoted strings, joined by AND. Runs of Chinese, Japanese and Korean are cut by the character, in texts and queries alike.
+- **The passage** is FTS5's own best snippet, computed on the canonical text alone, with its place counted in characters as spans count them.
+- **`search.run` takes no idempotency key and writes nothing**, so it has no crash points; a killed daemon loses only the index.
+
+Module Contracts: new `rikuri-search`; changed `rikuri-sources`, `rikuri-api`, `rikurid`, `rikuri-cli`.
+
+## 3. Implement
+
+- `SearchIndex` in `crates/rikuri-search/src/index.rs`; the command in `apps/rikurid/src/kernel/search.rs`.
+- A failure of the index is not counted against the store's health.
+- The client waits ten minutes for a search instead of 30 seconds.
+- **Test code changed besides new tests:** the unit test of the client's waiting times covers the new one and has a new name. No assertion was removed.
+
+## 4. Verify
+
+Run in this cloud container, which has no live node.
+
+| Done when | Result | Evidence |
+| --- | --- | --- |
+| Every kind, with ID, provenance and passage; a span opens it | Pass | `every_kind_is_found_with_its_passage_and_origin`, `a_passage_can_be_opened_as_a_span` (`rikuri-search`), `an_answer_says_what_was_found_where_and_from_whom` (`rikurid`) |
+| Another space cannot be told from an empty one | Pass | `another_space_cannot_be_told_from_an_empty_one` |
+| Forgotten: not found, and no word left | Pass | `a_removed_text_leaves_no_word_behind`, `what_is_forgotten_is_out_at_once_and_stays_out`, `a_forgotten_text_is_out_of_the_index_before_the_answer` (`rikurid`) |
+| A rebuilt index answers the same | Pass | `a_rebuilt_index_answers_the_same` (random sequences) |
+| No file written, no word on disk | Pass | `searching_changes_no_file` (`rikurid`), `nothing_of_the_index_is_a_file` |
+| Words inside a sentence without spaces | Pass | `words_are_found_as_a_person_means_them` |
+| No operators; unreadable texts counted | Pass | `a_query_is_only_quoted_strings`, `a_text_that_cannot_be_read_is_counted`, `health_tells_what_search_could_not_read` (`rikurid`) |
+| CLI and in-process agree | Pass | `a_search_is_the_same_through_both_adapters` |
+
+- **Time and memory**, measured once here (4 cores, release build, made-up messages of 170 words, files already in the system's cache):
+
+| Messages | First search | Next, nothing changed | Next, after a change | Forget one chat of 50 | Memory of the process |
+| --- | --- | --- | --- | --- | --- |
+| 10,000 | 0.5 s | 10 ms | 26 ms | 45 ms | 21 MB |
+| 100,000 | 5.8 s | 62 ms | 0.24 s | 0.36 s | 99 MB |
+
+  The word searched for was in many of them. These are not the scale record of T01.20 and do not show what a real archive on a slow disk takes.

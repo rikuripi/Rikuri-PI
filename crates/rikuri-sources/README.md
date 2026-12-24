@@ -37,7 +37,7 @@ Its five tables. Rows are written once; the schema refuses any change or deletio
 - `Writer { tx, scope, content, ids, now }`: `capture_source`, `capture_version`, `create_conversation`, `add_message`, `create_span`.
 - `Writer::import(ImportRequest, Checked)` → one `Imported` (source ID and `ImportOutcome`) for each candidate. The one transaction is the caller's: roll back on an error.
 - `Reader { tx, scope, content }`: `read_original`, `read_title`, `read_message`, `read_span`, `read_external_id` → `Opened` (bytes and `Provenance`, wiped from memory when dropped).
-- Rows, without text: `get_source`, `list_sources`, `get_version`, `versions`, `get_conversation`, `conversation_of`, `list_conversations`, `get_message`, `list_messages`, `message_count`, `get_span`; `audit` gives every row of every space, for the daemon's check of state against history.
+- Rows, without text: `get_source`, `list_sources`, `get_version`, `versions`, `get_conversation`, `conversation_of`, `list_conversations`, `get_message`, `list_messages`, `message_count`, `get_span`; `audit` gives every row of every space, for the daemon's check of state against history. `current_texts` names every text of a space that is current and not forgotten, for search, without reading it.
 - `MIGRATIONS`, `IMPORT_MIGRATIONS`, `Reader::{find_import, is_older}`, `identity` and `audit_identities` (which source has which external ID), `SourceIdentity`, `SourceError`, the row and input types, `SourceKind`, `MessageRole`, `MAX_TITLE_CHARS`, `MAX_IMPORTER_CHARS`.
 
 All run inside the caller's transaction. As with `rikuri-content`, the caller checks the master key file before a write and purges after a forget.
@@ -80,7 +80,7 @@ Architecture §19.1, §20.1, §20.3.1, §21–22; ADR 0017 §2 and §7; [ADR 002
 - [x] contract and property — `tests/sources_contract.rs`
 - [x] through `rikurid`, with events, crash points and kill -9 — `apps/rikurid/tests/{source_service,import_service,crash_matrix}.rs`
 - [x] imports — `tests/import_contract.rs`
-- [ ] T01.06, T01.13, T01.17 — need importers and search
+- [ ] T01.06, T01.13 — need the retrieval corpus and the projection
 
 ## Documentation / help entry points
 

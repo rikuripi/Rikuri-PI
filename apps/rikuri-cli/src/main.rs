@@ -83,6 +83,16 @@ enum Command {
     /// The places a project is.
     #[command(subcommand)]
     Location(LocationCommand),
+    /// Find messages, notes, titles, texts, concepts and claims that hold
+    /// every word, best match first.
+    Search {
+        /// Words, and phrases in double quotes: '"blue suitcase" piano'.
+        #[arg(required = true)]
+        words: Vec<String>,
+        /// 1 to 200 results.
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+    },
     /// Import an export: all of its chats or notes, or none.
     Import {
         /// The importer: chatgpt, or markdown for notes.
@@ -791,6 +801,10 @@ fn request(cmd: &Command) -> Result<Request, String> {
         Command::Span(c) => span(c),
         Command::Project(c) => project(c),
         Command::Location(c) => location(c),
+        Command::Search { words, limit } => plain(
+            command::SEARCH_RUN,
+            json!({"query": words.join(" "), "limit": limit}),
+        ),
         Command::Import { .. } => Err("an import needs its payload".into()),
         Command::Raw => {
             let text = stdin("the request")?;

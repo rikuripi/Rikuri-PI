@@ -730,6 +730,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikuri-search"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "rikuri-content",
+ "rikuri-domain",
+ "rikuri-knowledge",
+ "rikuri-sources",
+ "rikuri-storage",
+ "rikuri-testkit",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "rikuri-sources"
 version = "0.1.0"
 dependencies = [
@@ -786,6 +801,7 @@ dependencies = [
  "rikuri-knowledge",
  "rikuri-ledger",
  "rikuri-projects",
+ "rikuri-search",
  "rikuri-sources",
  "rikuri-storage",
  "rikuri-testkit",
