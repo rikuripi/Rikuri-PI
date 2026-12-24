@@ -80,3 +80,24 @@ Run in this cloud container, which has no live node.
   - A folder inside `.git` could be a link, so a hostile project could pick a file elsewhere and have it shown as a commit, if it held 40 or 64 hexadecimal characters. Now only a file under its own real path is read (`a_link_inside_git_is_not_followed`).
   - `https://proxy/https://me:password@host/x`, and a password with a `/` in it, were accepted and stored. Now a `:` before an `@` anywhere in an address, also encoded once, is refused (`a_credential_is_refused_and_not_repeated`).
   - Nits fixed: invisible and direction-changing characters in a branch name; an address typed as a folder was repeated in the error; what `git: null` means. Written down as limits: tokens that look like a path or an SSH user, a repeated `location add` for a folder gone since, and accents typed in two ways.
+- **Independent verifier, round 2** at `a9f2209`, the corrections only: **PASS**, no Important finding. Its nits were fixed at `07d42e5` without another round, and the full gate passed there: a check of `.git` that the new rule made redundant is gone, three more invisible characters and the encoded short SSH form are refused. A hard link inside `.git` and a login encoded twice are written down as limits.
+- **Not yet proven:** a real project on the owner's machines; the macOS run.
+
+## 5. Close Out
+
+- **Outcome:** `rikuri project resolve` gives the one place that counts, looked at that moment, or says why it cannot.
+- **Limits used:** one repair cycle of two, two review rounds of two.
+- **Safety:** no live node was involved, no third-party package was added, no migration. Projects and addresses are readable in the database file. Once a location is added, an earlier build refuses to write in that home; to undo, revert the merge, and use a copy of the home made before.
+- **Artifacts:** mutation output, scratch homes and a worktree of the old build were outside the repository and removed.
+- **Next:** S01.07, full-text search, after the owner merges this.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| Raising or revoking trust | Deferred | Belongs to the sandbox work | S03.04 |
+| The same folder in two projects | Deferred | Harmless while nothing runs | S03.04 |
+| Renaming a project; forgetting a project or address | Deferred | Not in S01.06 | S01.10, or when the owner needs it |
+| A privacy class for project names | Deferred | They are `normal`, as before | S02.x |
+| Asking a Git server; uncommitted changes; linked worktrees | Deferred | Needs the network, or running Git | When a task needs it |
+| IPv6 servers in addresses | Deferred | No known need | When the owner has one |
