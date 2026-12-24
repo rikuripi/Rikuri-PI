@@ -45,6 +45,8 @@ struct World {
     k: Kernel,
     req: Request,
     export: Vec<u8>,
+    /// The chat it leaves alone.
+    same: Value,
 }
 
 fn import(params: Value, export: &[u8], key: &str) -> Request {
@@ -98,6 +100,7 @@ fn world() -> World {
         _dir: dir,
         req: import(params, &export, "second"),
         export,
+        same: captured[2][0].clone(),
         k,
     }
 }
@@ -185,6 +188,21 @@ fn an_import_that_does_something_else_is_refused() {
         plant::change_import(change);
         w.refused(reason);
     }
+    w.works();
+}
+
+/// Asked to bring back a chat that was never forgotten, the import does not
+/// pass over it in silence.
+#[test]
+fn a_request_that_was_not_carried_out_is_refused() {
+    let mut w = world();
+    let honest = w.req.clone();
+    let asked = honest.params["bring_back"][0].clone();
+    w.req.params["bring_back"] = json!([asked, w.same]);
+    let asked = [serde_json::from_value(asked).expect("a source ID")];
+    plant::change_import(move |r| r.bring_back = BTreeSet::from(asked));
+    w.refused("was not there to bring back");
+    w.req = honest;
     w.works();
 }
 

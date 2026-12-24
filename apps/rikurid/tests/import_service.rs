@@ -289,6 +289,12 @@ fn an_export_reads_back_and_a_later_one_adds_only_what_is_new() {
         w.words(&grown),
         ["green or black", "black, clearly", "and milk"]
     );
+    // and a rename makes a third
+    let renamed = TEA_GREW.replace("The tea question", "Milk");
+    assert_eq!(counts(&w.chats(&[&renamed])), [0, 1, 0, 0, 0]);
+    let third = w.titled("Milk");
+    assert_eq!(third["source"]["id"], tea["source"]["id"]);
+    assert_eq!(third["versions"].as_array().unwrap().len(), 3);
     w.clean();
     w.restart();
     w.clean();
@@ -329,6 +335,16 @@ fn an_import_is_one_event_that_causes_the_others() {
         assert_eq!(e["caused_by"], whole["event_id"], "{e}");
         assert_eq!(e["idempotency_key"], whole["idempotency_key"], "{e}");
     }
+}
+
+/// The first import of a space may find nothing at all.
+#[test]
+fn an_empty_export_is_imported_and_adds_nothing() {
+    let w = world();
+    assert_eq!(counts(&w.chats(&[])), [0; 5]);
+    assert_eq!(w.sources(), Vec::<Value>::new());
+    assert_eq!(counts(&w.chats(&[TEA])), [1, 0, 0, 0, 2]);
+    w.clean();
 }
 
 #[test]
@@ -677,7 +693,16 @@ fn a_payload_that_is_not_as_announced_is_refused() {
     ] {
         assert_eq!(code(&raw(&[&line(command, n)])), "invalid_request");
     }
-    assert!(!log.text().contains("-> ok"), "{}", log.text());
+    assert!(!log.text().contains("import.run -> ok"), "{}", log.text());
+    // the limit of the line itself is what it was: that many bytes and no more
+    for (bytes, expected) in [
+        (MAX_REQUEST_BYTES, "ok"),
+        (MAX_REQUEST_BYTES + 1, "invalid_request"),
+    ] {
+        let mut line = serde_json::to_vec(&Request::new(command::STATE_SHOW, json!({}))).unwrap();
+        line.resize(bytes, b' ');
+        assert_eq!(code(&raw(&[&line, b"\n"])), expected, "{bytes}");
+    }
     // the client itself sends nothing it cannot keep its word on
     let req = request(json!({"importer": "toychat"}), &export, "raw-key-002");
     let r = client::send(&socket, &req);

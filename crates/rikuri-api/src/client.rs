@@ -77,15 +77,18 @@ pub fn send_with(socket: &Path, request: &Request, payload: &[u8]) -> Response {
     }
 }
 
-fn exchange(socket: &Path, mut line: String, payload: &[u8]) -> Result<Response, String> {
-    line.push('\n');
-    let timeout = match payload {
+fn timeout_for(payload: &[u8]) -> Duration {
+    match payload {
         [] => RESPONSE_TIMEOUT,
         _ => PAYLOAD_RESPONSE_TIMEOUT,
-    };
+    }
+}
+
+fn exchange(socket: &Path, mut line: String, payload: &[u8]) -> Result<Response, String> {
+    line.push('\n');
     let mut stream = UnixStream::connect(socket).map_err(|e| e.to_string())?;
     stream
-        .set_read_timeout(Some(timeout))
+        .set_read_timeout(Some(timeout_for(payload)))
         .map_err(|e| e.to_string())?;
     stream
         .write_all(line.as_bytes())
@@ -104,4 +107,16 @@ fn exchange(socket: &Path, mut line: String, payload: &[u8]) -> Result<Response,
         return Err("connection closed before a complete response".into());
     }
     serde_json::from_str(answer.trim_end()).map_err(|e| format!("malformed response: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_payload_is_waited_for_longer() {
+        assert_eq!(timeout_for(b""), RESPONSE_TIMEOUT);
+        assert_eq!(timeout_for(b"x"), Duration::from_secs(3600));
+        assert!(RESPONSE_TIMEOUT < PAYLOAD_RESPONSE_TIMEOUT);
+    }
 }

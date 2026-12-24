@@ -110,6 +110,11 @@ mod tests {
     }
 
     #[test]
+    fn the_limit_is_the_documented_one() {
+        assert_eq!(MAX_PAYLOAD_BYTES, 536_870_912);
+    }
+
+    #[test]
     fn files_come_back_as_they_were_sent() {
         let files = [
             file("a.json", b"{}\n{\"path\":\"x\",\"bytes\":1}\nz"),
