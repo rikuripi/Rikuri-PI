@@ -38,7 +38,7 @@ What to keep to recognise it with:
 
 ### 1. An importer proposes, Rikuri stores
 
-- An importer (`rikuri-import`) gets the bytes of an export and returns candidates. That crate has no dependency through which it could reach the database, files or network.
+- An importer (`rikuri-import`) gets the bytes of an export and returns candidates. That crate depends on nothing that can reach the database, so a parser cannot write there. That it opens no file and no connection is kept by review, since the Rust standard library could.
 - `read` checks every candidate. Only a checked set can be stored, and it is stored in one transaction: all of it or none.
 - A refused import has a stable code and a fixed reason, never text from the file.
 
@@ -47,7 +47,7 @@ What to keep to recognise it with:
 - A source is known by its kind and external ID within one space. The schema allows one live source for each.
 - **Same original and title as the last version:** nothing is written.
 - **Anything else:** a new version of the same source. The bytes are compared with the decrypted last version, so no hash of a text is stored.
-- **Messages** have no stored ID of their own. A message is the same one if it follows the same message, has the same role and says the same words; of several that match, the one sent at the same time. Otherwise it is added. An edited message stands beside the first, and one the new export left out stays (ADR 0017 §7).
+- **Messages** have no stored ID of their own. A message is the same one if it follows the same message, has the same role and time, and says the same words. Otherwise it is added. An edited message stands beside the first, and one the new export left out stays (ADR 0017 §7).
 - A known source keeps its privacy class. An import that asks for a stricter one is refused, so that the owner does not think something is protected when it is not.
 
 ### 3. What was forgotten stays forgotten
@@ -55,10 +55,11 @@ What to keep to recognise it with:
 **Decided by the owner 2026-12-23** (decision card, "Keep it forgotten"), over letting each new export bring a forgotten chat back.
 
 - An import skips it and says so. Nothing of it is stored.
-- The owner can ask for it back. It becomes a new source, and the old one stays forgotten.
+- The owner can ask for it back by naming that source. It becomes a new source, never less restricted than it was, and the old one stays forgotten. Every other forgotten source in the same export stays forgotten.
+- Forgetting is for one space. The same chat can still be imported into another.
 - For this the mark stays after a forget. **This changes ADR 0020 §2,** which placed the keyed hash under the unit's key. The external ID itself is erased with the source.
 
-What the mark reveals: with a copy of the home and its master key, someone who already has the chat's own ID can check whether Rikuri once had that chat. It shows neither text, title nor ID, and without the key it says nothing. A ChatGPT chat ID is random and cannot be guessed. A note's path can be, so for notes this is a real, small trace.
+What the mark reveals: with a copy of the home and its master key, someone who already has the chat's own ID can check whether Rikuri once had that chat. It shows neither text, title nor ID. Without the key it cannot be checked against a guess, but it is the same value before and after: someone with only the database can see that a source is one that was forgotten and brought back. A ChatGPT chat ID is random and cannot be guessed. A note's path can be, so for notes this is a real, small trace.
 
 ### 4. "Hashes" in the Stage Plan item
 
@@ -71,7 +72,8 @@ S01.03 asks for hashes. They are the keyed mark (identity) and the BLAKE3 hash o
 - A note that is moved or renamed is a new source if its importer uses the path as the ID. S01.05 decides what it uses, and how two vaults with the same paths are told apart.
 - An older export imported after a newer one becomes the latest version. Nothing is lost, but the title and original shown last are the old ones. S01.04 decides whether to use the chat's own update time.
 - Changing the space's key would orphan every mark. No key change exists yet; when it does (ADR 0020, S01.10), it must rewrite them.
-- Two messages that are the same in every way, with different replies, can be matched the wrong way round if a later export lists them in another order. The replies are then stored twice.
+- A message whose time a later export writes differently is another message. An importer must therefore read times the same way every time (S01.04).
+- Two messages that are the same in every way, time included, with different replies, can be matched the wrong way round if a later export lists them in another order. The replies are then stored twice.
 
 ## Security / privacy impact
 
