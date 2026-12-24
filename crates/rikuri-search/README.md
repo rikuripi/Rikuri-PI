@@ -65,6 +65,7 @@ Architecture §22, §23; ADR 0018, with the clarification of 2026-12-24 on where
 - Threat: another space's texts are found, counted, or guessed from the order of results. Control: an index of its own for each space. Test: `another_space_cannot_be_told_from_an_empty_one`.
 - Threat: a query is run as FTS5 syntax. Control: quoted strings only. Tests: `a_query_is_only_quoted_strings`, `words_are_found_as_a_person_means_them`.
 - Threat: a found text acts as an instruction. Control: provenance from the record, never the text. Test: `every_kind_is_found_with_its_passage_and_origin`.
+- Threat: a merge makes a private name look public. Control: a concept's result carries the strictest class of all concepts merged into it (PRD SEC-023). Test: `a_merged_concept_keeps_the_strictest_label`.
 
 ## Required tests
 
@@ -85,7 +86,8 @@ This file; rustdoc; the [Build Record](../../docs/build-records/2026-12-24-s01-0
 - All words must be there: a question typed as a sentence finds only a text with each of its words. Whether to loosen this, and whether newer texts should come first, is for the retrieval corpus to show (S01.09).
 - A text is one item however long; only its best passage is shown.
 - Only the latest version of a note is searched. A chat's messages stay found when a later version no longer has them.
-- The languages written without spaces that are cut by the character are Chinese, Japanese and Korean; Thai and others are not. An accent on a kana typed as two characters does not match the one-character form, and full-width Latin letters do not match ordinary ones.
-- Texts of every privacy class are found, `secret` ones too; the result says which it is. Whoever passes results on must look at that.
+- The languages written without spaces that are cut by the character are Chinese, Japanese and Korean; Thai and others are not. A kana accent, or a Korean syllable, stored as several characters does not match the one-character form, and full-width Latin letters do not match ordinary ones.
+- A text found damaged while an answer is put together is left out of that answer without the next best taking its place; `unreadable` says so, and the next search is complete.
+- Texts of every privacy class are found, `secret` ones too; the result says which it is, for a concept the strictest class among those whose names it carries. Whoever passes results on must look at that.
 - Task titles, project names and a project's own files are not searched.
 - Ranks from several spaces are compared as they are. A scope holds one space today.

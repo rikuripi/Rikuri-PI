@@ -123,6 +123,14 @@ struct Part {
     /// that the next search tries again.
     state: Option<u64>,
     unreadable: usize,
+    concepts: BTreeMap<ConceptId, Names>,
+}
+
+/// What a concept is found by: its own names and those of every concept
+/// merged into it, with one label for all of them.
+struct Names {
+    text: String,
+    provenance: Provenance,
 }
 
 /// A text the index should hold. `stamp` changes when the text does.
@@ -265,6 +273,7 @@ impl Part {
             db,
             state: None,
             unreadable: 0,
+            concepts: BTreeMap::new(),
         })
     }
 
@@ -286,7 +295,7 @@ impl Part {
             }
         }
         let mut new = Vec::new();
-        wanted(view, space, |w| {
+        self.concepts = wanted(view, space, |w| {
             let (kind, id) = w.item.key();
             let key = (kind.to_owned(), id);
             if held.get(&key).is_some_and(|(_, stamp)| *stamp == w.stamp) {
@@ -396,19 +405,6 @@ impl Part {
         }
         Ok(out)
     }
-
-    /// The names of a concept, as they were put in.
-    fn names(&self, concept: Item) -> Result<Option<String>, SearchError> {
-        let (kind, id) = concept.key();
-        Ok(self
-            .db
-            .query_row(
-                "SELECT stamp FROM item WHERE kind = ?1 AND id = ?2",
-                [kind, &id],
-                |r| r.get(0),
-            )
-            .optional()?)
-    }
 }
 
 /// Whether one text cannot be read, as opposed to the store failing.
@@ -426,12 +422,21 @@ fn is_damage(e: &SearchError) -> bool {
     }
 }
 
-/// Gives every text the index of `space` should hold to `each`.
+/// What somebody else wrote is not the owner's word.
+fn written(scope: &SpaceScope, by: ActorId, class: PrivacyClass) -> Provenance {
+    match by == scope.principal() {
+        true => Provenance::new(Origin::UserAuthored, class),
+        false => Provenance::new(Origin::Imported, class),
+    }
+}
+
+/// Gives every text the index of `space` should hold to `each`, and returns
+/// what its concepts are found by.
 fn wanted(
     view: &View<'_, '_>,
     space: SpaceId,
     mut each: impl FnMut(Wanted),
-) -> Result<(), SearchError> {
+) -> Result<BTreeMap<ConceptId, Names>, SearchError> {
     sources::current_texts(view.tx, view.scope, space, |row| {
         each(Wanted {
             item: match row.of {
@@ -447,7 +452,7 @@ fn wanted(
         });
     })?;
     // the names of each concept that stands for itself, its own label first
-    let mut names: BTreeMap<ConceptId, Vec<String>> = BTreeMap::new();
+    let mut found_by: BTreeMap<ConceptId, (Vec<String>, PrivacyClass, ActorId)> = BTreeMap::new();
     let concepts = knowledge::list_concepts(view.tx, view.scope, u32::MAX)?;
     let (merged, standing): (Vec<_>, Vec<_>) = concepts
         .into_iter()
@@ -455,22 +460,35 @@ fn wanted(
         .partition(|c| c.merged_into.is_some());
     for c in standing.into_iter().chain(merged) {
         let stands = knowledge::resolve_concept(view.tx, view.scope, c.id)?.unwrap_or(c.id);
-        let known = names.entry(stands).or_default();
+        let (known, class, by) =
+            found_by
+                .entry(stands)
+                .or_insert((Vec::new(), c.privacy_class, c.created_by));
+        // a merge declassifies nothing (PRD SEC-023)
+        *class = class.combine(c.privacy_class);
         let aliases = knowledge::aliases(view.tx, view.scope, c.id)?;
-        for name in std::iter::once(c.label).chain(aliases.into_iter().map(|a| a.alias)) {
+        let aliases = aliases.into_iter().map(|a| (a.alias, a.created_by));
+        for (name, author) in std::iter::once((c.label, c.created_by)).chain(aliases) {
+            // one name of somebody else, and it is not the owner's word
+            if author != view.scope.principal() {
+                *by = author;
+            }
             if !known.contains(&name) {
                 known.push(name);
             }
         }
     }
-    for (id, names) in names {
+    let mut concepts = BTreeMap::new();
+    for (id, (names, class, by)) in found_by {
         let text = names.join("\n");
         each(Wanted {
             item: Item::Concept(id),
             unit: None,
             stamp: text.clone(),
-            text: Text::Plain(text),
+            text: Text::Plain(text.clone()),
         });
+        let provenance = written(view.scope, by, class);
+        concepts.insert(id, Names { text, provenance });
     }
     for claim in knowledge::list_claims(view.tx, view.scope, u32::MAX)? {
         if claim.space_id == space {
@@ -482,7 +500,7 @@ fn wanted(
             });
         }
     }
-    Ok(())
+    Ok(concepts)
 }
 
 /// The text of `item` from the canonical store, and where it came from.
@@ -498,11 +516,6 @@ fn read(
         content: view.content,
     };
     let gone = || SearchError::Index("it holds an item that is not stored".into());
-    // what somebody else wrote is not the owner's word
-    let written = |by: ActorId, class: PrivacyClass| match by == view.scope.principal() {
-        true => Provenance::new(Origin::UserAuthored, class),
-        false => Provenance::new(Origin::Imported, class),
-    };
     let opened = match item {
         Item::Message(id) => reader.read_message(id)?,
         Item::Note(id) => reader.read_original(id)?,
@@ -511,7 +524,7 @@ fn read(
             let row = rikuri_content::item(view.tx, id)?.ok_or_else(gone)?;
             let text = view.content.materialize(view.tx, space, id)?;
             let provenance =
-                written(text.created_by, text.privacy_class).with_content(ContentRef {
+                written(view.scope, text.created_by, text.privacy_class).with_content(ContentRef {
                     content_id: id,
                     deletion_unit_id: row.deletion_unit_id,
                 });
@@ -521,19 +534,16 @@ fn read(
             ));
         }
         Item::Concept(id) => {
-            let row = knowledge::get_concept(view.tx, view.scope, id)?.ok_or_else(gone)?;
-            let names = match parts.get(&space) {
-                Some(part) => part.names(item)?,
-                None => None,
-            };
-            return Ok((
-                names.ok_or_else(gone)?,
-                written(row.created_by, row.privacy_class),
-            ));
+            let names = parts.get(&space).and_then(|p| p.concepts.get(&id));
+            let names = names.ok_or_else(gone)?;
+            return Ok((names.text.clone(), names.provenance.clone()));
         }
         Item::Claim(id) => {
             let row = knowledge::get_claim(view.tx, view.scope, id)?.ok_or_else(gone)?;
-            return Ok((row.text, written(row.created_by, row.privacy_class)));
+            return Ok((
+                row.text,
+                written(view.scope, row.created_by, row.privacy_class),
+            ));
         }
     };
     let text = String::from_utf8_lossy(opened.bytes()).into_owned();
@@ -545,22 +555,34 @@ fn read(
 fn passage(scratch: &Connection, text: &str, query: &Query) -> Result<Passage, SearchError> {
     let wide = spaced(text);
     scratch.execute("INSERT INTO words (rowid, text) VALUES (1, ?1)", [&wide])?;
-    let best: Option<String> = scratch
+    // the same twice, the second time with a mark before each match
+    let best: Option<(String, String)> = scratch
         .query_row(
-            "SELECT snippet(words, 0, '', '', '', ?2) FROM words WHERE words MATCH ?1",
+            "SELECT snippet(words, 0, '', '', '', ?2), snippet(words, 0, char(1), '', '', ?2)
+             FROM words WHERE words MATCH ?1",
             params![query.fts, PASSAGE_WORDS],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
     scratch.execute("DELETE FROM words", [])?;
-    let from = best.as_deref().map(str::trim).and_then(|best| {
+    let place = best.and_then(|(best, marked)| {
+        let best = best.trim();
+        let same = best.chars().zip(marked.trim_start().chars());
+        let before: usize = same
+            .take_while(|(a, b)| a == b)
+            .map(|(a, _)| a.len_utf8())
+            .sum();
         let from = wide.find(best)?;
-        Some((from, from + best.len()))
+        Some((from, from + before, from + best.len()))
     });
-    let (from, to) = from.ok_or_else(|| {
+    let (from, first, to) = place.ok_or_else(|| {
         SearchError::Index("it found a text that does not hold what was searched for".into())
     })?;
-    let (start, end) = unspaced(text, from, to);
+    let (mut start, end) = unspaced(text, from, to);
+    if end - start > PASSAGE_CHARS {
+        let (first, _) = unspaced(text, first, to);
+        start = start.max(first.saturating_sub(PASSAGE_CHARS / 2));
+    }
     let end = end.min(start + PASSAGE_CHARS);
     Ok(Passage {
         text: text.chars().skip(start).take(end - start).collect(),
