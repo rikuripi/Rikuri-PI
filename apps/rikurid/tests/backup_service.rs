@@ -1082,6 +1082,113 @@ fn a_copy_does_not_stand_in_for_its_original() {
     }
 }
 
+/// V1 (S01.10, review round 3): also when the last write of the folder's list
+/// failed, and the stick is then copied to a bigger one.
+#[test]
+fn a_copy_of_a_folder_that_could_not_be_written_is_still_a_copy() {
+    for used in [true, false] {
+        let w = world();
+        let k = open(&w.home());
+        let x = w.put(&k, "x");
+        drop(k);
+        w.backup();
+        // no room for the next list
+        let blocked = w.folder().join("forgotten.tmp");
+        fs::create_dir(&blocked).unwrap();
+        drop(open(&w.home()));
+        fs::remove_dir(&blocked).unwrap();
+        let drawer = w.dir.path().join("drawer");
+        fs::rename(w.folder(), &drawer).unwrap();
+        copy(&drawer, &w.folder());
+        if used {
+            let said = w.good(&["backup", w.folder().to_str().unwrap()]);
+            assert!(said.contains("counts as a new folder"), "{said}");
+        }
+        let k = open(&w.home());
+        let said = w.forget(&k, &x);
+        assert!(
+            said["backups_behind"].to_string().contains("stick"),
+            "{used}: {said}"
+        );
+        assert_eq!(component(&k)["state"], "degraded");
+        drop(k);
+        // the original is still known when it returns
+        fs::rename(w.folder(), w.dir.path().join("pocket")).unwrap();
+        fs::rename(&drawer, w.folder()).unwrap();
+        assert_eq!(component(&open(&w.home()))["state"], "healthy", "{used}");
+    }
+}
+
+/// V1: a restored home has never seen the other folders, so none of them, and
+/// no copy, is taken for one that was told.
+#[test]
+fn after_a_restore_the_other_folders_are_asked_about() {
+    for copied in [true, false] {
+        let w = world();
+        let k = open(&w.home());
+        let (x, y) = (w.put(&k, "x"), w.put(&k, "y"));
+        drop(k);
+        let second = w.dir.path().join("second");
+        let drawer = w.dir.path().join("drawer");
+        fs::create_dir(&second).unwrap();
+        w.good(&["backup", second.to_str().unwrap()]);
+        let a = w.backup();
+        if copied {
+            fs::rename(&second, &drawer).unwrap();
+        }
+        w.wipe();
+        let said = w.restore(&a);
+        assert!(said.contains("1 other backup folder"), "{said}");
+        drop(open(&w.home()));
+        if copied {
+            copy(&drawer, &second);
+        }
+        let k = open(&w.home());
+        let said = w.forget(&k, &x);
+        let behind = said["backups_behind"].as_array().unwrap();
+        assert_eq!(behind.len(), 1, "{copied}: {said}");
+        assert!(behind[0].as_str().unwrap().ends_with("second"), "{said}");
+        let detail = component(&k)["detail"].clone();
+        assert!(
+            detail.as_str().unwrap().contains("rikurid backup FOLDER"),
+            "{detail}"
+        );
+        drop(k);
+        // the way out that is named
+        let said = w.good(&["backup", second.to_str().unwrap()]);
+        assert!(said.contains("--drop"), "{said}");
+        let said = w.good(&["backup", "--drop", second.to_str().unwrap()]);
+        assert!(said.starts_with("1 folder(s)"), "{said}");
+        let k = open(&w.home());
+        assert_eq!(component(&k)["state"], "healthy");
+        let said = w.forget(&k, &y);
+        assert_eq!(said.get("backups_behind"), None, "{said}");
+    }
+}
+
+/// A restore after one that had no trustworthy list says so itself:
+/// `--verify` has no health to say it.
+#[test]
+fn a_restore_names_an_earlier_one_without_a_list() {
+    let w = world();
+    let k = open(&w.home());
+    let x = w.put(&k, "x");
+    drop(k);
+    let a = w.backup();
+    let k = open(&w.home());
+    w.forget(&k, &x);
+    drop(k);
+    fs::remove_file(w.folder().join(RECORD)).unwrap();
+    w.wipe();
+    w.good(&w.restore_args(&["--record-lost"], &a, &w.spare()));
+    let b = w.backup();
+    let said = w.good(&w.restore_args(&["--verify"], &b, &w.spare()));
+    assert!(said.contains("had no trustworthy record"), "{said}");
+    w.wipe();
+    let said = w.restore(&b);
+    assert!(said.contains("had no trustworthy record"), "{said}");
+}
+
 /// Review round 2, R2: a home restored from a folder that was behind cannot
 /// know what was forgotten in between, and must not make the folder's record
 /// say that it does.
