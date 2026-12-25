@@ -186,6 +186,52 @@ fn an_answer_says_what_was_found_where_and_from_whom() {
     assert_eq!(w.hits("attic")[0]["kind"], "title");
 }
 
+/// Whichever label of a result a caller reads, it is the strictest one of
+/// all the names shown, also after a merge.
+#[test]
+fn a_result_has_one_privacy_label() {
+    let w = world();
+    let label = |q: &str| {
+        let hits = w.hits(q);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        let of = &hits[0];
+        assert_eq!(of["privacy_class"], of["provenance"]["privacy_class"]);
+        of["privacy_class"].as_str().unwrap().to_owned()
+    };
+    for class in ["private", "local_only", "secret"] {
+        let concept = |name: String, class: &str| {
+            let new = json!({"label": name, "language": "en", "privacy_class": class});
+            ok(w.write(command::CONCEPT_CREATE, new))["concept_id"].clone()
+        };
+        let (kept, open) = (format!("nightjar {class}"), format!("office {class}"));
+        let (a, b) = (
+            concept(kept.clone(), class),
+            concept(open.clone(), "normal"),
+        );
+        for (from, into) in [(&a, &b), (&b, &a)] {
+            let merge = json!({"from": from, "into": into});
+            ok(w.write(command::CONCEPT_MERGE, merge));
+            assert_eq!((label(&kept), label(&open)), (class.into(), class.into()));
+            let apart = json!({"concept_id": from});
+            ok(w.write(command::CONCEPT_UNMERGE, apart));
+            assert_eq!(
+                (label(&kept), label(&open)),
+                (class.into(), "normal".into())
+            );
+        }
+    }
+    // every other kind carries the label as well
+    w.note("harbour", "harbour");
+    w.chat("harbour", "harbour");
+    ok(w.write(command::CONTENT_PUT, json!({"text": "harbour"})));
+    let hits = w.hits("harbour");
+    assert_eq!(hits.len(), 5);
+    for h in hits {
+        assert!(h["privacy_class"].is_string(), "{h}");
+        assert_eq!(h["privacy_class"], h["provenance"]["privacy_class"]);
+    }
+}
+
 #[test]
 fn a_bad_request_is_refused_and_says_nothing_about_health() {
     let w = world();
