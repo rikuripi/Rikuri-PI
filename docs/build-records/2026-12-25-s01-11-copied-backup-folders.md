@@ -77,3 +77,5 @@ I1 and P1 are confirmed fixed. Both new ones need a wrong `--same`, which Rikuri
 | I3. `--same` for an older copy kept what the original had been told, so a failed write left health healthy | What it was told is what its list says | `a_folder_taken_for_the_same_was_told_what_it_lists` |
 
 - Not changed, for the backlog: with the record gone, `--record-lost` does not learn folders from newer backups beside it; after a restore the listed old entries have no time of a last backup; a full stick is reported as a list that could not be brought up to date.
+- **Mutants** on these corrections: 13, of which 1 did not compile, 11 were caught and 1 missed, in the branch for systems other than Unix, which is not compiled here.
+- The owner allowed a third round on 2026-12-25, for these two corrections only.
