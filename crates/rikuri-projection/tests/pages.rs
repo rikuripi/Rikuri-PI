@@ -789,6 +789,35 @@ fn code_is_shown_as_code() {
     }
 }
 
+/// A plugin reads the whole file, the properties too.
+#[test]
+fn no_plugin_finds_a_command_or_a_field_in_stored_words() {
+    let w = world();
+    let bad = "<%* bad() %> rating:: 5";
+    let c = w.concept(bad, Normal);
+    let about = [c];
+    let new = NewClaim {
+        origin_node: Some(bad),
+        ..w.new_claim(bad, &about)
+    };
+    w.add(&new);
+    w.note(Some(bad), bad);
+    let chat = w.source(CHAT, Some(bad), "", LocalOnly);
+    w.say(&chat, None, User, None, bad);
+    let pages = w.render().pages;
+    assert_eq!(pages.len(), 5);
+    for p in pages {
+        assert!(!p.text.contains("<%"), "{}", p.text);
+        let (head, body) = p.text.split_once("\n---\n\n").unwrap();
+        assert!(!body.contains("::"), "{body}");
+        // still the same words to whatever reads the properties
+        for line in head.lines().filter(|l| l.contains("bad()")) {
+            let (_, value) = line.split_once(": ").unwrap();
+            assert_eq!(serde_json::from_str::<String>(value).unwrap(), bad);
+        }
+    }
+}
+
 /// It could not be read back, so neither replaced nor removed.
 #[test]
 fn what_is_too_long_for_a_page_says_so() {
@@ -844,10 +873,10 @@ proptest! {
         w.say(&chat, None, User, None, &text);
         w.source(NOTE, Some(&title), &text, Private);
         for p in w.render().pages {
+            prop_assert!(!p.text.contains("<%"));
             let Some((_, body)) = p.text.split_once("\n---\n\n") else {
                 return Err(TestCaseError::fail("no properties"));
             };
-            prop_assert!(!body.contains("<%"));
             for line in body.lines().filter(|l| !l.starts_with('>')) {
                 let ours = line.is_empty() || line.starts_with(['#', '*', '-']);
                 prop_assert!(ours, "{:?}", line);

@@ -1016,7 +1016,7 @@ mod forgetting {
     use super::*;
     use rikuri_domain::AnyId;
 
-    pub const CHAT: &str = "chats/2026-01-01 Gold ABCDEF.md";
+    pub const CHAT: &str = "chats/2026-01-01 Gold 000001.md";
 
     pub fn id(n: u8) -> AnyId {
         let id = format!("source_01M3250V00000000000000000{n}");
@@ -1036,7 +1036,7 @@ mod forgetting {
         vec![
             page("Index.md", "index"),
             source(1, CHAT, version),
-            source(2, "notes/Tea ABCDEF.md", "a"),
+            source(2, "notes/Tea 000002.md", "a"),
         ]
     }
 
@@ -1132,7 +1132,7 @@ fn a_changed_page_of_a_forgotten_source_stays_and_is_named() {
     fs::create_dir_all(w.at("my own/deep")).unwrap();
     for (path, text) in [
         ("my own/deep/copy.md", mine.as_str()),
-        ("my own/tea.md", &w.read("notes/Tea ABCDEF.md")),
+        ("my own/tea.md", &w.read("notes/Tea 000002.md")),
         ("notes/list.txt", &format!("- ({})", forgetting::id(1))),
         ("notes/almost.md", &format!("x{}", forgetting::id(1))),
         (".hidden.md", &mine),
@@ -1169,12 +1169,13 @@ fn a_changed_page_of_a_forgotten_source_stays_and_is_named() {
     w.type_in("Index.md", &format!("mine, see {}", forgetting::id(1)));
     assert_eq!(forgetting::forget(&w, &[1]), ["Index.md"]);
 
-    // without its ID it is still known to be that page, once
+    // without its ID its name still says which page it was, each time
     let mut w = world();
     w.build(&forgetting::pages("a"));
     w.type_in(CHAT, "all mine");
-    assert_eq!(forgetting::forget(&w, &[1]), [CHAT]);
-    assert_eq!(forgetting::forget(&w, &[1]), Vec::<String>::new());
+    for _ in 0..2 {
+        assert_eq!(forgetting::forget(&w, &[1]), [CHAT]);
+    }
     // and it is nobody's page any more: no build takes it for an edit
     let r = w.build(&forgetting::pages("a")[2..]);
     assert_eq!((r.kept, &r.unknown[..]), (0, &[CHAT.to_owned()][..]));
@@ -1190,7 +1191,9 @@ fn a_page_moved_aside_that_was_changed_stays_and_is_named() {
     fs::write(&aside, "mine now").unwrap();
     let name = aside.file_name().unwrap().display().to_string();
     let shown = format!("../projection-work/{name}");
-    assert_eq!(forgetting::forget(&w, &[1]), [shown]);
+    for _ in 0..2 {
+        assert_eq!(forgetting::forget(&w, &[1]), [shown.clone()]);
+    }
     assert_eq!(fs::read_to_string(&aside).unwrap(), "mine now");
     assert!(!w.at(CHAT).exists());
 }
@@ -1213,7 +1216,7 @@ fn a_damaged_manifest_keeps_no_word() {
         assert_eq!(holding(&w), [w.at(CHAT)], "{damage}");
         fs::remove_file(w.at(CHAT)).unwrap();
         assert_eq!(forgetting::forget(&w, &[1]), Vec::<String>::new());
-        let r = w.build(&[source(2, "notes/Tea ABCDEF.md", "a")]);
+        let r = w.build(&[source(2, "notes/Tea 000002.md", "a")]);
         assert_eq!(r.history_lost, damage == "cut");
         assert_eq!(r.unchanged, 1);
     }
@@ -1260,4 +1263,57 @@ fn forgetting_nothing_changes_nothing() {
     // both at once
     assert_eq!(forgetting::forget(&w, &[1, 2]), Vec::<String>::new());
     assert_eq!(w.all().len(), 1);
+}
+
+/// Without a manifest that tells, what is left is told by its name, and a
+/// page moved aside by the hash in its name.
+#[test]
+fn without_a_manifest_changed_pages_are_still_found() {
+    for damage in ["cut", "gone"] {
+        let lose = |w: &World| match damage {
+            "cut" => fs::write(w.manifest(), "{").unwrap(),
+            _ => fs::remove_file(w.manifest()).unwrap(),
+        };
+        // an edit, kept and moved aside, that does not say what it was
+        let mut w = world();
+        w.build(&forgetting::pages("a"));
+        w.type_in(CHAT, "he said: words of 1");
+        w.build(&forgetting::pages("a"));
+        fs::remove_file(w.at(CHAT)).unwrap();
+        lose(&w);
+        assert_eq!(
+            forgetting::forget(&w, &[1]),
+            Vec::<String>::new(),
+            "{damage}"
+        );
+        assert_eq!(holding(&w), Vec::<PathBuf>::new(), "{damage}");
+
+        // the page itself, as it was and under another name
+        let mut w = world();
+        w.build(&forgetting::pages("a"));
+        w.type_in(CHAT, "he said: words of 1");
+        fs::create_dir(w.at("mine")).unwrap();
+        let copy = "mine/Gold 000001 (copy).md";
+        fs::copy(w.at(CHAT), w.at(copy)).unwrap();
+        lose(&w);
+        for _ in 0..2 {
+            assert_eq!(forgetting::forget(&w, &[1]), [CHAT, copy], "{damage}");
+        }
+
+        // one moved aside that was changed since can be about anything
+        let mut w = world();
+        w.build(&forgetting::pages("a"));
+        w.build(&forgetting::pages("b"));
+        fs::write(&w.aside()[0], "he said: words of 1").unwrap();
+        fs::remove_file(w.at(CHAT)).unwrap();
+        lose(&w);
+        assert_eq!(forgetting::forget(&w, &[1]).len(), 1, "{damage}");
+    }
+    // one of a page that is still there is not taken for it
+    let mut w = world();
+    w.build(&forgetting::pages("a"));
+    w.type_in("notes/Tea 000002.md", "tea");
+    w.build(&forgetting::pages("a"));
+    fs::write(&w.aside()[0], "more tea").unwrap();
+    assert_eq!(forgetting::forget(&w, &[1]), Vec::<String>::new());
 }

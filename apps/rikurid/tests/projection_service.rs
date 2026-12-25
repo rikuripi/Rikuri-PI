@@ -1103,3 +1103,38 @@ fn a_chat_is_not_erased_while_an_edit_of_its_page_is_not() {
     .with_idempotency_key("forget-a-chat");
     assert_eq!(ok(w.k().handle(&forget))["erased"], false);
 }
+
+/// Asking again changes nothing while the changed page is there, even one
+/// that says nowhere what it was, and also when the first try was cut short.
+#[test]
+fn a_forget_asked_again_does_not_say_erased_too_soon() {
+    for cut in [false, true] {
+        let mut w = world();
+        let chat = w.chat(WORDS);
+        w.build();
+        let page = w.only("chats");
+        fs::write(&page, MINE).unwrap();
+        let forget = Request::new(
+            command::CONTENT_FORGET,
+            json!({"deletion_unit_id": chat["deletion_unit_id"]}),
+        )
+        .with_idempotency_key("forget-a-chat");
+        if cut {
+            w.restart(Box::new(AtForget), |_| ());
+            assert!(w.k().handle(&forget).error.is_some());
+            w.restart(Box::new(NoCrash), |_| ());
+        }
+        for _ in 0..3 {
+            let r = ok(w.k().handle(&forget));
+            assert_eq!(
+                (&r["erased"], &r["still_in"]["count"]),
+                (&json!(false), &json!(1))
+            );
+            assert_eq!(w.component()["state"], "degraded");
+            assert_eq!(w.build()["blocked"]["count"], 1);
+        }
+        assert_eq!(fs::read_to_string(&page).unwrap(), MINE);
+        fs::remove_file(&page).unwrap();
+        assert_eq!(ok(w.k().handle(&forget))["erased"], true);
+    }
+}
