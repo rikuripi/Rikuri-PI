@@ -770,4 +770,65 @@ fn a_forget_says_when_a_changed_file_may_hold_the_words() {
     assert_eq!(fs::read_to_string(&page).unwrap(), format!("{MINE}{more}"));
     fs::remove_file(&page).unwrap();
     assert_eq!(ok(w.k().handle(&forget))["erased"], true);
+    assert_eq!(w.component()["state"], "healthy");
+    // now that nobody knows the words any more, a strange file may hold them
+    fs::write(w.pages().join("strange.md"), "?").unwrap();
+    assert_eq!(ok(w.k().handle(&forget))["erased"], false);
+}
+
+/// The words of a forgotten edit, byte for byte at the edit's own place, go
+/// whatever the manifest knows; elsewhere in the folder they are not touched,
+/// and the answer says that they are there.
+#[test]
+fn a_forgotten_edit_is_looked_for_whatever_the_manifest_says() {
+    type Change = fn(&World, &Path);
+    let gone: Change = |w, page| {
+        // the page is no longer one: the concept was merged
+        let other = w.concept("Other", "normal");
+        let tea = ok(w.read(command::CONCEPT_FIND, json!({"text": "Tea"})));
+        let tea = tea["concepts"][0]["id"].clone();
+        ok(w.write(command::CONCEPT_MERGE, json!({"from": tea, "into": other})));
+        w.build();
+        fs::write(page, MINE).unwrap();
+    };
+    let lost: Change = |w, page| {
+        fs::write(page, MINE).unwrap();
+        fs::remove_file(w.home().join("knowledge/projection.json")).unwrap();
+    };
+    let damaged: Change = |w, page| {
+        fs::write(page, MINE).unwrap();
+        fs::write(w.home().join("knowledge/projection.json"), "{").unwrap();
+    };
+    let copied: Change = |w, _| {
+        let words = format!("My notes\n{MINE}and so on");
+        fs::write(w.pages().join("claims/copy.md"), words).unwrap();
+    };
+    let on_top: Change = |w, page| {
+        fs::write(page, format!("{MINE} and more")).unwrap();
+        fs::write(w.home().join("knowledge/projection.json"), "{").unwrap();
+    };
+    for (name, change, erased) in [
+        ("gone", gone, true),
+        ("lost", lost, true),
+        ("damaged", damaged, true),
+        ("copied", copied, false),
+        ("on top", on_top, false),
+    ] {
+        let w = world();
+        w.concept("Tea", "normal");
+        w.build();
+        let page = w.page("Tea");
+        fs::write(&page, MINE).unwrap();
+        w.build();
+        // somebody's own file there is no reason to doubt
+        fs::write(w.pages().join("shopping.md"), "Milk").unwrap();
+        change(&w, &page);
+        let unit = w.edits()[0]["deletion_unit_id"].clone();
+        let r = ok(w.write(command::CONTENT_FORGET, json!({"deletion_unit_id": unit})));
+        assert_eq!(r["erased"], erased, "{name}");
+        assert_eq!(w.holding(WORDS).len(), usize::from(!erased), "{name}");
+        let state = if erased { "healthy" } else { "degraded" };
+        assert_eq!(w.component()["state"], state, "{name}");
+        assert!(w.pages().join("shopping.md").exists());
+    }
 }

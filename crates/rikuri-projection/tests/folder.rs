@@ -917,3 +917,44 @@ fn an_editor_that_saves_during_a_forget_is_heard() {
         }
     }
 }
+
+/// A page moved aside by an earlier build, which could not be cleared, says
+/// nothing about what a later stopped build did.
+#[test]
+fn an_older_page_left_aside_proves_nothing_about_a_later_stop() {
+    let path = "Index.md";
+    // the texts come back, so they alone do not tell the builds apart either
+    for last in ["v3", "v1"] {
+        for stop in 0..8 {
+            for (clear, mine) in [(false, false), (false, true), (true, false), (true, true)] {
+                let at = format!("{last}, stop {stop}, clear {clear}, mine {mine}");
+                let mut w = world();
+                w.build(&[page(path, "v0")]);
+                w.build(&[page(path, "v1")]);
+                fs::write(&w.aside()[0], b"\xff").unwrap();
+                assert_eq!(w.build(&[page(path, "v0")]).blocked.len(), 1);
+                let mut step = 0;
+                let _ = w.try_build(&[page(path, last)], &mut |_, _| {
+                    step += 1;
+                    match step > stop {
+                        true => Err(io::Error::other("stopped")),
+                        false => Ok(()),
+                    }
+                });
+                if clear {
+                    w.folder.clear().unwrap();
+                }
+                let mut edits = BTreeSet::new();
+                if mine && w.at(path).exists() {
+                    let base = w.read(path);
+                    let text = format!("{base} mine");
+                    w.type_in(path, &text);
+                    edits.insert((path.to_owned(), text, base));
+                }
+                w.build(&[page(path, "end")]);
+                assert_eq!(w.kept, edits, "{at}");
+                assert_eq!(w.read(path), "end", "{at}");
+            }
+        }
+    }
+}
