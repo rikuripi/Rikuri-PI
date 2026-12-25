@@ -5,7 +5,7 @@
 | Field | Value |
 | --- | --- |
 | Item | Stage Plan S00.13, Foundation-0 Stage 00 |
-| Status | **Run by the owner on the reference machine on 2026-12-24 (Pacific), start to finish, on OpenShell 0.1.14.** Result, findings and gaps: [Build Record](../build-records/2026-12-25-s00-13-admission-result.md). Keep this runbook for the next version change |
+| Status | **Run by the owner on the reference machine: steps 1 and 2 on 2026-12-22, the rest on 2026-12-24 (Pacific), on OpenShell 0.1.14.** Result, findings and gaps: [Build Record](../build-records/2026-12-25-s00-13-admission-result.md). Keep this runbook for the next version change |
 | Who runs it | The owner, on the Ubuntu reference machine |
 | Time box | One working day (the Stage Plan's limit). If it runs over, stop, record where it stopped, and re-estimate. Do not extend it silently |
 | Output | An evidence directory the agent turns into a Build Record and a Stage 00 gate-record update |
@@ -29,7 +29,7 @@ Notation: **`$`** is your normal account (call it the *owner account*); **`sbx$`
 | 1 | OpenShell version to pin | **v0.1.14** (tag commit `7cccb5afd881b06427c0aa0f053f8e429befd348`, Apache-2.0), with the Podman driver built from `ai-openshell/desktop` commit `a3843cb1cce87f50683cc5cda7e37bec01b6697a` | v0.1.12 is covered by two critical advisories, fixed in 0.1.13. From 0.1.13 there is no Debian package and no published driver. That desktop commit is locked to exactly the 0.1.14 commit. Owner's choice, 2026-12-25 |
 | 2 | Container runtime | **Rootless Podman** under a dedicated account | The Stage Plan asks for a dedicated service account **or** a rootless engine. This gives both and never touches the Bitcoin node's engine |
 | 3 | Where the gateway runs | As a **systemd user service of `rikuri-sbx`**, bound to `127.0.0.1`, all files in its home | It is how the former Debian package ran it, and root installs nothing |
-| 4 | The accounts that will run `rikurid`, Pi and local model servers | Not the owner account, unless you remove it from `docker` and `lxd` | Required by the September 28 review follow-up #2. Today your owner account is in `docker` and `lxd` (Stage 00 gate record). Step 8 records the position; **you** decide how to fix it, later |
+| 4 | The accounts that will run `rikurid`, Pi and local model servers | Not the owner account, unless you remove it from `docker` and `lxd` | Required by the September 28 review follow-up #2. The owner account is in `docker` and `lxd`, so on 2026-12-25 the owner created a separate account, `rikuri` (step 6) |
 
 **Advisories.** Critical: `GHSA-g344-x5pr-jph6` and `GHSA-3wpq-8cfx-pc7f` (MCP and GraphQL policy bypasses; 0.0.37 to 0.1.12, fixed in 0.1.13). Medium: `GHSA-94c7-w546-2p4f` (Landlock policy follows a workload-planted symlink; fixed in 0.1.8), `GHSA-ph5m-9489-x9qm` (credential boundary bypass; fixed in 0.1.8), `GHSA-rh98-cmrc-mr4w` (policy DNS destination authorization; fixed in 0.1.7). List as the owner read it on 2026-12-22; step 3a reads it again.
 
@@ -313,7 +313,7 @@ $ ps -o user=,pid=,rss=,args= -u rikuri-sbx | head -30 | tee ~/s00-13-evidence/0
 What the record must say, per the September 28 follow-up #2 and the Stage Plan:
 
 - the account that runs the backend controller (`rikuri-sbx`) and that it is in no root-equivalent group;
-- **for each** account that will run `rikurid`, Pi, model servers and tool servers: whether it is in `docker`, `lxd` or another root-equivalent group. Where one is, say so plainly. That is a finding, not a failure of the run. **Do not change anyone's groups during this run.** The owner has chosen a separate account for these processes (2026-12-20); it is set up later;
+- **for each** account that will run `rikurid`, Pi, model servers and tool servers: whether it is in `docker`, `lxd` or another root-equivalent group. Where one is, say so plainly. That is a finding, not a failure of the run. **Do not change anyone's groups during this run.** The owner has chosen a separate account for these processes (2026-12-20); on 2026-12-25 the owner created `rikuri` for them: `sudo adduser --disabled-password --gecos "Rikuri services" rikuri`;
 - that the Bitcoin node's engine was not used (`podman` and OpenShell never touched `/var/run/docker.sock`; `commands.log` shows the sockets only listed).
 
 ## 8. Step 7: operational cost, cleanup
@@ -352,4 +352,4 @@ If the run passes, S00.13 closes as "admitted on the pinned versions". If a step
 
 - The driver is self-built, so every OpenShell update means a new matched commit, build and hash. Record that upkeep as operational cost.
 - It does not test the Docker driver, the VM driver, revocation, a crashed supervisor, DNS, IPv6, or resource limits. Those belong to Stage 03.
-- The repeatable lifecycle runner the September receipt says S00.13 must supply is **not** written yet. This runbook is manual.
+- This runbook is repeatable but manual. An automated runner is **not** written yet; Stage 03 needs one.

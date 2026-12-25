@@ -3,12 +3,12 @@
 | Field | Value |
 | --- | --- |
 | Change | Record the S00.13 probe on the reference machine, and correct the runbook from the real run |
-| Date | 2026-12-25 (UTC); run in the evening of 2026-12-24, Pacific |
+| Date | Steps 1 and 2 on 2026-12-22; steps 3 to 7 and the account check on 2026-12-25 UTC, about an hour and a half (evening of 2026-12-24, Pacific) |
 | Author / agent session | Run by the owner; written by Claude Code, project thread "Run S00.13 sandbox test on Linux" |
 | Branch | `claude/s00-13-result-17981826853184` |
 | Stage Gate | Foundation-0 Stage 00, S00.13 |
 | Related | Stage Plan S00.13; Test Strategy §8.2 (admission row only); ADR 0000 (September 28 addenda); ADR 0004; [runbook](../runbooks/s00-13-admission-probe-linux.md); [move to 0.1.14](2026-12-25-s00-13-openshell-0-1-14.md) |
-| Status | @@STATUS@@ |
+| Status | Probe complete; candidate admitted for Stage 03 qualification. PR open |
 
 ## 1. Plan — Task Contract
 
@@ -34,7 +34,7 @@
 | Approval mode | Pass | `proposal_approval_mode = manual (global)` |
 | Worker's proposal route | Pass, see finding 1 | Both `policy.local` calls: `404 feature_disabled`; nothing approved |
 | Controller account | Pass | `rikuri-sbx`: groups `rikuri-sbx`, `users`; no root-equivalent group |
-| Accounts for `rikurid`, Pi, model servers | @@ACCT@@ | @@ACCTEV@@ |
+| Accounts for `rikurid`, Pi, model servers | Pass for the accounts; nothing runs in `rikuri` yet | `rikuri` (created for `rikurid` and Pi): groups `rikuri`, `users`. `ollama` (local models): `ollama`, `video`, `render`. No root-equivalent group in either, checked 2026-12-25. The owner's own account is in `docker`, `lxd` and `sudo`, so Rikuri must not run there |
 | Host loopback | Pass for the worker, see finding 3 | A live listener on `127.0.0.1` was reachable from the host and blocked from the sandbox under all three names tried |
 | Bitcoin node's engine unused | Pass | `rikuri-sbx` is not in `docker`, and `/var/run/docker.sock` is `root:docker`, mode `srw-rw----` |
 | Operational cost | Recorded | Driver build 1 min 24 s; sandbox start 1.2 s; gateway service 83 MB, 85 MB peak; 1.9 GB of images and 1.8 GB of build files. No manual repair. Cleanup left no container |
@@ -52,6 +52,8 @@ Probe output: [evidence](evidence/2026-12-25-s00-13-admission/README.md).
 
 - **Stage 03 (E5, T03.x, Test Strategy §8.2):** revocation, grant expiry, controller loss, DNS leakage, IPv6, detached descendants, resource exhaustion, credentials, tampering, recovery, supervisor compromise.
 - **This run:** the baseline JSON was not reviewed, only its count; control-plane egress was not inspected, only telemetry turned off; the evidence here is transcribed from pasted output.
+- **Rikuri actually running as `rikuri`.** `rikurid` is not installed yet, and no `ollama` process was running at the check. Verify the account at launch (S03.11).
+- **Automation.** The [September receipt](../security/evidence/2026-09-28-openshell-v0.1.2/README.md) asked S00.13 for a repeatable probe. The runbook repeats it with pinned hashes, but by hand; no automated runner exists. Stage 03 needs one for its requalification runs.
 - **Any other version.** A change to the kernel, Podman, the driver, OpenShell or the policy needs requalification at the tier the Engineering Standard sets.
 
 ## 5. Runbook corrections
