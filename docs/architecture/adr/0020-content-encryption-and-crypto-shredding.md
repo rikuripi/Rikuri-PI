@@ -58,7 +58,7 @@ A caller may report "forgotten" after step 1, and "erased from this store" only 
 
 ### 4. Backups
 
-A backup made before a forget still holds the wrapped key. That is not solved here: ADR 0014 (S01.10, S01.11) makes a managed restore apply the current tombstones first. The tombstone rows are written to be that record.
+A backup made before a forget still holds the wrapped key. That is not solved here: [ADR 0014](0014-backup-restore-and-lasting-forgetting.md) makes a managed restore apply a record of everything forgotten, kept beside the backups, before anything can be read.
 
 ### 5. What this does not promise
 
@@ -80,7 +80,7 @@ A backup made before a forget still holds the wrapped key. That is not solved he
 - A file that others can read, or that is not exactly a key, is refused.
 - The file is checked at each start, before each new text is stored, and by health. If it goes wrong while Rikuri runs, new content stops; what is stored can still be read, from the key in memory, so that the owner can save it.
 
-What this means: whoever can read the owner's files can read the content, as §5 says. A copy of the whole home holds both the lock and the key, so a backup of Rikuri must leave `keys/` out (S01.10) and the owner must keep the spare elsewhere (§8).
+What this means: whoever can read the owner's files can read the content, as §5 says. A copy of the whole home holds both the lock and the key, so a backup of Rikuri leaves `keys/` out ([ADR 0014](0014-backup-restore-and-lasting-forgetting.md)) and the owner must keep the spare elsewhere (§8).
 
 ### 8. The spare key
 

@@ -21,7 +21,7 @@ Keeps sensitive content encrypted on disk, one key per deletion unit, and makes 
 - Who may read or forget. The caller decides; this crate checks only that the content belongs to the space the caller names.
 - Ledger events, idempotency, the command boundary (`rikurid`).
 - Removing indexes, projections, claims or other rows made from the content (their owners, S01.07, S01.08, S01.10).
-- Backups and restore (ADR 0014, S01.10, S01.11).
+- Backups and restore (`rikuri-backup`, ADR 0014). It gives them a key derived from the master key (`BackupKey`) and its encrypted files.
 
 ## Trust level / boundary
 
@@ -41,6 +41,7 @@ Its four tables and its directory. Migration `content` v1, registered by `rikuri
 - `purge(store)` → `Purged { units, failed }`. Call it after a forget commits and once at start.
 - `pending_purge(tx)`, `orphans(tx)`; `missing(tx)` → how many items should be readable, and those whose file is gone; `check_keys(tx)`: the master key opens every space's key; `check_files(key file)`: that file still holds the key in use, and it and the content directory are the owner's alone. Call it before each `put`.
 - `master_key(path, store)`: reads the key file, or makes it if the store protects nothing yet. A missing file for a store that has content is `MasterKeyMissing`; one that others can read, is a link or is not exactly a key is `MasterKeyFile`. Neither is ever replaced.
+- `BackupKey` (`ContentStore::backup_key`, `BackupKey::from_spare`): seals and opens the parts of a backup. `ContentStore::{live, forgotten, sealed_file, put_back}`: what a backup takes out and a restore puts back, each file checked against its recorded hash. `place_spare` puts the key into a restored home that has none.
 - `save_spare`, `check_spare`, `restore_spare` → `Restored`, `spare_was_saved`: for a stopped daemon; the caller's open store is the proof. A spare counts only if it opens every space's key. Saving creates a new file; restoring moves aside what is in the key file's place. `SpareKey` says what is wrong with a spare, never what is in it.
 - `unit`, `items`, `item`, `has_space_key`, `audit` → `UnitRow`, `ItemRow`, `AuditRow`: the rows without keys or hashes, for the daemon's own checks.
 - `MIGRATIONS`, `ContentError`, `Cipher`, `XChaCha`, `SecretKey`.
@@ -91,7 +92,8 @@ Operations run in the store's transactions, so failures of the disk, keys, rando
 - [x] the master key file — `tests/master_key.rs`
 - [x] the spare key — `apps/rikurid/tests/spare_key.rs`, through the real program
 - [x] through `rikurid`, with crash points and kill -9 — `apps/rikurid/tests/content_service.rs`, `apps/rikurid/tests/crash_matrix.rs`
-- [ ] T01.09, T01.10 — need search, projection and backup
+- [x] T01.10 — `apps/rikurid/tests/backup_service.rs`
+- [ ] T01.09 — its parts are tested in `rikurid`; ticked with the stage's demo
 
 ## Documentation / help entry points
 
@@ -100,7 +102,7 @@ This file; ADR 0020; rustdoc.
 ## Known limitations / explicit debt
 
 - **Losing both the master key file and its spare loses the content.** `spare_was_saved` knows that a spare was made, not that it still exists.
-- No master-key change (rotation). The schema refuses it; it needs a migration and comes with backup and recovery (S01.10).
+- No master-key change (rotation). The schema refuses it; it needs a migration, and backups made with the old key keep needing the old spare.
 - Memory wiping is best effort: keys and plaintext are wiped when dropped, but copies the compiler or the operating system made (registers, swap) are not.
 - A deleted item row cannot be told from one that never existed; its file shows up in `orphans`. An edited space on a unit already forgotten reads as not found, because no key is left to prove it.
 - Erasing keys in place depends on how the bundled SQLite stores rows. The raw-file tests must pass after every SQLite update.

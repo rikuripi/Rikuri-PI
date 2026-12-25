@@ -21,6 +21,11 @@ const PREFIX: &str = "rikuri-";
 
 const MAX_RECORD_BYTES: u64 = 1024 * 1024 * 1024;
 
+fn unfinished(dir: &Path) -> bool {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    name.starts_with(PREFIX) && name.ends_with(UNFINISHED)
+}
+
 /// Everything ever forgotten in a home, as a backup folder knows it. IDs
 /// only: they say nothing about what it was.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +58,8 @@ pub struct NewBackup<'a> {
     pub schema: BTreeMap<String, u32>,
     pub database: &'a [u8],
     pub content: &'a [ContentId],
+    /// How much goes into one part: [`crate::PART_BYTES`].
+    pub part_bytes: usize,
     /// Reads one content file, still encrypted.
     pub read: &'a mut dyn FnMut(ContentId) -> Result<Vec<u8>, BackupError>,
 }
@@ -89,7 +96,7 @@ impl<'a> BackupFolder<'a> {
     pub fn trusted_record(&self) -> Result<Trusted, BackupError> {
         let record = self.record()?;
         let mut unread = vec![];
-        for dir in self.backups()? {
+        for dir in self.with_manifest()? {
             let Ok(backup) = Backup::open(&dir, self.key) else {
                 unread.push(dir);
                 continue;
@@ -148,8 +155,15 @@ impl<'a> BackupFolder<'a> {
 
     /// The directories of the finished backups, oldest first.
     pub fn backups(&self) -> Result<Vec<PathBuf>, BackupError> {
+        let mut found = self.with_manifest()?;
+        found.retain(|d| !unfinished(d));
+        Ok(found)
+    }
+
+    /// Every directory that has a manifest, whatever the owner calls it now.
+    fn with_manifest(&self) -> Result<Vec<PathBuf>, BackupError> {
         let mut found = self.directories()?;
-        found.retain(|d| d.extension().is_none() && d.join(MANIFEST).is_file());
+        found.retain(|d| d.join(MANIFEST).is_file());
         Ok(found)
     }
 
@@ -157,8 +171,7 @@ impl<'a> BackupFolder<'a> {
         let mut found = vec![];
         for entry in fs::read_dir(&self.dir).map_err(disk::io(&self.dir))? {
             let entry = entry.map_err(disk::io(&self.dir))?;
-            let ours = entry.file_name().to_string_lossy().starts_with(PREFIX);
-            if ours && entry.path().is_dir() {
+            if entry.path().is_dir() {
                 found.push(entry.path());
             }
         }
@@ -171,7 +184,7 @@ impl<'a> BackupFolder<'a> {
     /// earlier one that was cut short left behind is removed.
     pub fn save(&self, new: &mut NewBackup<'_>) -> Result<PathBuf, BackupError> {
         for old in self.directories()? {
-            if old.to_string_lossy().ends_with(UNFINISHED) {
+            if unfinished(&old) {
                 (self.step)()
                     .and_then(|()| fs::remove_dir_all(&old))
                     .map_err(disk::io(&old))?;

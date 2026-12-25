@@ -20,4 +20,4 @@ pub use known::{
     KnownFolder, MIGRATIONS, Origin, drop_folder, folders, forgotten_elsewhere, know_folder,
     origin, remember_forgotten, set_origin, set_saved, set_told,
 };
-pub use saved::{Backup, ContentFile, Each, MANIFEST, Manifest};
+pub use saved::{Backup, ContentFile, Each, MANIFEST, Manifest, PART_BYTES};

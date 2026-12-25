@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use rikuri_api::{Request, command};
-use rikuri_backup::{Backup, BackupError, BackupFolder, Forgotten, KnownFolder, NewBackup, Step};
+use rikuri_backup::{
+    Backup, BackupError, BackupFolder, Forgotten, KnownFolder, NewBackup, PART_BYTES, Step,
+};
 use rikuri_content::{BackupKey, ContentError, ContentStore};
 use rikuri_domain::{BackupId, ContentId, DeletionUnitId, Timestamp};
 use rikuri_storage::Tx;
@@ -199,6 +201,7 @@ impl Kernel {
             schema,
             database: &database,
             content: &live,
+            part_bytes: PART_BYTES,
             read: &mut read,
         })?;
         self.store

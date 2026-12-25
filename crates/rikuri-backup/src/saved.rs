@@ -21,8 +21,9 @@ pub const MANIFEST: &str = "manifest.rikuri";
 /// The format this build writes, and the only one it reads.
 const FORMAT: u32 = 1;
 
-/// How much goes into one part, before the content item that passes it.
-const PART_BYTES: usize = 16 * 1024 * 1024;
+/// How much goes into one part, before the content item that passes it. It
+/// may change: the manifest says what is in each.
+pub const PART_BYTES: usize = 16 * 1024 * 1024;
 
 /// More than a manifest needs: about 150 bytes for each content item.
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024 * 1024;
@@ -173,7 +174,7 @@ pub(crate) fn write(
         database: vec![],
         content: vec![],
     };
-    for (i, bytes) in new.database.chunks(PART_BYTES).enumerate() {
+    for (i, bytes) in new.database.chunks(new.part_bytes).enumerate() {
         let sealed = disk::seal(key, &database_part(new.id, i + 1), bytes)?;
         disk::write_new(&dir.join(part("database", i + 1)), &sealed, step)?;
         manifest.database.push(bytes.len() as u64);
@@ -188,7 +189,7 @@ pub(crate) fn write(
             hash: blake3::hash(&sealed).to_hex().to_string(),
         });
         joined.extend(sealed);
-        if joined.len() >= PART_BYTES || i + 1 == new.content.len() {
+        if joined.len() >= new.part_bytes || i + 1 == new.content.len() {
             disk::write_new(&dir.join(part("content", n as usize)), &joined, step)?;
             joined.clear();
             n += 1;

@@ -17,6 +17,8 @@ use rikuri_domain::{BackupId, ContentId, DeletionUnitId, Timestamp};
 use rikuri_storage::{Store, StoreFailure};
 use rikuri_testkit::{FixtureClock, FixtureIds, T0, T0_TIME};
 
+const PART: usize = 1024;
+
 #[cfg(test)]
 mod support {
     use super::*;
@@ -72,6 +74,7 @@ mod support {
                 schema: BTreeMap::from([("content".to_owned(), 2)]),
                 database,
                 content: &ids,
+                part_bytes: PART,
                 read: &mut |id| Ok(content[&id].clone()),
             })
         }
@@ -117,8 +120,6 @@ mod support {
     }
 }
 use support::*;
-
-const PART: usize = 16 * 1024 * 1024;
 
 #[test]
 fn a_backup_gives_back_what_went_in() {
@@ -227,6 +228,12 @@ fn a_record_is_trusted_only_if_no_backup_knows_more() {
         }
         e => panic!("{e}"),
     }
+    // also if the owner gave it another name
+    let named = w.dir.path().join("before moving.house");
+    fs::rename(&after, &named).unwrap();
+    let e = folder.trusted_record().unwrap_err();
+    assert!(e.to_string().contains("before moving.house"), "{e}");
+    fs::rename(&named, &after).unwrap();
     // a backup that cannot be read vouches for nothing, and is named
     fs::write(after.join(MANIFEST), "x").unwrap();
     assert_eq!(folder.trusted_record().unwrap().unread, [after]);
@@ -337,6 +344,7 @@ fn a_source_that_cannot_be_read_ends_the_backup() {
             schema: BTreeMap::new(),
             database: b"db",
             content: &[id],
+            part_bytes: PART,
             read: &mut |id| Err(BackupError::NotInBackup { id }),
         })
         .unwrap_err();

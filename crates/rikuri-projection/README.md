@@ -80,7 +80,7 @@ Architecture §20.3, §20.3.1; PRD KNOW-005, KNOW-011, SEC-023; [ADR 0017](../..
 
 - [x] the pages — `tests/pages.rs`; the folder, a stop and an editor at every step — `tests/folder.rs`; escaping — `src/markdown.rs`
 - [x] through `rikurid` — `apps/rikurid/tests/projection_service.rs`, `apps/rikurid/tests/crash_matrix.rs`; through the CLI — `apps/rikuri-cli/tests/t00_09_cli_matches_in_process.rs`
-- [ ] T01.09 and T01.16 for a managed restore — S01.10, S01.11
+- [x] kept edits come back in a managed restore, and forgotten ones do not — `everything_comes_back`, `what_was_forgotten_stays_forgotten` (`rikurid`)
 
 ## Documentation / help entry points
 

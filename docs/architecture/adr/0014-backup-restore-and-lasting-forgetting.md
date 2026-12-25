@@ -1,0 +1,110 @@
+# ADR-0014: Backup, restore, and forgetting that lasts
+
+Status: Proposed 2026-12-25. The owner merging the pull request that adds it accepts it.
+Date: 2026-12-25
+Owners: Henry Chen (product owner, accepts); Stage 01 implementer
+Related requirements/tests: Stage Plan S01.10, S01.11, S01.12, T01.10, T01.11, T01.12, T01.14, T01.15, E3, F6; Architecture §39; [ADR 0020](0020-content-encryption-and-crypto-shredding.md) §4, §8
+
+## Context / problem
+
+A backup is a photograph. If a chat is forgotten on Tuesday, Monday's photograph still shows it. Forgetting erases the chat's key from the home (ADR 0020), but Monday's backup holds that key too. So a restore must know what was forgotten after the backup was made, and it must know that from somewhere the lost computer did not take with it.
+
+## Decision drivers
+
+- Something forgotten never comes back through Rikuri's own restore, however old the backup.
+- If Rikuri cannot know, it says so and stops. It never claims to be safe on a guess.
+- A lost computer costs nothing but the time to restore, with one secret to keep: the spare key the owner already has.
+- A backup can lie on a USB stick or a cloud drive without telling anyone anything.
+- A power cut or a full disk at any moment leaves no backup that only looks good, and no half-made home.
+- No new third-party package.
+
+## Options considered
+
+Where to keep what was forgotten:
+
+1. **One record in each backup folder, beside the backups** (chosen). Wherever the backups are, the record is.
+2. **Inside each backup only:** an old backup does not know what came later. That is the problem itself.
+3. **Beside the spare key:** the owner would have to fetch the spare for every forget, or it goes stale.
+4. **Rewriting old backups at each forget:** the strongest, since the key is then really gone from them. It needs every backup connected, changes files that should never change, and fails in the worst way, by damaging the last good copy.
+
+What a backup is:
+
+1. **A plain directory with a sealed manifest** (chosen).
+2. **A `tar` file with a JSON manifest,** as the plan's Adopt table names. It needs another package, and gives nothing that a directory does not.
+
+## Decision
+
+### 1. A backup folder
+
+`rikurid backup FOLDER` adds one backup to a folder the owner chooses. Nothing in a folder is ever changed by a later backup, except the record.
+
+```text
+FOLDER/
+  forgotten.rikuri              the record of what was forgotten
+  rikuri-2026-12-25-01MAP1…/    one backup, complete in itself
+    database-0001 …             the database, sealed, 16 MiB each
+    content-0001 …              the encrypted texts, joined
+    manifest.rikuri             what is in it, with lengths, hashes and versions
+```
+
+- **Consistent.** The daemon is stopped, and the database is copied by SQLite in memory, so no readable copy ever touches the disk.
+- **Sealed.** The database, the manifest and the record are encrypted with a key derived from the master key (XChaCha20-Poly1305, each file bound to what it is and to its backup). Names, titles and labels in the database are as private as the texts. The texts are encrypted already.
+- **Without the master key.** The spare key opens a backup. Kept together, a thief has both the safe and its key; the command says so.
+- **Whole or absent.** It is written under a name ending in `.unfinished`, read back entirely, and only then given its name. The next backup removes what an interrupted one left.
+
+### 2. The record
+
+The record lists the ID of everything ever forgotten, and when it was last written. IDs say nothing about what a thing was, and even so it is sealed.
+
+- The daemon writes it to every folder it knows, after each forget and at each start. What one folder's record lists reaches the others.
+- A folder that is not connected is **behind**: the answer to the forget lists it, and health stays Degraded and names it until it is told. A place counts as the folder only if its record is there, so an empty mount point is never written to.
+- `rikurid backup --drop FOLDER` stops telling a folder that is gone for good. It deletes nothing.
+- Each record names the other folders, so a home restored from an old backup still knows them.
+
+### 3. Restoring
+
+`rikurid restore BACKUP SPARE` builds the home beside its place, and gives it its name at the end.
+
+1. It refuses if a home, or anything else, is already there. It never merges and never overwrites.
+2. It reads the record beside the backup. If that is missing, damaged, made with another key, or lists fewer things than any backup beside it knew, **it stops**.
+3. It opens the database and forgets everything the record lists, through the same command, checks and history as the owner's own forget, before a single text file is copied.
+4. It copies the texts that remain, checks each against its hash, decrypts each once, and compares the state with the history.
+5. It moves the finished home into place, in one step.
+
+`--verify` does all of this in a second place and then throws the result away. It works while a home exists.
+
+`--record-lost` is the owner's explicit way on when the record is gone. What was forgotten after the backup may then be back. The restore says so, and health says so for as long as that home lives. Whatever a record that is readable but too old does list still stays forgotten.
+
+### 4. What this does not promise
+
+- **A record that is only a little old cannot be told from a current one.** Suppose a folder was in a drawer when something was forgotten, and the computer is lost before it was connected again. Then nothing beside the backup knows. A restore therefore always says until when the folder was told, and to forget anything later again.
+- **Copies outside a managed restore are out of reach.** Someone with the spare key, an old backup and their own program can read what that backup holds (T01.15). So can someone who opens a hand-made copy of the home. To be rid of it for certain, destroy the old backups.
+- **An import can bring something back** if its chat was imported only after the backup was made: the restored home never knew that chat, so it does not recognise it as forgotten.
+- **Another Rikuri home cannot share a folder**, unless it has the same master key, and then their records join.
+
+## Consequences
+
+- Forgetting lasts as long as one folder's record does. Restoring an old backup without it needs a deliberate word.
+- Each backup is a full copy. Ten backups take ten times the space. Sharing texts between backups can come later as a new format version.
+- The database is held in memory once while it is copied.
+- A backup needs the daemon stopped. Backups on a schedule need a way to run beside it.
+- Opening a home with a newer program upgrades it. Backing up with the old program first is the way back.
+
+## Security / privacy impact
+
+A new place where private data lies, always encrypted, and the first program path that builds a home from outside files. Everything read from a folder is untrusted until it is opened with the key. No command of the daemon's socket can name a folder, make a backup or restore one. High-risk: the owner merges it.
+
+## Data / migration impact
+
+One new migration component, `backup`, with three small tables: the folders, what other records listed, and which backup the home came from. A home gains them when it is first opened.
+
+## Rollback or reversal path
+
+Revert the change. An older program opens the home and ignores the three tables, but no longer tells the folders what is forgotten. Existing backups can then not be restored until the program is back; they are not changed.
+
+## Follow-up tests
+
+- T01.10 through the real program, and E3 over random orders of writing, forgetting, backing up, disconnecting and restoring.
+- SIGKILL and a failing disk before every change that a backup and a restore make (T01.14).
+- Every file of a backup changed or missing; a manifest, part or record from elsewhere.
+- T01.12, a real migration from backup through upgrade to restore, at the next change of the schema.

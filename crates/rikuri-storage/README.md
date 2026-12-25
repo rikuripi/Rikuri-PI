@@ -33,6 +33,7 @@ Trusted kernel code inside `rikurid`. Treats stored rows as possibly damaged: a 
 ## Public contracts / interfaces
 
 - `Store::open(path, clock, &[&Migrations])`, `Store::write`, `Store::read`, `Store::health`, `Store::schema_version`, `Store::now`, `Store::path`, `Store::in_transaction` (whether this thread is inside one of this store's transactions; `rikurid`'s crash points use it, W1).
+- `Store::snapshot`: the whole database as the bytes of one file, made in memory, for a backup (S01.10).
 - `Store::clear_log`: empties the write-ahead log into the database file, so earlier copies of changed pages are gone (S01.01, [ADR 0020](../../docs/architecture/adr/0020-content-encryption-and-crypto-shredding.md) §3). It does not reach copies SQLite left in unused page space when it moved rows; a table that needs erasable values keeps its rows from moving, as `rikuri-content` does. `LogBusy`, counted as a failed write, if another connection is reading; refused inside a transaction.
 - `pub use rusqlite`, so components that own tables use the same SQLite build.
 - `Tx::schema_version`, for reading a component's version inside a transaction.

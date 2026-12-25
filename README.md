@@ -30,6 +30,26 @@ git status
 
 Keep credentials, private keys, local databases, and backups outside the checkout where possible. The [`.gitignore`](.gitignore) covers common accidental additions on macOS and Linux, but it cannot protect a file already tracked by Git or replace the secret scan required in Stage 00. Commit `Cargo.lock` when the Rust workspace is created; it is deliberately not ignored.
 
+## Back up and restore
+
+A Rikuri home is everything Rikuri holds for you: `~/.local/share/rikuri`, unless you chose another place. Stop `rikurid` before each of these commands.
+
+1. **Once, save the spare key** to a USB stick you keep in a drawer, or print it: `rikurid key save /media/stick/rikuri-spare.txt`. It is the only thing that opens a backup. Without it, a backup is a locked safe with no key.
+2. **Back up** to a folder on another disk: `rikurid backup /media/disk/rikuri-backups`. Make the folder first. Each run adds one complete, encrypted backup. Do not keep the spare key in the same place.
+3. **Try it out** now and then: `rikurid restore --verify BACKUP SPARE`, where `BACKUP` is one of the `rikuri-…` directories in that folder and `SPARE` is the spare key file. It does a whole restore on the side, checks it and throws it away.
+4. **After losing the computer:** build Rikuri on the new one, connect the folder and the spare key, and run `rikurid restore BACKUP SPARE`. Then start `rikurid`. A restore never touches a home that is already there.
+
+What you forget stays forgotten, in old backups too:
+
+- The file `forgotten.rikuri` in the backup folder lists what was forgotten, and a restore follows it. Keep it beside the backups. Copy the whole folder, not one backup out of it.
+- If the folder was not connected when you forgot something, `rikuri health` says so. Connect it and start `rikurid` again.
+- If that file is missing, damaged or too old, a restore stops and says why. `--record-lost` goes on all the same, and may bring back what you forgot after the backup.
+- If the folder itself is gone for good: `rikurid backup --drop FOLDER`.
+
+Rikuri cannot reach copies it does not manage. If you copied the home by hand, or exported a chat, or someone else has an old backup and your spare key, then what was forgotten since can still be read there. Rikuri does not claim to erase it; destroy those copies yourself. The same goes for the original export of a chat you imported.
+
+Generated pages (`rikuri projection build`) are not in a backup, since they can be made again. Your edits to them are, once a build has kept them.
+
 ## Running the full gate
 
 `scripts/quality/full-gate.sh` is the repository's required gate. CI runs the same script on every pull request and every push to `main`, so a local pass and a CI pass mean the same thing. On a clean Ubuntu machine:
