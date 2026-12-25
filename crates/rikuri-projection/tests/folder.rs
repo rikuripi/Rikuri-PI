@@ -1191,8 +1191,9 @@ fn a_page_moved_aside_that_was_changed_stays_and_is_named() {
     fs::write(&aside, "mine now").unwrap();
     let name = aside.file_name().unwrap().display().to_string();
     let shown = format!("../projection-work/{name}");
+    let shown = [shown];
     for _ in 0..2 {
-        assert_eq!(forgetting::forget(&w, &[1]), [shown.clone()]);
+        assert_eq!(forgetting::forget(&w, &[1]), shown);
     }
     assert_eq!(fs::read_to_string(&aside).unwrap(), "mine now");
     assert!(!w.at(CHAT).exists());
@@ -1316,4 +1317,15 @@ fn without_a_manifest_changed_pages_are_still_found() {
     w.build(&forgetting::pages("a"));
     fs::write(&w.aside()[0], "more tea").unwrap();
     assert_eq!(forgetting::forget(&w, &[1]), Vec::<String>::new());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_whose_name_is_not_text_may_hold_words() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut w = world();
+    w.build(&forgetting::pages("a"));
+    let name = std::ffi::OsStr::from_bytes(b"copy\xff.md");
+    fs::write(w.at("notes").join(name), "words of 1").unwrap();
+    assert_eq!(forgetting::forget(&w, &[1]), ["notes/copy\u{fffd}.md"]);
 }

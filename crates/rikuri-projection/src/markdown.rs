@@ -20,6 +20,8 @@ pub(crate) fn inline(text: &str) -> String {
                 out.push('\\');
                 out.push(c);
             }
+            // `name:: value` is a property to some plugins
+            ':' if out.ends_with(':') => out.push_str("\\:"),
             c => out.push(c),
         }
     }
@@ -136,6 +138,8 @@ pub(crate) fn property(text: &str) -> String {
     let quoted = serde_json::Value::from(text).to_string();
     // line breaks for YAML, though not for JSON
     quoted
+        // a template's command is one here too
+        .replace("<%", "\\u003c%")
         .replace('\u{85}', "\\u0085")
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029")
@@ -262,7 +266,7 @@ mod tests {
     fn words_are_never_markup() {
         assert_eq!(
             inline("![[x]] <img> `=1` #tag $a$ %%b%% a::b\n---"),
-            "\\!\\[\\[x\\]\\] \\<img\\> \\`\\=1\\` \\#tag \\$a\\$ \\%\\%b\\%\\% a::b ---"
+            "\\!\\[\\[x\\]\\] \\<img\\> \\`\\=1\\` \\#tag \\$a\\$ \\%\\%b\\%\\% a:\\:b ---"
         );
         assert_eq!(
             inline("a|b &amp; \\ {x} ~c~ ==d== e^f"),

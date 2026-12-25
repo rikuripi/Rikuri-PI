@@ -227,7 +227,7 @@ impl Tags {
         Tags { shared }
     }
 
-    fn short(id: &str) -> &str {
+    pub(crate) fn short(id: &str) -> &str {
         &id[id.len() - Tags::CHARS..]
     }
 

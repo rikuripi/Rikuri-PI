@@ -19,7 +19,7 @@ use rikuri_domain::{AnyId, DeletionUnitId, PrivacyClass};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{ProjectionError, at};
-use crate::pages::{FOLDERS, GENERATOR, Page};
+use crate::pages::{FOLDERS, GENERATOR, Page, Tags};
 
 /// Largest file that is taken for a page, changed or not.
 pub const MAX_PAGE_BYTES: usize = 32 * 1024 * 1024;
@@ -488,6 +488,7 @@ impl Folder {
         let mut manifest = manifest.unwrap_or_default();
         let before = manifest.clone();
         let is_gone = |b: &Base| b.record.is_some_and(|r| gone.contains(&r));
+        let traces = Traces::of(gone);
 
         for (path, texts) in &before.pages {
             if !texts.iter().any(is_gone) {
@@ -507,11 +508,12 @@ impl Folder {
                 remove_if_there(&file)?;
                 continue;
             }
-            let known = before.aside.get(&name).is_some_and(|a| is_gone(&a.base));
+            // one that nothing explains can be about anything
+            let its = before.aside.get(&name).is_none_or(|a| is_gone(&a.base));
             let Ok(Some(bytes)) = read_page(&file)? else {
                 continue;
             };
-            if !known && !names_any(&bytes, gone) {
+            if !its && !traces.are_in(&name, &bytes) {
                 continue;
             }
             if old_name(&name).is_some_and(|then| then == hash(&bytes)) {
@@ -533,10 +535,11 @@ impl Folder {
         Ok(left.into_iter().collect())
     }
 
-    /// The files that are not as Rikuri wrote them and name one of `gone`, as
-    /// its page did, or cannot be read: they may still hold its words. Folders
-    /// somebody made among the pages are looked through too, hidden files and
-    /// links are not.
+    /// The files that may still hold the words of one of `gone`: those that
+    /// are not as Rikuri wrote them and have its ID in them or in their name,
+    /// as its page did, those that cannot be read, and what was moved aside
+    /// and changed since if nothing says what it was. Folders somebody made
+    /// among the pages are looked through too, hidden files and links are not.
     pub fn left(&self, gone: &BTreeSet<AnyId>) -> Result<Vec<String>, ProjectionError> {
         let mut left = vec![];
         if gone.is_empty() {
@@ -547,10 +550,12 @@ impl Folder {
             let mut texts = manifest.pages.get(path).into_iter().flatten();
             texts.any(|t| t.text.as_bytes() == bytes)
         };
-        let mut look = |shown: String, file: &Path| -> Result<(), ProjectionError> {
+        let traces = Traces::of(gone);
+        let mut look = |shown: String, file: &Path, lost| -> Result<(), ProjectionError> {
             let may_hold = match read_page(file)? {
-                Ok(None) => false,
-                Ok(Some(bytes)) => !ours(&shown, &bytes) && names_any(&bytes, gone),
+                // a name that is not text cannot be looked up again
+                Ok(None) => shown.contains('\u{fffd}'),
+                Ok(Some(bytes)) => !ours(&shown, &bytes) && (lost || traces.are_in(&shown, &bytes)),
                 Err(_) => fs::symlink_metadata(file).is_ok_and(|m| m.is_file()),
             };
             left.extend(may_hold.then_some(shown));
@@ -563,13 +568,14 @@ impl Folder {
                 let file = self.pages().join(&path);
                 match fs::symlink_metadata(&file) {
                     Ok(meta) if meta.is_dir() => folders.push(format!("{path}/")),
-                    _ => look(path, &file)?,
+                    _ => look(path, &file, false)?,
                 }
             }
         }
         for name in names(&self.work())? {
             let file = self.work().join(&name);
-            look(format!("../{WORK}/{name}"), &file)?;
+            let lost = !manifest.aside.contains_key(&name) && !is_staged(&name);
+            look(format!("../{WORK}/{name}"), &file, lost)?;
         }
         Ok(left)
     }
@@ -914,15 +920,34 @@ fn contains(bytes: &[u8], text: &[u8]) -> bool {
     !text.is_empty() && bytes.windows(text.len()).any(|w| w == text)
 }
 
-/// Whether the ID of one of `records` is in `bytes`, as in a page's
-/// properties.
-fn names_any(bytes: &[u8], records: &BTreeSet<AnyId>) -> bool {
-    let ids: HashSet<String> = records.iter().map(AnyId::to_string).collect();
-    let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
-    bytes
-        .split(|b| !word(b))
-        .filter_map(|w| std::str::from_utf8(w).ok())
-        .any(|w| ids.contains(w))
+/// What tells a page of one of some records, wherever it is.
+struct Traces {
+    /// Their IDs, as in the properties of a page.
+    ids: HashSet<String>,
+    /// How the name of a page's file ends.
+    tags: HashSet<String>,
+}
+
+impl Traces {
+    fn of(records: &BTreeSet<AnyId>) -> Traces {
+        let ids: HashSet<String> = records.iter().map(AnyId::to_string).collect();
+        let mut tags = HashSet::new();
+        for (_, ulid) in ids.iter().filter_map(|id| id.split_once('_')) {
+            tags.insert(Tags::short(ulid).to_owned());
+            tags.insert(ulid.to_owned());
+        }
+        Traces { ids, tags }
+    }
+
+    fn are_in(&self, path: &str, bytes: &[u8]) -> bool {
+        let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+        let any = |bytes: &[u8], of: &HashSet<String>| {
+            let mut words = bytes.split(|b| !word(b));
+            words.any(|w| std::str::from_utf8(w).is_ok_and(|w| of.contains(w)))
+        };
+        let name = path.rsplit('/').next().unwrap_or(path);
+        any(name.as_bytes(), &self.tags) || any(bytes, &self.ids)
+    }
 }
 
 fn hash(bytes: &[u8]) -> String {

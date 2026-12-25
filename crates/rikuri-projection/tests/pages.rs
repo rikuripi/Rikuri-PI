@@ -795,12 +795,7 @@ fn no_plugin_finds_a_command_or_a_field_in_stored_words() {
     let w = world();
     let bad = "<%* bad() %> rating:: 5";
     let c = w.concept(bad, Normal);
-    let about = [c];
-    let new = NewClaim {
-        origin_node: Some(bad),
-        ..w.new_claim(bad, &about)
-    };
-    w.add(&new);
+    w.claim(bad, &[c], Normal);
     w.note(Some(bad), bad);
     let chat = w.source(CHAT, Some(bad), "", LocalOnly);
     w.say(&chat, None, User, None, bad);
