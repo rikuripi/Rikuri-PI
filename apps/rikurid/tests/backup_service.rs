@@ -1217,6 +1217,76 @@ fn what_rikuri_says_to_do_loses_no_folder() {
     }
 }
 
+/// Review of V1, I2: two of one name connected at once are one too many, also
+/// where the home cannot tell which is the copy.
+#[test]
+fn the_same_folder_cannot_be_in_two_places() {
+    for restored in [true, false] {
+        let w = world();
+        let k = open(&w.home());
+        let x = w.put(&k, "x");
+        drop(k);
+        let [second, copied] = ["second", "copied"].map(|n| w.dir.path().join(n));
+        fs::create_dir(&second).unwrap();
+        w.good(&["backup", second.to_str().unwrap()]);
+        if restored {
+            let a = w.backup();
+            w.wipe();
+            w.restore(&a);
+        }
+        copy(&second, &copied);
+        let record = second.join(RECORD);
+        // something else touched it
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o640)).unwrap();
+        for args in [&["backup"][..], &["backup", "--same"]] {
+            let args = [args, &[copied.to_str().unwrap()]].concat();
+            let said = w.refused(&args, "one of the two is a copy");
+            assert!(said.contains("second"), "{said}");
+        }
+        let k = open(&w.home());
+        let said = w.forget(&k, &x);
+        let behind = said["backups_behind"].to_string();
+        assert!(behind.contains("second"), "{restored}: {said}");
+        drop(k);
+        // the same place by another name is not another place
+        let link = w.dir.path().join("link");
+        symlink(&second, &link).unwrap();
+        w.good(&["backup", "--same", link.to_str().unwrap()]);
+        // with the copy as the only one there, the owner's word counts
+        fs::rename(&second, w.dir.path().join("away")).unwrap();
+        w.good(&["backup", "--same", copied.to_str().unwrap()]);
+        assert_eq!(component(&open(&w.home()))["state"], "healthy");
+    }
+}
+
+/// Review of V1, I3: what a folder was told is what its list says, also when
+/// the list could then not be written.
+#[test]
+fn a_folder_taken_for_the_same_was_told_what_it_lists() {
+    let w = world();
+    let k = open(&w.home());
+    let x = w.put(&k, "x");
+    drop(k);
+    w.backup();
+    let old = w.dir.path().join("old");
+    copy(&w.folder(), &old);
+    let k = open(&w.home());
+    let said = w.forget(&k, &x);
+    assert_eq!(said.get("backups_behind"), None, "{said}");
+    drop(k);
+    fs::rename(w.folder(), w.dir.path().join("away")).unwrap();
+    fs::create_dir(old.join("forgotten.tmp")).unwrap();
+    w.refused(
+        &["backup", "--same", old.to_str().unwrap()],
+        "no backup was made",
+    );
+    let health = component(&open(&w.home()));
+    assert_eq!(health["state"], "degraded", "{health}");
+    fs::remove_dir(old.join("forgotten.tmp")).unwrap();
+    w.good(&["backup", "--same", old.to_str().unwrap()]);
+    assert_eq!(component(&open(&w.home()))["state"], "healthy");
+}
+
 /// Review of V1, P1: a record that cannot be trusted still names the folders.
 #[test]
 fn a_restore_without_a_trusted_list_knows_the_folders_it_names() {
