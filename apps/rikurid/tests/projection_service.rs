@@ -106,6 +106,31 @@ mod support {
         pub fn pages(&self) -> PathBuf {
             self.home().join("knowledge/projection")
         }
+        /// A chat with one message, both with `words`.
+        pub fn chat(&self, words: &str) -> Value {
+            let chat = ok(self.write(
+                command::SOURCE_CAPTURE,
+                json!({"kind": "chatgpt_conversation", "text": "{}",
+                       "title": format!("On {words}")}),
+            ));
+            ok(self.write(
+                command::MESSAGE_ADD,
+                json!({"conversation_id": chat["conversation_id"], "role": "user",
+                       "source_version_id": chat["source_version_id"],
+                       "text": format!("What of {words}?")}),
+            ));
+            chat
+        }
+        pub fn note(&self, title: &str, words: &str) -> Value {
+            let params = json!({"kind": "markdown_note", "text": words, "title": title});
+            ok(self.write(command::SOURCE_CAPTURE, params))
+        }
+        /// The one page in `folder`.
+        pub fn only(&self, folder: &str) -> PathBuf {
+            let all: Vec<_> = fs::read_dir(self.pages().join(folder)).unwrap().collect();
+            assert_eq!(all.len(), 1);
+            all[0].as_ref().unwrap().path()
+        }
         /// The page whose name starts with `name`.
         pub fn page(&self, name: &str) -> PathBuf {
             let concepts = fs::read_dir(self.pages().join("concepts")).unwrap();
@@ -124,18 +149,20 @@ mod support {
             let problems = self.k().check_consistency().problems;
             assert!(problems.is_empty(), "{problems:?}");
         }
-        /// The files under the home that hold `words`.
+        /// The files under the home that hold `words`, in their name too.
         pub fn holding(&self, words: &str) -> Vec<PathBuf> {
             let (mut found, mut dirs) = (vec![], vec![self.home()]);
             while let Some(dir) = dirs.pop() {
                 for entry in fs::read_dir(dir).unwrap() {
                     let path = entry.unwrap().path();
+                    let name = path.file_name().unwrap().to_str().unwrap();
                     if path.is_dir() {
                         dirs.push(path);
-                    } else if fs::read(&path)
-                        .unwrap()
-                        .windows(words.len())
-                        .any(|w| w == words.as_bytes())
+                    } else if name.contains(words)
+                        || fs::read(&path)
+                            .unwrap()
+                            .windows(words.len())
+                            .any(|w| w == words.as_bytes())
                     {
                         found.push(path);
                     }
@@ -265,7 +292,7 @@ fn an_edit_is_kept_before_its_page_is_replaced() {
     assert_eq!(shown["text"], MINE);
     assert_eq!(shown["base"]["text"], json!(before));
     assert_eq!(shown["base"]["sources"], json!([tea]));
-    assert_eq!(shown["base"]["generator"], "rikuri-projection/1");
+    assert_eq!(shown["base"]["generator"], "rikuri-projection/2");
     let kept = w.events();
     assert_eq!(kept.len(), events + 1);
     let event = kept.last().unwrap();
@@ -831,4 +858,188 @@ fn a_forgotten_edit_is_looked_for_whatever_the_manifest_says() {
         assert_eq!(w.component()["state"], state, "{name}");
         assert!(w.pages().join("shopping.md").exists());
     }
+}
+
+#[test]
+fn chats_and_notes_are_pages_too() {
+    let w = world();
+    let chat = w.chat("oolong 烏龍");
+    let note = w.note("Harbour", "- ships\n- gulls");
+    let secret = json!({"kind": "markdown_note", "text": "under the oak", "title": "Gold",
+                        "privacy_class": "secret"});
+    ok(w.write(command::SOURCE_CAPTURE, secret));
+    assert_eq!(w.status()["outdated"], 3);
+    let events = w.events();
+    let r = w.build();
+    assert_eq!(
+        (&r["written"], &r["withheld_as_secret"]),
+        (&json!(3), &json!(1)),
+        "{r}"
+    );
+    let page = fs::read_to_string(w.only("chats")).unwrap();
+    assert!(page.contains(&format!("\nid: {}\n", chat["source_id"].as_str().unwrap())));
+    assert!(page.contains("\n# On oolong 烏龍\n") && page.contains("\n> What of oolong 烏龍?\n"));
+    let page = fs::read_to_string(w.only("notes")).unwrap();
+    assert!(page.contains(&format!("\nid: {}\n", note["source_id"].as_str().unwrap())));
+    assert!(page.contains("\n> \\- ships\\\n> \\- gulls\n"), "{page}");
+    assert_eq!(w.holding("oak"), Vec::<PathBuf>::new());
+    assert_eq!(w.events(), events, "building pages changed the ledger");
+    assert_eq!(w.build()["unchanged"], 3);
+    w.assert_consistent();
+}
+
+/// T01.09 and T01.16: with a chat goes its page, the copy of it that was
+/// moved aside, and what the owner changed on it; and nothing else.
+#[test]
+fn a_forgotten_chat_is_gone_everywhere() {
+    let mut w = world();
+    let chat = w.chat(WORDS);
+    let note = w.note("Harbour", "ships");
+    w.build();
+    for (folder, words) in [("chats", MINE), ("chats", "just mine"), ("notes", "gulls")] {
+        fs::write(w.only(folder), words).unwrap();
+        assert_eq!(w.build()["edits_kept"], 1);
+    }
+    w.build();
+    // kept before, by a build that was stopped before it replaced the page
+    fs::write(w.only("chats"), "just mine").unwrap();
+    let events = w.events().len();
+
+    let unit = &chat["deletion_unit_id"];
+    let r = ok(w.write(command::CONTENT_FORGET, json!({"deletion_unit_id": unit})));
+    assert_eq!(
+        (&r["erased"], &r["edits_forgotten"], &r["still_in"]),
+        (&json!(true), &json!(2), &Value::Null),
+        "{r}"
+    );
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    assert_eq!(w.holding("just mine"), Vec::<PathBuf>::new());
+    assert_eq!(w.component()["state"], "healthy");
+    let now = w.events();
+    let [event] = &now[events..] else {
+        panic!("one event")
+    };
+    // the chat's title, original and message; and of each edit two texts
+    assert_eq!(
+        (&r["items"], &event["metadata"]),
+        (&json!(7), &json!({"items": 7}))
+    );
+    let units = event["subject_ids"].as_array().unwrap();
+    assert_eq!((units.len(), &units[0]), (3, unit));
+    let kept: Vec<_> = w
+        .edits()
+        .iter()
+        .map(|e| (e["page"].clone(), e["forgotten"].clone()))
+        .collect();
+    let (chat, note) = (chat["source_id"].clone(), note["source_id"].clone());
+    let expected = [
+        (note, json!(false)),
+        (chat.clone(), json!(true)),
+        (chat, json!(true)),
+    ];
+    assert_eq!(kept, expected);
+    // the rest is as it was, but for the index: there are no chats left
+    let r = w.build();
+    let counts = ["unchanged", "written", "removed", "edits_kept"].map(|c| r[c].clone());
+    assert_eq!(json!(counts), json!([1, 1, 0, 0]), "{r}");
+    w.assert_consistent();
+    w.restart(Box::new(NoCrash), |_| ());
+    w.assert_consistent();
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+}
+
+/// Cut short after it committed: a start finishes it, or the next build.
+#[test]
+fn a_forgotten_chat_leaves_the_folder_at_the_next_start() {
+    let mut w = world();
+    w.restart(Box::new(AtForget), |_| ());
+    let chat = w.chat(WORDS);
+    w.build();
+    let unit = json!({"deletion_unit_id": chat["deletion_unit_id"]});
+    assert!(w.write(command::CONTENT_FORGET, unit).error.is_some());
+    assert_eq!(w.holding(WORDS).len(), 2, "the page and the manifest");
+    let folder = w.home().join("knowledge");
+    let copy = w.dir.path().join("copy");
+    assert!(
+        std::process::Command::new("cp")
+            .arg("-a")
+            .args([&folder, &copy])
+            .status()
+            .unwrap()
+            .success()
+    );
+    w.restart(Box::new(NoCrash), |_| ());
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    assert_eq!(w.component()["state"], "healthy");
+
+    // as when the start could not
+    fs::remove_dir_all(&folder).unwrap();
+    fs::rename(&copy, &folder).unwrap();
+    assert_eq!(w.holding(WORDS).len(), 2);
+    let r = w.build();
+    assert_eq!((&r["edits_kept"], &r["unchanged"]), (&json!(0), &json!(0)));
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_start_that_cannot_finish_a_forget_says_so() {
+    let mut w = world();
+    let chat = w.chat(WORDS);
+    w.build();
+    let manifest = w.home().join("knowledge/projection.json");
+    w.restart(Box::new(AtForget), |_| ());
+    let unit = json!({"deletion_unit_id": chat["deletion_unit_id"]});
+    assert!(w.write(command::CONTENT_FORGET, unit).error.is_some());
+    w.restart(Box::new(NoCrash), |_| {
+        fs::remove_file(&manifest).unwrap();
+        fs::create_dir(&manifest).unwrap();
+    });
+    let c = w.component();
+    assert_eq!(c["state"], "degraded", "{c}");
+    assert!(!c.to_string().contains("projection.json"), "{c}");
+}
+
+/// A page the owner changed is theirs. It stays, the answer names it and does
+/// not say it is erased, and so does every build until it is gone.
+#[test]
+fn a_changed_page_of_a_forgotten_chat_stays_and_is_named() {
+    let mut w = world();
+    let chat = w.chat(WORDS);
+    w.build();
+    let page = w.only("chats");
+    let mine = format!("{}\nand mine\n", fs::read_to_string(&page).unwrap());
+    fs::write(&page, &mine).unwrap();
+    let path = format!("chats/{}", page.file_name().unwrap().to_str().unwrap());
+    let forget = Request::new(
+        command::CONTENT_FORGET,
+        json!({"deletion_unit_id": chat["deletion_unit_id"]}),
+    )
+    .with_idempotency_key("forget-a-chat");
+    let r = ok(w.k().handle(&forget));
+    assert_eq!(r["erased"], false);
+    assert_eq!(r["still_in"], json!({"count": 1, "first": [path]}));
+    assert_eq!(fs::read_to_string(&page).unwrap(), mine);
+    assert_eq!(w.holding(WORDS), [page.clone()]);
+    for restart in [false, true] {
+        if restart {
+            w.restart(Box::new(NoCrash), |_| ());
+        }
+        let c = w.component();
+        assert_eq!(c["state"], "degraded", "{c}");
+        assert!(!c.to_string().contains(WORDS), "{c}");
+    }
+    for answer in [w.status(), w.build(), w.build()] {
+        assert_eq!(answer["blocked"]["count"], 1, "{answer}");
+        assert_eq!(answer["blocked"]["first"][0]["path"], json!(path));
+        assert_eq!(answer["unknown"]["count"], 0, "{answer}");
+    }
+    assert_eq!(w.component()["state"], "degraded");
+    assert_eq!(w.edits().len(), 0, "kept nothing that was forgotten");
+    assert_eq!(fs::read_to_string(&page).unwrap(), mine);
+    fs::remove_file(&page).unwrap();
+    let r = ok(w.k().handle(&forget));
+    assert_eq!((&r["erased"], &r["still_in"]), (&json!(true), &Value::Null));
+    assert_eq!(w.build()["blocked"]["count"], 0);
+    assert_eq!(w.component()["state"], "healthy");
+    w.assert_consistent();
 }

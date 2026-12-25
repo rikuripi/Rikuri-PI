@@ -229,3 +229,110 @@ fn texts_that_are_not_what_was_found_are_refused() {
     w.refused("is not stored");
     w.works();
 }
+
+fn keyed(k: &Kernel, cmd: &str, params: Value, key: &str) -> Response {
+    k.handle(&Request::new(cmd, params).with_idempotency_key(key))
+}
+
+/// A note whose page the owner rewrote, and the edit kept.
+fn noted() -> (World, Value) {
+    let mut w = world();
+    w.works();
+    let note = json!({"kind": "markdown_note", "text": "ships", "title": "Harbour"});
+    let note = ok(keyed(&w.k, command::SOURCE_CAPTURE, note, "keep-note"));
+    build(&w.k);
+    let notes = w._dir.path().join("home/knowledge/projection/notes");
+    let mut all = std::fs::read_dir(notes).expect("the folder");
+    w.page = all.next().expect("a page").expect("an entry").path();
+    std::fs::write(&w.page, MINE).expect("edited");
+    (w, note)
+}
+
+/// Forgetting a note forgets the kept edits of its page in the same
+/// transaction: one that is left out, or done wrong, is refused with the
+/// whole.
+#[test]
+fn a_forget_that_leaves_an_edit_is_refused() {
+    let (w, note) = noted();
+    w.works();
+    let forget = |key: &str| {
+        let unit = json!({"deletion_unit_id": note["deletion_unit_id"]});
+        keyed(&w.k, command::CONTENT_FORGET, unit, key)
+    };
+    type Change = Box<dyn Fn(&Tx<'_>, &mut Planned)>;
+    let sql = |sql: &'static str| -> Change {
+        Box::new(move |tx, _| {
+            tx.execute(sql, []).expect("planted");
+        })
+    };
+    let cases: Vec<(Change, &str)> = vec![
+        (
+            Box::new(|_, p| p.events[0].subject_ids.truncate(1)),
+            "in: subject_ids",
+        ),
+        (
+            Box::new(|_, p| {
+                p.events[0].metadata.insert("items".into(), json!(1));
+            }),
+            "in: metadata",
+        ),
+        (Box::new(|_, p| p.result["items"] = json!(1)), "in: items"),
+        (
+            Box::new(|_, p| p.result["edits_forgotten"] = json!(0)),
+            "in: edits_forgotten",
+        ),
+        (
+            sql(
+                "UPDATE content_unit SET purged_at_ms = 7 WHERE deletion_unit_id =
+                 (SELECT deletion_unit_id FROM objects WHERE kind = 'pedit'
+                  ORDER BY id DESC LIMIT 1)",
+            ),
+            "in: purged_at",
+        ),
+    ];
+    for (n, (change, reason)) in cases.into_iter().enumerate() {
+        plant::alter(move |tx: &Tx<'_>, p| change(tx, p));
+        let before = snapshot(&w.k);
+        let r = forget(&format!("refused-{n}"));
+        plant::clear();
+        let why = r.error.expect(reason).message;
+        assert!(why.contains(reason), "expected {reason:?} in {why:?}");
+        assert!(snapshot(&w.k) == before, "{reason}: something was promoted");
+    }
+    let done = ok(forget("keep-forget"));
+    assert_eq!(done["edits_forgotten"], 1);
+    let problems = w.k.check_consistency().problems;
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+/// A build that looked before a forget and finds a changed page after it
+/// keeps nothing of what was forgotten.
+#[test]
+fn an_edit_of_what_was_forgotten_meanwhile_is_not_kept() {
+    let (w, note) = noted();
+    let source = note["source_id"].as_str().expect("an ID").parse();
+    let source: rikuri_domain::SourceId = source.expect("a source");
+    let base = rikuri_projection::Base {
+        generator: rikuri_projection::GENERATOR.into(),
+        record: Some(source.into()),
+        sources: vec![source.into()],
+        units: vec![],
+        privacy_class: PrivacyClass::LocalOnly,
+        blake3: String::new(),
+        text: "ships".into(),
+    };
+    let edit = |text| rikuri_projection::Edit {
+        path: "notes/Harbour.md",
+        text,
+        base: &base,
+    };
+    assert!(w.k.keep_edit(&edit("one")).is_ok());
+    let unit = json!({"deletion_unit_id": note["deletion_unit_id"]});
+    ok(keyed(&w.k, command::CONTENT_FORGET, unit, "keep-forget"));
+    let before = snapshot(&w.k);
+    match w.k.keep_edit(&edit("two")) {
+        Err(super::Fail::Api(e)) => assert!(e.message.contains("was forgotten"), "{e:?}"),
+        _ => panic!("it was kept"),
+    }
+    assert!(snapshot(&w.k) == before);
+}

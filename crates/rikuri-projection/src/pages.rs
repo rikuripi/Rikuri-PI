@@ -1,22 +1,26 @@
 //! What the pages say: one for each concept that stands for itself, one for
-//! each claim, and an index.
+//! each claim, one for each chat and note (`sources.rs`), and an index.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rikuri_domain::{AnyId, ClaimId, ConceptId, DeletionUnitId, PrivacyClass, SpaceId};
 use rikuri_knowledge::{
-    self as knowledge, Claim, ClaimStatus, Concept, KnowledgeError, Node, Relation, RelationStatus,
-    SpaceScope,
+    self as knowledge, Claim, ClaimStatus, Concept, Node, Relation, RelationStatus,
 };
-use rikuri_storage::Tx;
+use rikuri_sources::Reader;
 
+use crate::error::ProjectionError;
 use crate::markdown::{excerpt, file_name, inline, link, property, quote, time};
 
 /// Which rules wrote a page. A change to what pages look like is a new one.
-pub const GENERATOR: &str = "rikuri-projection/1";
+pub const GENERATOR: &str = "rikuri-projection/2";
 
 pub(crate) const CONCEPTS: &str = "concepts";
 pub(crate) const CLAIMS: &str = "claims";
+pub(crate) const CHATS: &str = "chats";
+pub(crate) const NOTES: &str = "notes";
+/// The folders pages are in, besides the top.
+pub(crate) const FOLDERS: [&str; 4] = [CONCEPTS, CLAIMS, CHATS, NOTES];
 const INDEX: &str = "Index.md";
 
 const FOOTER: &str = "*Written by Rikuri from its records. A change made here is kept aside \
@@ -29,7 +33,7 @@ pub struct Page {
     /// Its place in the folder, with `/`.
     pub path: String,
     pub text: String,
-    /// The concept or claim it is about; none for the index.
+    /// The concept, claim, chat or note it is about; none for the index.
     pub record: Option<AnyId>,
     /// Everything whose words are on it.
     pub sources: Vec<AnyId>,
@@ -43,7 +47,8 @@ pub struct Page {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rendered {
     pub pages: Vec<Page>,
-    /// Concepts and claims that have no page because they are secret.
+    /// Concepts, claims, chats and notes that have no page because they are
+    /// secret.
     pub withheld: usize,
 }
 
@@ -56,7 +61,7 @@ struct Subject {
 
 /// The records a text is made from, and how private that makes it.
 #[derive(Clone)]
-struct MadeFrom {
+pub(crate) struct MadeFrom {
     ids: BTreeSet<AnyId>,
     units: BTreeSet<DeletionUnitId>,
     class: PrivacyClass,
@@ -71,7 +76,7 @@ impl MadeFrom {
         }
     }
 
-    fn of(id: AnyId, unit: Option<DeletionUnitId>, class: PrivacyClass) -> MadeFrom {
+    pub(crate) fn of(id: AnyId, unit: Option<DeletionUnitId>, class: PrivacyClass) -> MadeFrom {
         MadeFrom {
             ids: BTreeSet::from([id]),
             units: unit.into_iter().collect(),
@@ -96,9 +101,10 @@ struct Whole {
     names: Vec<String>,
 }
 
-/// Writes the pages of `space`, which must be in the scope: outside it there
-/// is nothing.
-pub fn render(tx: &Tx<'_>, scope: &SpaceScope, space: SpaceId) -> Result<Rendered, KnowledgeError> {
+/// Writes the pages of `space`, which must be in the reader's scope: outside
+/// it there is nothing.
+pub fn render(reader: &Reader<'_, '_>, space: SpaceId) -> Result<Rendered, ProjectionError> {
+    let (tx, scope) = (reader.tx, reader.scope);
     let mut concepts = knowledge::list_concepts(tx, scope, u32::MAX)?;
     concepts.retain(|c| c.space_id == space);
     let mut claims = knowledge::list_claims(tx, scope, u32::MAX)?;
@@ -148,7 +154,7 @@ pub fn render(tx: &Tx<'_>, scope: &SpaceScope, space: SpaceId) -> Result<Rendere
         }
     }
 
-    let tags = Tags::of(made.keys().copied());
+    let tags = Tags::of(made.keys().map(ulid));
     let mut site = Site {
         stands,
         subjects: BTreeMap::new(),
@@ -164,7 +170,11 @@ pub fn render(tx: &Tx<'_>, scope: &SpaceScope, space: SpaceId) -> Result<Rendere
                 None => continue,
             },
         };
-        let path = format!("{folder}/{} {}.md", file_name(&label), tags.of_node(node));
+        let path = format!(
+            "{folder}/{} {}.md",
+            file_name(&label),
+            tags.tag(ulid(&node))
+        );
         let subject = Subject {
             label,
             path,
@@ -186,24 +196,30 @@ pub fn render(tx: &Tx<'_>, scope: &SpaceScope, space: SpaceId) -> Result<Rendere
         let earlier = superseded_by.remove(&claim.id).unwrap_or_default();
         pages.extend(site.claim(node, claim, &earlier, &relations));
     }
-    let withheld = site.subjects.len() - pages.len();
-    pages.push(site.index(&claims, withheld));
+    let given = crate::sources::render(reader, space)?;
+    let withheld = site.subjects.len() - pages.len() + given.withheld;
+    let has = |folder: &str| given.pages.iter().any(|p| p.path.starts_with(folder));
+    let folders: Vec<&str> = [CHATS, NOTES].into_iter().filter(|f| has(f)).collect();
+    let index = site.index(&claims, &folders, withheld);
+    pages.extend(given.pages);
+    pages.push(index);
     Ok(Rendered { pages, withheld })
 }
 
 /// The end of an ID, which tells pages of the same name apart: the last
 /// characters, or all of it where two records share those.
-struct Tags {
+pub(crate) struct Tags {
     shared: HashSet<String>,
 }
 
 impl Tags {
     const CHARS: usize = 6;
 
-    fn of(nodes: impl Iterator<Item = Node>) -> Tags {
+    /// For records with these ULIDs.
+    pub(crate) fn of(ids: impl Iterator<Item = String>) -> Tags {
         let (mut seen, mut shared) = (HashSet::new(), HashSet::new());
-        for node in nodes {
-            let tag = Tags::short(node);
+        for id in ids {
+            let tag = Tags::short(&id).to_owned();
             if !seen.insert(tag.clone()) {
                 shared.insert(tag);
             }
@@ -211,24 +227,23 @@ impl Tags {
         Tags { shared }
     }
 
-    fn whole(node: Node) -> String {
-        match node {
-            Node::Concept(id) => id.ulid().to_string(),
-            Node::Claim(id) => id.ulid().to_string(),
-        }
+    fn short(id: &str) -> &str {
+        &id[id.len() - Tags::CHARS..]
     }
 
-    fn short(node: Node) -> String {
-        let id = Tags::whole(node);
-        id[id.len() - Tags::CHARS..].to_owned()
-    }
-
-    fn of_node(&self, node: Node) -> String {
-        let tag = Tags::short(node);
-        match self.shared.contains(&tag) {
-            true => Tags::whole(node),
-            false => tag,
+    pub(crate) fn tag(&self, id: String) -> String {
+        let tag = Tags::short(&id);
+        match self.shared.contains(tag) {
+            true => id,
+            false => tag.to_owned(),
         }
+    }
+}
+
+fn ulid(node: &Node) -> String {
+    match node {
+        Node::Concept(id) => id.ulid().to_string(),
+        Node::Claim(id) => id.ulid().to_string(),
     }
 }
 
@@ -337,28 +352,40 @@ impl<'a> Draft<'a> {
     }
 
     fn page(self, path: String, record: Option<AnyId>, properties: &[(&str, String)]) -> Page {
-        let mut text = "---\n".to_owned();
-        for (name, value) in properties {
-            text.push_str(&format!("{name}: {value}\n"));
-        }
-        let class = self.made_from.class;
-        text.push_str(&format!(
-            "privacy: {class}\ngenerator: {GENERATOR}\n---\n\n{}\n",
-            self.body
-        ));
-        if self.withheld {
-            text.push_str(WITHHELD);
-            text.push('\n');
-        }
-        text.push_str(FOOTER);
-        Page {
-            path,
-            text,
-            record,
-            sources: self.made_from.ids.into_iter().collect(),
-            units: self.made_from.units.into_iter().collect(),
-            privacy_class: class,
-        }
+        let (body, withheld) = (self.body, self.withheld);
+        page(path, record, properties, body, withheld, self.made_from)
+    }
+}
+
+/// The page with this `body` between its properties and the footer.
+pub(crate) fn page(
+    path: String,
+    record: Option<AnyId>,
+    properties: &[(&str, String)],
+    body: String,
+    withheld: bool,
+    made_from: MadeFrom,
+) -> Page {
+    let mut text = "---\n".to_owned();
+    for (name, value) in properties {
+        text.push_str(&format!("{name}: {value}\n"));
+    }
+    let class = made_from.class;
+    text.push_str(&format!(
+        "privacy: {class}\ngenerator: {GENERATOR}\n---\n\n{body}\n"
+    ));
+    if withheld {
+        text.push_str(WITHHELD);
+        text.push('\n');
+    }
+    text.push_str(FOOTER);
+    Page {
+        path,
+        text,
+        record,
+        sources: made_from.ids.into_iter().collect(),
+        units: made_from.units.into_iter().collect(),
+        privacy_class: class,
     }
 }
 
@@ -448,7 +475,7 @@ impl Site {
         Some(draft.page(subject.path.clone(), Some(c.id.into()), &properties))
     }
 
-    fn index(&self, claims: &[Claim], withheld: usize) -> Page {
+    fn index(&self, claims: &[Claim], folders: &[&str], withheld: usize) -> Page {
         let mut draft = Draft::new(self, "", MadeFrom::nothing());
         draft.body = "# What Rikuri knows\n".into();
         let mut concepts: Vec<(&Node, &Subject)> = self
@@ -467,6 +494,11 @@ impl Site {
         let others = claims.iter().filter(|c| !c.subjects.iter().any(shown));
         let others = draft.claims(others);
         draft.section("Other claims", others);
+        // no title: each is on its own page only, and goes when that goes
+        let folders = folders
+            .iter()
+            .map(|f| format!("in the folder `{f}`, one page each"));
+        draft.section("Chats and notes", folders.collect());
         draft.withheld = withheld > 0;
         draft.page(INDEX.into(), None, &[("kind", "index".into())])
     }

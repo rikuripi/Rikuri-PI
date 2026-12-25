@@ -1,7 +1,7 @@
 [package]
 name = "rikuri-projection"
 version = "0.1.0"
-description = "Rikuri Pi's knowledge as generated Markdown pages, replaced without losing an edit"
+description = "Rikuri Pi's knowledge, chats and notes as generated Markdown pages, replaced without losing an edit"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
@@ -10,12 +10,14 @@ publish.workspace = true
 blake3.workspace = true
 rikuri-domain.workspace = true
 rikuri-knowledge.workspace = true
+rikuri-sources.workspace = true
 rikuri-storage.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+rikuri-content.workspace = true
 proptest.workspace = true
 rikuri-testkit.workspace = true
 tempfile.workspace = true

@@ -28,21 +28,97 @@ pub(crate) fn inline(text: &str) -> String {
 
 /// `text` as a quotation, line by line.
 pub(crate) fn quote(text: &str) -> String {
-    let lines: Vec<&str> = text.split(is_line_break).map(str::trim).collect();
+    let lines: Vec<String> = text
+        .split(is_line_break)
+        .map(|l| start_of_line(&inline(l.trim())))
+        .collect();
     let mut out = String::new();
+    push_quoted(&mut out, &lines);
+    out
+}
+
+/// A quotation of `lines`, each on a line of its own.
+fn push_quoted(out: &mut String, lines: &[String]) {
     for (i, line) in lines.iter().enumerate() {
         let next = lines.get(i + 1).is_some_and(|n| !n.is_empty());
         out.push('>');
         if !line.is_empty() {
             out.push(' ');
-            out.push_str(&start_of_line(&inline(line)));
+            out.push_str(line);
             if next {
                 out.push('\\'); // a line break
             }
         }
         out.push('\n');
     }
+}
+
+/// `text`, a whole message or note, as a quotation that keeps its layout:
+/// the indentation of each line, and its code blocks as code.
+pub(crate) fn original(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    let lines: Vec<&str> = text.split(is_line_break).collect();
+    let mut out = String::new();
+    let mut prose = vec![];
+    let mut at = 0;
+    while at < lines.len() {
+        let (code, used) = code_block(&lines[at..]).unwrap_or((vec![], 1));
+        // a template's command is one inside code too
+        if used == 1 || code.iter().any(|l| l.contains("<%")) {
+            prose.extend(lines[at..at + used].iter().map(|l| indented(l)));
+        } else {
+            push_quoted(&mut out, &prose);
+            prose.clear();
+            // a fence nothing in the code can close
+            let runs = code.iter().flat_map(|l| l.split(|c| c != '`'));
+            let fence = "`".repeat(runs.map(str::len).max().unwrap_or(0).max(2) + 1);
+            for line in [&[fence.as_str()], &code[..], &[fence.as_str()]].concat() {
+                out.push_str(&format!("> {line}\n"));
+            }
+        }
+        at += used;
+    }
+    push_quoted(&mut out, &prose);
     out
+}
+
+/// A line of words, with its indentation as spaces Markdown does not take
+/// away.
+fn indented(line: &str) -> String {
+    let words = line.trim();
+    if words.is_empty() {
+        return String::new();
+    }
+    let mut shown = String::new();
+    for c in line.chars().take_while(|c| c.is_whitespace()) {
+        shown.push_str(if c == '\t' {
+            "\u{a0}\u{a0}\u{a0}\u{a0}"
+        } else {
+            "\u{a0}"
+        });
+    }
+    shown + &start_of_line(&inline(words))
+}
+
+/// The code of the block that `lines` start with, without its fences, and how
+/// many lines it takes up with them; none if they start with something else.
+/// What the code is written in is not repeated: a plugin could act on it.
+fn code_block<'a>(lines: &[&'a str]) -> Option<(Vec<&'a str>, usize)> {
+    let open = lines.first()?.trim_start();
+    let mark = open.chars().next().filter(|c| "`~".contains(*c))?;
+    let width = |line: &str| line.chars().take_while(|c| *c == mark).count();
+    let opened = width(open);
+    if opened < 3 || open[opened..].contains('`') {
+        return None;
+    }
+    let is_end = |line: &&str| {
+        let line = line.trim();
+        width(line) >= opened && width(line) == line.len()
+    };
+    let rest = &lines[1..];
+    let end = rest.iter().position(is_end);
+    let code = &rest[..end.unwrap_or(rest.len())];
+    Some((code.to_vec(), 1 + code.len() + usize::from(end.is_some())))
 }
 
 /// What makes a list or a rule only at the start of a line.

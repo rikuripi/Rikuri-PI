@@ -93,7 +93,8 @@ enum Command {
         #[arg(long, default_value_t = 20)]
         limit: u32,
     },
-    /// What Rikuri knows as linked Markdown pages, in HOME/knowledge/projection.
+    /// What Rikuri knows, your chats and your notes as plain Markdown pages, in
+    /// HOME/knowledge/projection.
     #[command(subcommand)]
     Projection(ProjectionCommand),
     /// Import an export: all of its chats or notes, or none.

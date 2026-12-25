@@ -3,11 +3,14 @@
 use std::path::Path;
 
 use rikuri_knowledge::KnowledgeError;
+use rikuri_sources::SourceError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectionError {
     #[error(transparent)]
     Knowledge(#[from] KnowledgeError),
+    #[error(transparent)]
+    Sources(#[from] SourceError),
     #[error("{path}: {source}")]
     Io {
         path: String,

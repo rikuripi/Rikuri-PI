@@ -10,7 +10,7 @@
 //!
 //! A stop at any point leaves a state from which the next build goes on.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use rikuri_domain::{AnyId, DeletionUnitId, PrivacyClass};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{ProjectionError, at};
-use crate::pages::{CLAIMS, CONCEPTS, GENERATOR, Page};
+use crate::pages::{FOLDERS, GENERATOR, Page};
 
 /// Largest file that is taken for a page, changed or not.
 pub const MAX_PAGE_BYTES: usize = 32 * 1024 * 1024;
@@ -273,14 +273,11 @@ impl Folder {
         keep: &mut Keep<'_>,
         watch: &mut Watch<'_>,
     ) -> Result<Report, ProjectionError> {
-        for dir in [
-            self.root.clone(),
-            self.work(),
-            self.pages(),
-            self.pages().join(CONCEPTS),
-            self.pages().join(CLAIMS),
-        ] {
+        for dir in [self.root.clone(), self.work(), self.pages()] {
             own_dir(&dir)?;
+        }
+        for folder in FOLDERS {
+            own_dir(&self.pages().join(folder))?;
         }
         let (before, history_lost) = self.manifest()?;
         let mut before = before.unwrap_or_default();
@@ -334,7 +331,7 @@ impl Folder {
                 }
             };
             let there = there.map(|(text, base)| There {
-                aside: self.free_name(&text, &after),
+                aside: self.free_name(text.as_bytes(), &after),
                 text,
                 base,
             });
@@ -384,12 +381,9 @@ impl Folder {
                 }
             }
         }
-        for dir in [
-            self.pages(),
-            self.pages().join(CONCEPTS),
-            self.pages().join(CLAIMS),
-        ] {
-            sync_dir(&dir)?;
+        sync_dir(&self.pages())?;
+        for folder in FOLDERS {
+            sync_dir(&self.pages().join(folder))?;
         }
         if after != during || !self.root.join(MANIFEST).exists() {
             self.save(&after, watch)?;
@@ -440,23 +434,144 @@ impl Folder {
         text: &str,
         watch: &mut Watch<'_>,
     ) -> Result<(), ProjectionError> {
-        let manifest = self.manifest()?.0.unwrap_or_default();
-        let page = self.pages().join(path);
-        let is_it = |found: Option<Vec<u8>>| found.is_some_and(|b| b == text.as_bytes());
-        if !is_page_path(path) || !read_page(&page)?.is_ok_and(is_it) {
-            return Ok(());
+        if is_page_path(path) {
+            let manifest = self.manifest()?.0.unwrap_or_default();
+            self.take(path, &|bytes| bytes == text.as_bytes(), &manifest, watch)?;
         }
+        Ok(())
+    }
+
+    /// Removes the page at `path` if `is_it`. Whether nothing is there now.
+    fn take(
+        &self,
+        path: &str,
+        is_it: &dyn Fn(&[u8]) -> bool,
+        manifest: &Manifest,
+        watch: &mut Watch<'_>,
+    ) -> Result<bool, ProjectionError> {
+        let page = self.pages().join(path);
+        let bytes = match read_page(&page)? {
+            Ok(None) => return Ok(true),
+            Ok(Some(bytes)) if is_it(&bytes) => bytes,
+            _ => return Ok(false),
+        };
         // as when it is replaced: moved, and looked at again there
-        let aside = self.work().join(self.free_name(text, &manifest));
+        let aside = self.work().join(self.free_name(&bytes, manifest));
         watch(Step::Move, &page).map_err(at(&page))?;
         fs::rename(&page, &aside).map_err(at(&page))?;
         watch(Step::Compare, &aside).map_err(at(&aside))?;
-        if !read_page(&aside)?.is_ok_and(is_it) && fs::hard_link(&aside, &page).is_err() {
-            return Ok(()); // both stay
+        let same = matches!(read_page(&aside)?, Ok(Some(b)) if is_it(&b));
+        if !same && fs::hard_link(&aside, &page).is_err() {
+            return Ok(false); // both stay
         }
         remove_if_there(&aside)?;
         sync_dir(&self.work())?;
-        page.parent().map_or(Ok(()), sync_dir)
+        page.parent().map_or(Ok(()), sync_dir)?;
+        Ok(same)
+    }
+
+    /// Removes the pages about the records in `gone`, which were forgotten,
+    /// with every copy of ours: moved aside, half written, or in the
+    /// manifest. What somebody changed stays, and is named in the answer with
+    /// every other file that [`Folder::left`] names. It can be stopped and
+    /// repeated at any point.
+    pub fn forget_records(
+        &self,
+        gone: &BTreeSet<AnyId>,
+        watch: &mut Watch<'_>,
+    ) -> Result<Vec<String>, ProjectionError> {
+        if gone.is_empty() || !self.root.exists() {
+            return Ok(vec![]);
+        }
+        let mut left = BTreeSet::new();
+        let (manifest, lost) = self.manifest()?;
+        let mut manifest = manifest.unwrap_or_default();
+        let before = manifest.clone();
+        let is_gone = |b: &Base| b.record.is_some_and(|r| gone.contains(&r));
+
+        for (path, texts) in &before.pages {
+            if !texts.iter().any(is_gone) {
+                continue;
+            }
+            let ours = |bytes: &[u8]| texts.iter().any(|t| t.text.as_bytes() == bytes);
+            if !self.take(path, &ours, &before, watch)? {
+                left.insert(path.clone());
+            }
+            manifest.pages.remove(path);
+        }
+        for name in names(&self.work())? {
+            let file = self.work().join(&name);
+            if is_staged(&name) {
+                // nobody is writing: what a stop left can be any page
+                watch(Step::Tidy, &file).map_err(at(&file))?;
+                remove_if_there(&file)?;
+                continue;
+            }
+            let known = before.aside.get(&name).is_some_and(|a| is_gone(&a.base));
+            let Ok(Some(bytes)) = read_page(&file)? else {
+                continue;
+            };
+            if !known && !names_any(&bytes, gone) {
+                continue;
+            }
+            if old_name(&name).is_some_and(|then| then == hash(&bytes)) {
+                watch(Step::Tidy, &file).map_err(at(&file))?;
+                remove_if_there(&file)?;
+            } else {
+                left.insert(format!("../{WORK}/{name}"));
+            }
+        }
+        manifest.aside.retain(|_, a| !is_gone(&a.base));
+        // last: until then it tells a repeat what to look for
+        if lost {
+            // nobody can say whose words a damaged one holds
+            self.save_as(LOST, watch)?;
+        } else if manifest != before {
+            self.save(&manifest, watch)?;
+        }
+        left.extend(self.left(gone)?);
+        Ok(left.into_iter().collect())
+    }
+
+    /// The files that are not as Rikuri wrote them and name one of `gone`, as
+    /// its page did, or cannot be read: they may still hold its words. Folders
+    /// somebody made among the pages are looked through too, hidden files and
+    /// links are not.
+    pub fn left(&self, gone: &BTreeSet<AnyId>) -> Result<Vec<String>, ProjectionError> {
+        let mut left = vec![];
+        if gone.is_empty() {
+            return Ok(left);
+        }
+        let manifest = self.manifest()?.0.unwrap_or_default();
+        let ours = |path: &str, bytes: &[u8]| {
+            let mut texts = manifest.pages.get(path).into_iter().flatten();
+            texts.any(|t| t.text.as_bytes() == bytes)
+        };
+        let mut look = |shown: String, file: &Path| -> Result<(), ProjectionError> {
+            let may_hold = match read_page(file)? {
+                Ok(None) => false,
+                Ok(Some(bytes)) => !ours(&shown, &bytes) && names_any(&bytes, gone),
+                Err(_) => fs::symlink_metadata(file).is_ok_and(|m| m.is_file()),
+            };
+            left.extend(may_hold.then_some(shown));
+            Ok(())
+        };
+        let mut folders = vec![String::new()];
+        while let Some(folder) = folders.pop() {
+            for name in names(&self.pages().join(&folder))? {
+                let path = format!("{folder}{name}");
+                let file = self.pages().join(&path);
+                match fs::symlink_metadata(&file) {
+                    Ok(meta) if meta.is_dir() => folders.push(format!("{path}/")),
+                    _ => look(path, &file)?,
+                }
+            }
+        }
+        for name in names(&self.work())? {
+            let file = self.work().join(&name);
+            look(format!("../{WORK}/{name}"), &file)?;
+        }
+        Ok(left)
     }
 
     /// Whether the words of a forgotten edit of the page about `record` may
@@ -511,14 +626,14 @@ impl Folder {
     /// The path of everything among the pages that is not hidden.
     fn files(&self) -> Result<Vec<String>, ProjectionError> {
         let mut files = Vec::new();
-        for folder in ["", CONCEPTS, CLAIMS] {
-            for name in names(&self.pages().join(folder))? {
-                match folder {
-                    "" if name == CONCEPTS || name == CLAIMS => {}
-                    "" => files.push(name),
-                    folder => files.push(format!("{folder}/{name}")),
-                }
+        for name in names(&self.pages())? {
+            if !FOLDERS.contains(&name.as_str()) {
+                files.push(name);
             }
+        }
+        for folder in FOLDERS {
+            let names = names(&self.pages().join(folder))?;
+            files.extend(names.into_iter().map(|name| format!("{folder}/{name}")));
         }
         Ok(files)
     }
@@ -563,13 +678,18 @@ impl Folder {
     }
 
     fn save(&self, manifest: &Manifest, watch: &mut Watch<'_>) -> Result<(), ProjectionError> {
-        let path = self.root.join(MANIFEST);
-        let temp = self.work().join(NEW_MANIFEST);
         let text = serde_json::to_vec(manifest)
             .map_err(io::Error::from)
-            .map_err(at(&path))?;
+            .map_err(at(&self.root.join(MANIFEST)))?;
+        self.save_as(&text, watch)
+    }
+
+    fn save_as(&self, text: &[u8], watch: &mut Watch<'_>) -> Result<(), ProjectionError> {
+        let path = self.root.join(MANIFEST);
+        let temp = self.work().join(NEW_MANIFEST);
+        own_dir(&self.work())?;
         remove_if_there(&temp)?;
-        write_new(&temp, &text)?;
+        write_new(&temp, text)?;
         watch(Step::Save, &path).map_err(at(&path))?;
         fs::rename(&temp, &path).map_err(at(&path))?;
         sync_dir(&self.root)
@@ -684,8 +804,8 @@ impl Folder {
 
     /// A name for a page moved aside that nothing has or will have: the hash
     /// of what it is now, and a number.
-    fn free_name(&self, text: &str, after: &Manifest) -> String {
-        let hash = hash(text.as_bytes());
+    fn free_name(&self, bytes: &[u8], after: &Manifest) -> String {
+        let hash = hash(bytes);
         let mut n = 0_u32;
         loop {
             let name = format!("{OLD}{hash}-{n}");
@@ -752,11 +872,14 @@ const NOT_TEXT: &str = "it was changed into something that is not text; move it 
 const OLD: &str = "old-";
 const NEW_PAGE: &str = "new-page";
 const NEW_MANIFEST: &str = "new-manifest";
+/// What a damaged manifest becomes when something is forgotten: still not one
+/// that can be believed, and without a word.
+const LOST: &[u8] = b"null";
 
 /// Whether a page can be at `path`: in the folder, and not hidden.
 fn is_page_path(path: &str) -> bool {
     let (folder, name) = path.split_once('/').unwrap_or(("", path));
-    matches!(folder, "" | CONCEPTS | CLAIMS)
+    (folder.is_empty() || FOLDERS.contains(&folder))
         && name.ends_with(".md")
         && !name.starts_with('.')
         && !name.contains(['/', '\0'])
@@ -789,6 +912,17 @@ fn leave(
 
 fn contains(bytes: &[u8], text: &[u8]) -> bool {
     !text.is_empty() && bytes.windows(text.len()).any(|w| w == text)
+}
+
+/// Whether the ID of one of `records` is in `bytes`, as in a page's
+/// properties.
+fn names_any(bytes: &[u8], records: &BTreeSet<AnyId>) -> bool {
+    let ids: HashSet<String> = records.iter().map(AnyId::to_string).collect();
+    let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+    bytes
+        .split(|b| !word(b))
+        .filter_map(|w| std::str::from_utf8(w).ok())
+        .any(|w| ids.contains(w))
 }
 
 fn hash(bytes: &[u8]) -> String {
