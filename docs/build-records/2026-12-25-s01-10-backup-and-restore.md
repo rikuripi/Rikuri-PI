@@ -118,9 +118,39 @@ The owner chose on 2026-12-25 to have both corrected and checked in a third roun
 - **Mutants** on these corrections: 46 with the real program's tests, of which 8 did not compile, 36 were caught and 2 missed: a kill between writing a record and remembering its mark, and which folder the note about a new one names. Both have a check now, and a mutant of each fails it.
 - **Nits:** the hint for an unreadable text says that a whole chat is forgotten; E3 now knows for each restore whether it must work or be refused. Not changed: `--drop` drops every folder last used at a place if none is connected there, and says how many; one folder seen through two mounts counts as two.
 
+- **Full gate, fourth run** (`ca36ba0`): PASS, 15 steps.
+
+### Independent verifier, round 3, at `ca36ba0`, R1 and R2 only: FAIL, one Important finding
+
+- **R2** is confirmed fixed. **R1** is fixed as reported, and remains in one form (**V1**): when a write of the record failed (a full stick), or after a restore, the home has no mark for the folder, and takes any copy at its place for it. The original is then not missed, and a plain restore from it brings back what was forgotten. Both repair cycles are used, so it is corrected as a change of its own, after this one; the owner may ask for it first.
+- V1 is named as an open limit in ADR 0014 §4, the Module Contract and the README.
+- Nits, also named there: the text of a restore does not mention an earlier restore without a record (health does); a changed attribute of the record's file makes the folder count as a copy; two homes with one key join only at a backup.
+- Confirmed: no good backup that cannot be restored, no data lost, no health without a way out, no weakened test; 46 mutants, none missed.
+
 Not yet proven:
 
 - **T01.11**, a restore on a clean Ubuntu machine from the documents alone. The commands ran as the README has them, but on the machine that made the backup.
 - **T01.12**, a real migration through backup, upgrade and restore. No migration has followed the first backup yet. A restore opens the database with the current program, which migrates it.
 - **A power cut.** SIGKILL does not lose what the system has not written yet. The flushes to disk are there, and no test here can show one missing.
 - **A real USB stick or network folder.** Every folder here was on the container's own disk.
+
+## 5. Close Out
+
+- **Outcome:** `rikurid backup FOLDER` makes a complete, encrypted backup, and `rikurid restore` builds the home again from it and the spare key, leaving out what was forgotten since, or refusing if it cannot know.
+- **Evidence:** the full gate, `RESULT: PASS (15 steps)`, at `ca36ba0`; only documents changed after that. CI runs on the pull request. The third independent check **failed** on V1, which is open and named.
+- **Safety:** no live node was involved, no third-party package was added. One new migration component with four small tables. Files are written only in the folder the owner names, all encrypted. To undo, revert the merge; existing backups then wait for the program to return.
+- **Limits used:** two repair cycles of two; three review rounds, the third by the owner's word.
+- **Status:** done within its contract, with V1 open. High-risk, so the owner merges it. S01.10 and S01.11 stay unticked.
+- **Next:** correct V1, then forgetting a concept or a claim.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| V1: a copy passes for its original after a failed write or a restore | Deferred | Both repair cycles are used | The next change |
+| `content.forget` for concepts and claims | Deferred | A change of its own | After V1; S01.10 stays open |
+| The text of a restore names an earlier restore without a record | Deferred | Health says it | With V1 |
+| Health notices a record deleted from an up-to-date folder | Deferred | The next backup says it, and a restore refuses | With V1 |
+| Backups on a schedule, beside a running daemon | Deferred | Not in S01.10 | When the owner uses backups |
+| Texts shared between backups | Deferred | Space only | A new format version |
+| T01.11, T01.12, a power cut, a real USB stick | Not yet proven | See section 4 | T01.12 at the next migration, the others with an install |

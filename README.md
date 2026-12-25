@@ -44,7 +44,7 @@ What you forget stays forgotten, in old backups too:
 - The file `forgotten.rikuri` in the backup folder lists what was forgotten, and a restore follows it. Keep it beside the backups. A copy of the folder knows only what was forgotten until it was made.
 - If the folder was not connected when you forgot something, `rikuri health` says so. Connect it and start `rikurid` again.
 - If that file is missing, damaged or too old, a restore stops and says why. `--record-lost` goes on all the same, and may bring back what you forgot after the backup.
-- For a second USB stick, run `rikurid backup` on it too, rather than copying the first one. Both are then told what you forget, also if they take turns in the same port.
+- For a second or a bigger USB stick, run `rikurid backup` on it too. Do not copy the first one by hand: Rikuri may take the copy for the original, and then not warn you that the original was never told. Two sticks that were both backed up to are fine, also if they take turns in the same port.
 - If you move the folder, or its list is lost, the next backup counts it as a new one and says so. `rikurid backup --drop OLD-FOLDER` then says that the old one is no more.
 - If the folder itself is gone for good: `rikurid backup --drop FOLDER`.
 
