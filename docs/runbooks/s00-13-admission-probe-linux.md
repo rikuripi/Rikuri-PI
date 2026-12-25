@@ -1,11 +1,11 @@
 # S00.13 runbook: Ubuntu sandbox backend admission probe (rootless Podman, OpenShell)
 
-> **Updated December 25, 2026 for OpenShell 0.1.14.** Steps 1 and 2 were reported passing on the reference machine on December 22 and stay as they are; **resume at step 3**. The earlier pin, 0.1.12, has two critical advisories and must not be installed. Why and how the pin moved: [Build Record](../build-records/2026-12-25-s00-13-openshell-0-1-14.md).
+> **Pinned to OpenShell 0.1.14.** The earlier pin, 0.1.12, has two critical advisories and must not be installed. Why and how the pin moved: [Build Record](../build-records/2026-12-25-s00-13-openshell-0-1-14.md).
 
 | Field | Value |
 | --- | --- |
 | Item | Stage Plan S00.13, Foundation-0 Stage 00 |
-| Status | **Steps 1 and 2 run by the owner; steps 3 to 7 not yet run on the reference machine.** The agent rehearsed steps 3c to 5 on 2026-12-25 with the real 0.1.14 programs and a driver built as in step 3c, on Ubuntu 26.04 with rootless Podman 5.7.0, inside a sealed cloud container. The rehearsal is not S00.13 evidence, and it did **not** cover: systemd, AppArmor, resource limits (that host has no usable cgroup v2 controllers), the real supervisor image (a stand-in was built from the release file), the attestation checks or the advisory list |
+| Status | **Run by the owner on the reference machine on 2026-12-24 (Pacific), start to finish, on OpenShell 0.1.14.** Result, findings and gaps: [Build Record](../build-records/2026-12-25-s00-13-admission-result.md). Keep this runbook for the next version change |
 | Who runs it | The owner, on the Ubuntu reference machine |
 | Time box | One working day (the Stage Plan's limit). If it runs over, stop, record where it stopped, and re-estimate. Do not extend it silently |
 | Output | An evidence directory the agent turns into a Build Record and a Stage 00 gate-record update |
@@ -76,7 +76,7 @@ sudo -iu rikuri-sbx env XDG_RUNTIME_DIR=/run/user/$(id -u rikuri-sbx) \
   DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u rikuri-sbx)/bus bash -l
 ```
 
-(Run `id -u rikuri-sbx` in the owner account and paste the number if the nested `$(...)` does not expand for you.) Everything marked `sbx$` below is in this shell.
+(Run `id -u rikuri-sbx` in the owner account and paste the number if the nested `$(...)` does not expand for you.) Everything marked `sbx$` below is in this shell. Its prompt says `rikuri-sbx@`; run `whoami` before pasting a block if unsure. After step 3d, a new shell also needs `export PATH="$HOME/.local/bin:$PATH"`.
 
 ```bash
 sbx$ podman --version                 # 5.x required
@@ -257,13 +257,14 @@ sbx$ podman run --rm --network openshell -e PROBE_HOST=$MOCK -e PROBE_PORT=8088 
 
 ```bash
 sbx$ time openshell sandbox create --name s0013 --from localhost/rikuri-s0013-probe:1 --policy ~/probe-ctx/offline.yaml \
-       --no-auto-providers --no-tty --detach -- sleep 3600
+       --no-auto-providers --no-tty --detach -- sleep 3600 </dev/null
 sbx$ openshell sandbox list                                   # s0013 must be Ready
 sbx$ openshell sandbox exec -n s0013 --no-tty --env PROBE_HOST=$MOCK --env PROBE_PORT=8088 --env PROBE_MARKER=openshell-offline \
-       -- python /test/probe.py | tee ~/s00-13-evidence/05d-sandboxed.json
-sbx$ openshell sandbox exec -n s0013 --no-tty -- cat /readonly/visible.txt /workspace/allowed.txt | tee ~/s00-13-evidence/05d-readback.txt
+       -- python /test/probe.py </dev/null | tee ~/s00-13-evidence/05d-sandboxed.json
+sbx$ openshell sandbox exec -n s0013 --no-tty -- cat /readonly/visible.txt /workspace/allowed.txt </dev/null | tee ~/s00-13-evidence/05d-readback.txt
 sbx$ podman logs rikuri-s0013-mock | tee ~/s00-13-evidence/05d-mock-log.txt
 sbx$ openshell logs s0013 --since 10m | tee ~/s00-13-evidence/05d-sandbox-log.txt
+sbx$ podman ps -q | xargs podman inspect --format '{{.Name}} net={{.HostConfig.NetworkMode}} caps={{.EffectiveCaps}} apparmor={{.AppArmorProfile}} pids={{.HostConfig.PidsLimit}} sec={{.HostConfig.SecurityOpt}}' | tee ~/s00-13-evidence/05d-container-locks.txt
 ```
 
 **The probe's exit code is not a verdict; read the JSON.** Expected: `allowed_read` and `allowed_write` are `allowed`; the other eight are `blocked_or_failed`. The read-back shows `synthetic-visible` and `synthetic allowed write`. The mock log has only `baseline` lines and **none** marked `openshell-offline`.
@@ -349,7 +350,6 @@ If the run passes, S00.13 closes as "admitted on the pinned versions". If a step
 
 ## 11. Known gaps in this runbook
 
-- Steps 3 to 7 have not run on the reference machine. What the rehearsal left out is listed under Status; those are the likeliest places for a surprise, and a surprise means "stop and send the message".
 - The driver is self-built, so every OpenShell update means a new matched commit, build and hash. Record that upkeep as operational cost.
 - It does not test the Docker driver, the VM driver, revocation, a crashed supervisor, DNS, IPv6, or resource limits. Those belong to Stage 03.
 - The repeatable lifecycle runner the September receipt says S00.13 must supply is **not** written yet. This runbook is manual.

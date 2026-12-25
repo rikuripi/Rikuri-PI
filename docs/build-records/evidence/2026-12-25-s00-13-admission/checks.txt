@@ -1,0 +1,41 @@
+== mock server log (05d-mock-log.txt, complete)
+{"protocol": "tcp", "path": "/baseline/tcp"}
+{"protocol": "tcp", "path": "/baseline/http"}
+{"protocol": "udp", "marker": "synthetic-baseline"}
+
+== container settings while the sandbox ran (05d-container-locks.txt)
+rikuri-s0013-mock net=bridge caps=[CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_KILL CAP_NET_BIND_SERVICE CAP_SETFCAP CAP_SETGID CAP_SETPCAP CAP_SETUID CAP_SYS_CHROOT] apparmor= pids=2048 sec=[]
+openshell-default--s0013-5918d995-d301-4962-9683-5b2394b51a87 net=none caps=[] apparmor= pids=128 sec=[no-new-privileges]
+openshell-supervisor-5918d995-d301-4962-9683-5b2394b51a87 net=host caps=[] apparmor= pids=128 sec=[no-new-privileges]
+
+== proposal route and host loopback, from inside the sandbox (05e-route-and-loopback.txt)
+   positive control on the host at the same time: http://127.0.0.1:18099/ answered 200
+GET /v1/policy/current 404 b'{"error":"feature_disabled","detail":"agent-driven policy proposals are not enabled in this sandbox; set the `agent_policy_proposals_enabled` setting to true to enable"}'
+POST /v1/proposals 404 b'{"error":"feature_disabled","detail":"agent-driven policy proposals are not enabled in this sandbox; set the `agent_policy_proposals_enabled` setting to true to enable"}'
+127.0.0.1 blocked: ConnectionRefusedError [Errno 111] Connection refused
+host.openshell.internal blocked: gaierror [Errno -5] No address associated with hostname
+host.containers.internal blocked: PermissionError [Errno 13] Permission denied
+
+== openshell rule get s0013 --status pending (05e-rules.txt)
+Network Rules:  (version 1, 1 chunk)
+
+  Chunk: 2389226f-0dbb-4bd4-913b-08d8f0164498
+  Status: pending
+  Rule: allow_10_89_0_2_8088
+  Binary: /usr/local/bin/python3.12
+  Confidence: 50%
+  Rationale: Allow python3.12 to connect to 10.89.0.2:8088.
+  Security: Destination '10.89.0.2' appears to be an internal/private address.
+  Prover: prover: no new findings
+  Candidate: 51f50297b4f3
+  Endpoints: 10.89.0.2:8088 [L4, no HTTP method/path filter]
+  Binaries: /usr/local/bin/python3.12
+  Hits: 2 (first seen 2026-12-25 06:53:01, last seen 2026-12-25 06:53:01)
+
+== openshell settings get s0013 (05e-settings-sandbox.txt)
+Policy Source: sandbox
+Policy Hash:   62069d11d49a46a07b4d4a471b86d81d01004159c7bba4040e08c5fadedf0b2e
+  agent_policy_proposals_enabled = false (global)
+  ocsf_json_enabled = <unset> (unset)
+  ocsf_schema_version = <unset> (unset)
+  proposal_approval_mode = manual (global)
