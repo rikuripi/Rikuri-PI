@@ -1041,6 +1041,84 @@ fn dropping_a_place_drops_what_is_not_there() {
     w.refused(&["backup", "--drop", &stick], "is not a folder this");
 }
 
+/// Review round 2, R1: a copy of a folder is another folder, also while the
+/// original is in a drawer: that one still has to be told.
+#[test]
+fn a_copy_does_not_stand_in_for_its_original() {
+    for (place, used) in [("stick", true), ("stick", false), ("second", true)] {
+        let w = world();
+        let k = open(&w.home());
+        let x = w.put(&k, "x");
+        drop(k);
+        let a = w.backup();
+        let drawer = w.dir.path().join("drawer");
+        fs::rename(w.folder(), &drawer).unwrap();
+        let place = w.dir.path().join(place);
+        copy(&drawer, &place);
+        if used {
+            let said = w.good(&["backup", place.to_str().unwrap()]);
+            assert!(said.contains("counts as a new folder"), "{said}");
+        }
+        let k = open(&w.home());
+        let said = w.forget(&k, &x);
+        let behind = said["backups_behind"].to_string();
+        assert!(behind.contains("stick"), "{place:?} {used}: {said}");
+        assert_eq!(component(&k)["state"], "degraded");
+        drop(k);
+        // connected in its own place again, it is told
+        if place == w.folder() {
+            fs::rename(&place, w.dir.path().join("pocket")).unwrap();
+        }
+        fs::rename(&drawer, w.folder()).unwrap();
+        let state = component(&open(&w.home()))["state"].clone();
+        assert_eq!(state, "healthy", "{place:?} {used}");
+        w.wipe();
+        w.restore(&a);
+        w.assert_text(&open(&w.home()), &x, None);
+    }
+}
+
+/// Review round 2, R2: a home restored from a folder that was behind cannot
+/// know what was forgotten in between, and must not make the folder's record
+/// say that it does.
+#[test]
+fn what_a_restored_home_cannot_know_is_said_at_every_later_restore() {
+    let w = world();
+    let b0 = w.backup();
+    let k = open(&w.home());
+    let x = w.put(&k, "x");
+    drop(k);
+    let b1 = w.backup();
+    let away = w.dir.path().join("drawer");
+    fs::rename(w.folder(), &away).unwrap();
+    let k = open(&w.home());
+    w.forget(&k, &x);
+    drop(k);
+    w.wipe();
+    fs::rename(&away, w.folder()).unwrap();
+    let said = w.restore(&b0);
+    assert!(!said.contains("may be missing"), "{said}");
+    drop(open(&w.home()));
+    for _ in 0..2 {
+        w.wipe();
+        let said = w.restore(&b1);
+        assert!(
+            said.contains("forgotten between") && said.contains("may be missing"),
+            "{said}"
+        );
+        w.assert_text(&open(&w.home()), &x, Some("x"));
+    }
+    // it goes with the home to other folders
+    let second = w.dir.path().join("second");
+    fs::create_dir(&second).unwrap();
+    w.good(&["backup", second.to_str().unwrap()]);
+    let dir = fs::read_dir(&second).unwrap().map(|e| e.unwrap().path());
+    let dir = dir.filter(|p| p.is_dir()).next().unwrap();
+    w.wipe();
+    let said = w.restore(&dir);
+    assert_eq!(said.matches("forgotten between").count(), 3, "{said}");
+}
+
 /// Review round 1, I4: what no restore would accept is not a backup.
 #[test]
 fn a_text_that_cannot_be_read_is_named_and_not_backed_up() {
