@@ -130,6 +130,8 @@ REVIEW.md applies this judgement:
 | [Master Build Sequence v1.1](doc/Rikuri_Pi_Master_Build_Sequence_v1.1.md) | Post-Foundation dependencies |
 | [Mission Charter v1.0](doc/Rikuri_Pi_Mission_Charter_v1.0.md) | Why; rationale only |
 
+For architecture reviews and stage handoffs, consult the [human-centered architecture roadmap](doc/Human_Centered_Architecture_Roadmap.md) for proposed checkpoints and examples. It grants no authority, adds no gates and leaves the approved sequence unchanged. Use the live Stage Plan for current status.
+
 Start from the [documentation index](doc/README.md) and read only the parts your task needs. Documents state intent, not proof that something exists: check the tree.
 
 - **Stages:** Foundation-0 has stages 00–05. Product stages are numbered 0–10, and product Stage 4 is not Foundation-0 Stage 04. The 90-Day Build Plan is historical. Dates never waive gates.
