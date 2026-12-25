@@ -22,7 +22,7 @@ The live checklist, item wording and acceptance tests are in the [Stage Plan, St
 - **Full qualification:** E5/T03.x/Test Strategy §8.2 runs once at Stage 03 on 26.04's 7.0 kernel. Afterwards, kernel security patches in the 7.0 series use the automated tier-1 rerun; everything else follows the Engineering Standard's [two-tier rule](../../../doc/Rikuri_Pi_Engineering_Standard_v1.2.md#security-assurance-and-upstream-maintenance).
 - **Next LTS:** move to the next LTS (expected 28.04) once its first point release is out and Ubuntu enables LTS upgrades. That move is a planned tier-2 full requalification, scheduled between stages, never inside Stage 03.
 - **Not planned:** the 26.04 HWE kernels (which roll to newer series, possibly 7.3 from 26.10, about every six months until the final one). Moving to one is a deliberate owner decision and a tier-2 requalification ([ADR 0000 addendum](../../../doc/Rikuri_Pi_ADR_0000_Foundation0_Scope_Reconciliation.md#september-28-2026--reference-installation-and-requalification-tiers)).
-- [x] Upgrade done — evidence (`/etc/os-release`, `uname -r`): 2026-10-05, `Ubuntu 26.04.1 LTS`, running kernel `7.0.0-38-generic`, `linux-generic` 7.0.0-38.38 (GA). [Kickoff Build Record](../../build-records/2026-10-05-stage-00-kickoff.md#reference-installation). The S00.13 account check is still open: the owner account is in `docker` and `lxd`.
+- [x] Upgrade done — evidence (`/etc/os-release`, `uname -r`): 2026-10-05, `Ubuntu 26.04.1 LTS`, running kernel `7.0.0-38-generic`, `linux-generic` 7.0.0-38.38 (GA). [Kickoff Build Record](../../build-records/2026-10-05-stage-00-kickoff.md#reference-installation). S00.13 ran on `7.0.0-48-generic`. Its account check passed 2026-12-25: the owner account is in `docker` and `lxd`, so Rikuri gets its own account, `rikuri` ([record](../../build-records/2026-12-25-s00-13-admission-result.md)).
 
 ## Goal
 
@@ -44,15 +44,15 @@ Build items S00.01–S00.13 as worded in the Stage Plan. S00.12 (E2) includes th
 - [x] Failure/security/health integration evidence linked. Failure: T00.06, T00.07 and the refused planted writes of [E1](../../build-records/2026-10-09-s00-11-e1-tse-spike.md) and [M1](../../build-records/2026-12-20-e1-m1-post-check-tripwire.md). Security: T00.02, and the owner-only file and append-only history defects fixed in the [defect record](../../build-records/2026-10-08-storage-ledger-verifier-defects.md). Health: T00.08 (duplicate effect reported, writes quarantined) and T00.10. This covers the kernel only; sandbox security is S00.13 and Stage 03. 2026-12-22.
 - [x] Any deferral has reordered downstream checklist entries: `FakeModelAdapter` is in S02.07, `FakeTool` in S04.01, the E2 no-Pi-types item in S04.02; the guard fix-lock row below waits for this gate to close and has no Stage Plan item. 2026-12-22.
 - [x] Bootstrap gate and W1 gate green on the live gate board. W1: COMPLETE for the Stage 00 points 2026-10-09 ([run 37885121628](https://github.com/rikuripi/Rikuri-PI/actions/runs/37885121628)); Bootstrap: COMPLETE 2026-12-22 from the T00.01–T00.03 evidence below.
-- [ ] E1 and E2 outcomes and the S00.13 admission probe recorded, each with a Build Record and probe output. E1: recorded 2026-10-13 (S00.11 below; Stage Plan experiment register). E2: accepted 2026-12-22 ([run 50975041771](https://github.com/rikuripi/Rikuri-PI/actions/runs/50975041771); [ADR 0016 clarification](../../architecture/adr/0016-e2-pi-inside-envelope.md#december-22-clarification--e2-acceptance-owner-option-a)). S00.13: open.
+- [x] E1 and E2 outcomes and the S00.13 admission probe recorded, each with a Build Record and probe output. E1: recorded 2026-10-13 (S00.11 below; Stage Plan experiment register). E2: accepted 2026-12-22 ([run 50975041771](https://github.com/rikuripi/Rikuri-PI/actions/runs/50975041771); [ADR 0016 clarification](../../architecture/adr/0016-e2-pi-inside-envelope.md#december-22-clarification--e2-acceptance-owner-option-a)). S00.13: recorded 2026-12-25 ([record](../../build-records/2026-12-25-s00-13-admission-result.md), [probe output](../../build-records/evidence/2026-12-25-s00-13-admission/README.md)).
 - [x] Current platform-neutral macOS core suite green: [run 51373261717](https://github.com/rikuripi/Rikuri-PI/actions/runs/51373261717) on `main` at `c4463bc` (2026-12-23), on the owner's Mac: build, unit and contract tests, and the crash matrix (9 passed). It covers the December 20 kernel changes (PR #87, #88), which were unproven on macOS until the Mac came back online. Re-check at exit.
 - [x] Module Contracts for domain, storage, ledger and testkit: each crate's `README.md` (Template C), with `rikuri-api`, `rikurid` and `rikuri`; the gate's contract step checks all 7 (`CONTRACT checked 7 crate(s)` in [run 37974583233](https://github.com/rikuripi/Rikuri-PI/actions/runs/37974583233)). 2026-10-09.
 - [x] ADR 0001–0004 accepted. ADR 0001 accepted 2026-10-07; 0002 and 0003 accepted 2026-10-08; 0004 accepted as written 2026-12-20 ([record](../../build-records/2026-12-20-adr-0004-acceptance.md)).
-- [ ] Required Build Records complete. Open: S00.13 has no result record yet. The [E2 daemon fixture record](../../build-records/2026-12-04-e2-daemon-fixture-preparation.md#owner-decision-2026-12-22) was closed by the owner on 2026-12-22 with its missing mutation run noted as a known gap.
+- [x] Required Build Records complete. S00.13: [result](../../build-records/2026-12-25-s00-13-admission-result.md), 2026-12-25. The [E2 daemon fixture record](../../build-records/2026-12-04-e2-daemon-fixture-preparation.md#owner-decision-2026-12-22) was closed by the owner on 2026-12-22 with its missing mutation run noted as a known gap.
 - [x] Required CI/full-gate green; smoke/running-system probe passed: [run 50978057114](https://github.com/rikuripi/Rikuri-PI/actions/runs/50978057114) on PR #97, now `main` at `0b503d0` (`RESULT: PASS (15 steps)`, `SMOKE PASS`), 2026-12-22. Re-check at exit.
 - [x] Relevant contract/property/replay/security suites green: the `test`, `crash-matrix`, `guard`, `secrets` and `dependencies` steps of the same run. Re-check at exit.
 - [x] Documentation/help current; ADRs current; Module Contracts current. 2026-12-22: README status, ledger contract boxes and threat-model evidence brought up to date; ADR 0001–0005 and 0016 carry their accepted status; the gate checks all 7 contracts. Re-check at exit.
-- [ ] Threat/control/test traceability current where applicable. The rows Stage 00 can evidence are linked in the [threat model, §6](../../security/THREAT_MODEL.md#6-current-evidence-and-limits); the backend-approval, container-engine and backend-assurance rows wait for S00.13.
+- [x] Threat/control/test traceability current where applicable. The rows Stage 00 can evidence are linked in the [threat model, §6](../../security/THREAT_MODEL.md#6-current-evidence-and-limits); the backend-approval, container-engine and backend-assurance rows have their S00.13 admission evidence since 2026-12-25, and their Stage 03 tests remain. Re-check at exit.
 - [ ] Scrap Sweep/clean-tree review complete. The gate's `scrap` step passes in CI. Left for exit: the owner's decision on merged branches and on the E2 spike code.
 - [x] No unexplained skipped tests or unowned debt increase: ratchet baseline is 0 ignored tests, 0 lint suppressions, 0 TODO markers; known debt is listed with an owner under Follow-ups and Skipped / Deferred. Re-check at exit.
 
@@ -71,7 +71,7 @@ Build items S00.01–S00.13 as worded in the Stage Plan. S00.12 (E2) includes th
 - [x] S00.11 E1 spike — [Build Record](../../build-records/2026-10-09-s00-11-e1-tse-spike.md), [ADR 0005](../../architecture/adr/0005-e1-transactional-state-evolution-for-kernel-transactions.md) (accepted 2026-10-09, clarified 2026-10-10). Outcome: one SQLite transaction per kernel command plus a pre-commit check of what the command wrote; explicit candidate/promotion dropped for kernel transactions and kept for multi-store changes. Thirty planted wrong candidates are refused before the commit, with no false refusals across the `rikurid` and CLI suites and the crash matrix. Seven verifier rounds; round 7 had no Critical or Important finding, which ends E1 by the owner's stop rule (2026-10-10). Merged in PR #28 (`2f076e0`) on 2026-10-11; CI [run 38150223421](https://github.com/rikuripi/Rikuri-PI/actions/runs/38150223421) (PR) and [run 38166524585](https://github.com/rikuripi/Rikuri-PI/actions/runs/38166524585) (`main`, Ubuntu and macOS). COMPLETE. Its verifier-round-7 gap M1 is owned debt below.
 
 - [x] S00.10 ADR 0001–0004 — accepted; last one 2026-12-20 ([record](../../build-records/2026-12-20-adr-0004-acceptance.md)).
-- [ ] S00.13 admission probe — **open; ready to resume at runbook step 3 (2026-12-25)**, no OpenShell installed. The probe paused on 2026-12-22 because the pinned 0.1.12 has two critical advisories (GHSA-g344-x5pr-jph6, GHSA-3wpq-8cfx-pc7f). The fixed releases ship no `.deb` and no Podman driver, so the owner chose on 2026-12-25 to pin 0.1.14 and build the matching driver from source ([Build Record](../../build-records/2026-12-25-s00-13-openshell-0-1-14.md), [runbook](../../runbooks/s00-13-admission-probe-linux.md)). Steps 1 and 2 were reported passing on the reference machine; their evidence is there and not yet in this repository.
+- [x] S00.13 admission probe — **candidate admitted 2026-12-25**: OpenShell 0.1.14 with rootless Podman 5.7.0 on the reference machine, default host protections on, run by the owner. Admission evidence only; it does not show that untrusted code can be contained (Stage 03). Four findings carry forward: automatic pending rules, no AppArmor profile on the containers, the supervisor's host network, and the unsigned self-built driver. [Result](../../build-records/2026-12-25-s00-13-admission-result.md), [version history](../../build-records/2026-12-25-s00-13-openshell-0-1-14.md).
 - [x] S00.12 / E2 — **ACCEPTED 2026-12-22 (owner option A)**: [run 50975041771](https://github.com/rikuripi/Rikuri-PI/actions/runs/50975041771) drove Pi inside the admitted profile with its model route served only by `rikurid-e2-fixture`; the no-Pi-types / Rust adapter item is moved to S04.02, not waived. [Acceptance record](../../build-records/2026-12-22-e2-acceptance.md), [ADR 0016 clarification](../../architecture/adr/0016-e2-pi-inside-envelope.md#december-22-clarification--e2-acceptance-owner-option-a). History follows.
   Earlier, **BLOCKED on the agent VPS, 2026-12-03**: the least-privilege namespace admission command was refused when writing `/proc/self/uid_map` (`Operation not permitted`). [Build Record](../../build-records/2026-12-03-s00-12-e2-pi-driveability.md), [raw host receipt](../../build-records/evidence/2026-12-03-s00-12-e2/host-admission.json). No Pi code was downloaded/run and no isolation bypass attempted. For that VPS attempt, Pi tool/result/cancellation and placement remained **Not yet proven**, not invalidated or complete. The subsequent owner-authorized hosted observation is recorded below; this VPS refusal was not retried or bypassed, and no reference-host access or privilege change is inferred.
 
@@ -185,6 +185,34 @@ Reproduce one claim: scripts/demo/stage-00.sh
 ```
 
 Runs, all on `main` or a drill branch: [51507441205](https://github.com/rikuripi/Rikuri-PI/actions/runs/51507441205) (`c26e929`, Ubuntu and macOS), [37548496990](https://github.com/rikuripi/Rikuri-PI/actions/runs/37548496990), [37397273842](https://github.com/rikuripi/Rikuri-PI/actions/runs/37397273842), [50975041771](https://github.com/rikuripi/Rikuri-PI/actions/runs/50975041771).
+
+Reissued 2026-12-25, after S00.13. The tests above were not re-run for it; the exit re-checks still apply.
+
+```text
+Stage 00 receipt — Bootstrap + Kernel      2026-12-25
+Verdict: NOT COMPLETE  (7 Pass · 0 Fail · 0 Not yet proven; exit items open)
+
+Try it (≈3 min):  scripts/demo/stage-00.sh
+  Owner ran it on the reference machine, 2026-12-23: DEMO PASS.
+
+What you can check            Result          Proof (test · date · link)
+Task survives forced restart  Pass            T00.07 crash matrix · 2026-12-23 · run 51507441205
+CLI → store → ledger is real  Pass            T00.09 trace · 2026-12-23 · run 51507441205
+Broken change is blocked      Pass            T00.01 red-test run · 2026-10-06 · run 37548496990
+Planted key blocked, unshown  Pass            T00.02 · 2026-10-05 · run 37397273842
+Core checks pass on macOS     Pass            T00.03 macOS job on main · 2026-12-23 · run 51507441205
+Pi driveable headlessly       Pass            E2 · 2026-12-22 · run 50975041771
+Sandbox backend admissible    Pass            S00.13 · 2026-12-25 · result record (linked below)
+
+Limitations: admission is not containment. Revocation, DNS, IPv6, resource
+  exhaustion, controller loss and more are Stage 03. Crash points 4, 5, 7 and 8
+  come with their systems. Pi was driven through a test endpoint.
+Your decision: what to do with merged branches and the E2 spike code, then
+  whether to close Stage 00.
+Reproduce one claim: scripts/demo/stage-00.sh
+```
+
+S00.13: [result record](../../build-records/2026-12-25-s00-13-admission-result.md). Other runs: as listed above.
 
 ## Exit decision
 
