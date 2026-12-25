@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.08. Nothing here closes or claims a gate |
 | Related ADR / requirement | Architecture §20.3.1, §21; PRD KNOW-005, KNOW-011, SEC-023; ADR 0017; ADR 0020; Test Strategy §6.3, T01.16 |
 | Risk tier | **High-risk**: private data in plain files, and preserving the owner's edits |
-| Status | In progress |
+| Status | Step 1 ready for the owner's merge; step 2 (chats and notes) follows as a task of its own |
 
 ## 1. Plan — Task Contract
 
@@ -95,4 +95,32 @@ The cases of round 1 are fixed and I3 is closed; no way was found to lose an edi
 - **I1, the rest, fixed.** The folder was searched only at places the manifest knows. After a merge, or with a lost or damaged manifest, a page saved again with the forgotten words was missed, and the answer said `erased`. Now the edit's own place is looked at whatever the manifest says, and every visible file is searched for the words. Red run first: `a_forgotten_edit_is_looked_for_whatever_the_manifest_says`.
 - **I2, the rest, fixed.** An older page moved aside that could not be cleared was taken as proof about a later, stopped build; since the first repair this could also report Rikuri's own page as an edit. The manifest now marks what an earlier build moved. Red run first: `an_older_page_left_aside_proves_nothing_about_a_later_stop`.
 - **Nits:** health recovers when a forget is completed, and the wording here and in the README is corrected. Recorded: a page saved again between moving and writing (README); newer words saved while a forget is stopped half way stay in the work folder and are reported, not kept.
+- **Mutants of the second repair:** 55, of which 5 did not compile and 50 were caught.
 - This was repair cycle 2 of 2. A third review round is the owner's to authorize (AGENTS.md §4, §5), so **no independent check has seen these last fixes yet**.
+
+### Risk note for protected paths
+
+No control, CI, guard, quality script, ADR or governing document is changed. S01.08 stays unticked in the Stage Plan until step 2.
+
+### Final state
+
+- **Full gate:** `scripts/quality/full-gate.sh`: `RESULT: PASS (15 steps)` at `40248d8`, `620fb89` and, after the last fixes, `4cfa01f`. Only this record changed after that.
+- **Not yet proven:** an independent check of the last fixes (`4cfa01f`); how the pages look in Obsidian itself; a loss of power; the macOS run; a managed restore (T01.16, with S01.10 and S01.11); CI, which runs on the pull request.
+
+## 5. Close Out
+
+- **Outcome:** `rikuri projection build` writes what Rikuri knows as linked pages; what somebody changes in one is kept, encrypted, before the page is written again.
+- **Limits used:** two repair cycles of two, two review rounds of two.
+- **Safety:** no live node was involved, no third-party package was added, no migration. New files in the home, only once a build is asked for: `knowledge/`, in plain text, closed to other accounts. To undo, revert the merge and delete `knowledge/`; a home that has kept edits would then show events an older program does not explain, and stop writing.
+- **Artifacts:** scratch homes, mutation output and tools were outside the repository and are removed.
+- **Next:** step 2, chats and notes as pages, taken off the disk when they are forgotten, after the owner merges this.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| Chats and notes as pages | Deferred | A task of its own; forgetting must remove them | Step 2, next |
+| Writing pages by itself after a change | Deferred | Not in S01.08 | When the owner uses the pages |
+| Comparing and adopting an edit | Deferred | Product Stage 2 | Stage 2 |
+| Guard against importing the generated folder as a vault | Deferred | Harmless copies, visible as notes | If seen in use |
+| Newer words saved while a forget is stopped half way are reported, not kept | Deferred | Needs a crash and a save in the same moment; nothing is lost | If seen in use |
