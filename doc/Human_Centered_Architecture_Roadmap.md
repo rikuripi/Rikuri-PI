@@ -15,7 +15,7 @@
 
 ### Historical snapshot of [main 4b6d6ac](https://github.com/rikuripi/Rikuri-PI/commit/4b6d6ac9dc8e8e47a3104872f98c97bd797e5973)
 
-- [Stage 00 gate](../docs/stage-gates/foundation0/00-bootstrap-kernel.md) remains open. S00.13 awaits the approved Ubuntu admission probe and owner disposition. This roadmap provides no reason to resume that probe or close the stage.
+- [Stage 00 gate](../docs/stage-gates/foundation0/00-bootstrap-kernel.md) remains open. S00.13 admitted the first sandbox candidate on December 25, 2026 ([result](../docs/build-records/2026-12-25-s00-13-admission-result.md)); closing the stage awaits the owner. This roadmap provides no reason to resume that probe or close the stage.
 - Stage 01 is active. S01.03–07 are checked through scoped FTS5 search. S01.01, .02 and .14 have implementation but remain unchecked. S01.08 step 1 merged in PR #123. The [Build Record](../docs/build-records/2026-12-25-s01-08-markdown-projection.md) assigns chats and notes as pages to a separate step 2. The overall item remains open. Consult the live plan for subsequent merges. Verify the live sequence before selecting another item.
 - Evidence here is repository inspection. No runtime, retrieval quality or recovery result is inferred from a checkbox. The next useful planning output is a short trace showing how a claim leads back to an exact source version and what happens when that source changes or is forgotten.
 
