@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.07. Nothing here closes or claims a gate |
 | Related ADR / requirement | Architecture §23; [ADR 0018](../architecture/adr/0018-proposed-retrieval-index-boundary-and-backend-experiment.md) §1 and its new clarification; ADR 0017 §2; ADR 0020; PRD PROJ-003 (lexical part) |
 | Risk tier | **High-risk**: decrypted private content, forgetting, and the boundary between spaces |
-| Status | **NEEDS_OWNER_DECISION**: whether a third, short review round checks the last fix |
+| Status | **NEEDS_OWNER_DECISION**: merge as it is, or first authorize a third, short review round of the last fix |
 
 ## 1. Plan — Task Contract
 
@@ -101,3 +101,27 @@ Run in this cloud container, which has no live node.
 ### Risk note for protected paths
 
 The change edits two protected documents. ADR 0018 gets a dated clarification, that the full-text index lives in memory only and one for each space; no accepted rule is removed or loosened. The Stage Plan gets the tick of S01.07 and nothing else. No control, CI, guard or quality script is changed.
+
+### Final state
+
+- **By hand after the last fix**, with the built programs: a `secret` and a `local_only` concept, each merged with a `normal` one in both directions and taken apart again; both labels were the strict one while merged, and each concept's own afterwards.
+- **Full gate:** `scripts/quality/full-gate.sh`: `RESULT: PASS (15 steps)` at `824630a`, `f9eb7ec` and, after the last fix, `9e73a4c`. Only this record changed after that.
+- **Not yet proven:** an independent check of the last fix (`9e73a4c`); a real archive on the owner's machine; the macOS run; CI, which runs on the pull request.
+
+## 5. Close Out
+
+- **Outcome:** `rikuri search` finds what the owner stored by its words, with the passage, its place and its origin.
+- **Limits used:** two repair cycles of two, two review rounds of two.
+- **Safety:** no live node was involved, no third-party package was added, no migration, no new file in the home. To undo, revert the merge; nothing stored is affected.
+- **Artifacts:** scratch homes, mutation output and the measuring program were outside the repository and are removed.
+- **Next:** S01.08, the projection, after the owner merges this.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| A vector backend | Deferred | The owner chooses after the experiment | E7, S01.16 |
+| Ranking quality; looser matching; newer first | Deferred | Needs texts to judge by | S01.09 |
+| Task titles, project names, a project's files, older versions of notes | Deferred | Not in S01.07 | When the owner needs them |
+| A limited answer that is short once beside a damaged text | Deferred | It says so, and the next search is complete | If seen in use |
+| Korean and kana stored as separate parts | Deferred | Needs text normalization, a dependency | When the owner has such text |
