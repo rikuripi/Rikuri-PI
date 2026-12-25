@@ -287,7 +287,8 @@ impl Folder {
             own_dir(&dir)?;
         }
         let (before, history_lost) = self.manifest()?;
-        let before = before.unwrap_or_default();
+        let mut before = before.unwrap_or_default();
+        self.settle(&mut before, watch)?;
         let (places, unknown) = self.look(&before, pages)?;
         let mut report = Report {
             unknown,
@@ -358,7 +359,10 @@ impl Folder {
         // of a page are ours
         let mut during = after.clone();
         for job in &jobs {
-            let mut texts = job.accepted.clone();
+            let mut texts = match job.there {
+                Some(_) => job.accepted.clone(),
+                None => vec![],
+            };
             texts.extend(job.wanted.map(Base::of));
             during.pages.insert(job.path.clone(), texts);
         }
@@ -392,24 +396,16 @@ impl Folder {
         Ok(report)
     }
 
-    /// Removes the pages moved aside, for when words on one were forgotten.
-    /// One that an editor wrote to since is not cleared but kept at the next
-    /// build.
+    /// Removes the pages moved aside. One that an editor wrote to since is
+    /// not cleared but kept at the next build.
     pub fn clear(&self) -> Result<(), ProjectionError> {
-        for name in names(&self.work())? {
-            let file = self.work().join(&name);
-            let same = match (old_name(&name), read_page(&file)?) {
-                (Some(hash_then), Ok(Some(bytes))) => hash(&bytes) == hash_then,
-                _ => false,
-            };
-            if same {
-                remove_if_there(&file)?;
-            }
-        }
+        let names = names(&self.work())?;
         // the names hold a hash of the words
         let (Some(mut manifest), _) = self.manifest()? else {
-            return Ok(());
+            return self.clear_files(&names);
         };
+        self.settle(&mut manifest, &mut |_, _| Ok(()))?;
+        self.clear_files(&names)?;
         let held = manifest.aside.len();
         manifest
             .aside
@@ -417,6 +413,103 @@ impl Folder {
         match manifest.aside.len() == held {
             true => Ok(()),
             false => self.save(&manifest, &mut |_, _| Ok(())),
+        }
+    }
+
+    fn clear_files(&self, names: &[String]) -> Result<(), ProjectionError> {
+        for name in names {
+            let file = self.work().join(name);
+            let same = match (old_name(name), read_page(&file)?) {
+                (Some(hash_then), Ok(Some(bytes))) => hash(&bytes) == hash_then,
+                _ => false,
+            };
+            if same {
+                remove_if_there(&file)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes the page at `path` if it still is the edit with this `text`,
+    /// for when that edit is forgotten. The next build writes the page again.
+    pub fn forget(
+        &self,
+        path: &str,
+        text: &str,
+        watch: &mut Watch<'_>,
+    ) -> Result<(), ProjectionError> {
+        let (Some(manifest), _) = self.manifest()? else {
+            return Ok(());
+        };
+        let page = self.pages().join(path);
+        let is_it = |found: Option<Vec<u8>>| found.is_some_and(|b| b == text.as_bytes());
+        if !manifest.pages.contains_key(path) || !read_page(&page)?.is_ok_and(is_it) {
+            return Ok(());
+        }
+        // as when it is replaced: moved, and looked at again there
+        let aside = self.work().join(self.free_name(text, &manifest));
+        watch(Step::Move, &page).map_err(at(&page))?;
+        fs::rename(&page, &aside).map_err(at(&page))?;
+        watch(Step::Compare, &aside).map_err(at(&aside))?;
+        if !read_page(&aside)?.is_ok_and(is_it) && fs::hard_link(&aside, &page).is_err() {
+            return Ok(()); // both stay
+        }
+        remove_if_there(&aside)?;
+        sync_dir(&self.work())?;
+        page.parent().map_or(Ok(()), sync_dir)
+    }
+
+    /// Whether somebody's words about `record`, or about nobody knows what,
+    /// may be in the folder now: a changed page, or a changed page moved
+    /// aside.
+    pub fn may_hold(&self, record: Option<AnyId>) -> Result<bool, ProjectionError> {
+        let manifest = self.manifest()?.0.unwrap_or_default();
+        for name in names(&self.work())? {
+            let other = manifest
+                .aside
+                .get(&name)
+                .is_some_and(|a| a.base.record != record);
+            if !is_staged(&name) && !other {
+                return Ok(true);
+            }
+        }
+        for (path, texts) in &manifest.pages {
+            if !texts.iter().any(|t| t.record == record) {
+                continue;
+            }
+            let ours = match read_page(&self.pages().join(path))? {
+                Ok(None) => true,
+                Ok(Some(bytes)) => texts.iter().any(|t| t.text.as_bytes() == bytes),
+                Err(_) => false,
+            };
+            if !ours {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Writes down what a page moved aside shows, before it goes: that only
+    /// the newer text can be at its place now, which is what an edit there is
+    /// an edit of.
+    fn settle(
+        &self,
+        manifest: &mut Manifest,
+        watch: &mut Watch<'_>,
+    ) -> Result<(), ProjectionError> {
+        let mut changed = false;
+        for (name, aside) in &manifest.aside {
+            let Some(texts) = manifest.pages.get_mut(&aside.path) else {
+                continue;
+            };
+            if texts.len() > 1 && self.work().join(name).exists() {
+                texts.drain(..texts.len() - 1);
+                changed = true;
+            }
+        }
+        match changed {
+            true => self.save(manifest, watch),
+            false => Ok(()),
         }
     }
 
@@ -462,13 +555,6 @@ impl Folder {
             .map(String::as_str)
             .chain(wanted.keys().copied())
             .collect();
-        // what is already moved aside was replaced by the newer text
-        let moved: BTreeSet<&str> = manifest
-            .aside
-            .iter()
-            .filter(|(name, _)| self.work().join(name).exists())
-            .map(|(_, a)| a.path.as_str())
-            .collect();
         let mut unknown = Vec::new();
         for folder in ["", CONCEPTS, CLAIMS] {
             for name in names(&self.pages().join(folder))? {
@@ -491,11 +577,8 @@ impl Folder {
                 Err(reason) => Found::Blocked(reason.into()),
                 Ok(Some(bytes)) => {
                     let ours = accepted.iter().find(|b| b.text.as_bytes() == bytes);
-                    let base = match moved.contains(path) {
-                        true => accepted.last(),
-                        false => accepted.first(),
-                    };
-                    match (ours, base) {
+                    // the oldest: what is moved aside was settled before
+                    match (ours, accepted.first()) {
                         _ if page.is_some_and(|p| p.text.as_bytes() == bytes) => Found::Current,
                         (Some(ours), _) => Found::Ours(ours.clone()),
                         (None, None) => Found::Blocked(NOT_OURS.into()),
@@ -508,6 +591,11 @@ impl Folder {
                         },
                     }
                 }
+            };
+            // what is there now is the only one of them that still can be
+            let accepted = match &found {
+                Found::Ours(base) | Found::Edited { base, .. } => vec![base.clone()],
+                _ => accepted,
             };
             places.push(Place {
                 path: (*path).to_owned(),

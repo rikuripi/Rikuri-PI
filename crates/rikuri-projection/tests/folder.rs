@@ -69,6 +69,9 @@ mod support {
         pub fn build(&mut self, pages: &[Page]) -> Report {
             self.try_build(pages, &mut |_, _| Ok(())).unwrap()
         }
+        pub fn forget(&self, path: &str, text: &str) {
+            self.folder.forget(path, text, &mut |_, _| Ok(())).unwrap();
+        }
         pub fn status(&self, pages: &[Page]) -> Status {
             self.folder.status(pages).unwrap()
         }
@@ -820,4 +823,97 @@ fn an_edit_after_a_stop_has_the_page_it_was_made_on() {
         first += 1;
     }
     assert!(first > 5, "only {first} steps");
+}
+
+/// Only the very edit, in a page of ours, is taken away.
+#[test]
+fn forgetting_takes_only_that_edit() {
+    let w = edited_world();
+    let path = "concepts/edited.md";
+    for (path, text) in [
+        (path, "my own word"),
+        ("concepts/none.md", "my own words"),
+        ("concepts/old.md", "my own words"),
+    ] {
+        w.forget(path, text);
+        assert_eq!(w.read("concepts/edited.md"), "my own words");
+        assert_eq!(w.all().len(), 6);
+        assert!(w.folder.may_hold(None).unwrap());
+    }
+    // a file that is not a page of ours, whatever it says
+    w.type_in("concepts/theirs.md", "my own words");
+    w.forget("concepts/theirs.md", "my own words");
+    assert_eq!(w.read("concepts/theirs.md"), "my own words");
+    w.forget(path, "my own words");
+    assert!(!w.at(path).exists());
+    assert_eq!(w.aside(), Vec::<PathBuf>::new());
+    // the other edited page
+    assert!(w.folder.may_hold(None).unwrap());
+    w.forget("claims/gone too.md", "my other words");
+    assert!(!w.folder.may_hold(None).unwrap());
+    // where nothing was ever built
+    let w = world();
+    w.forget(path, "my own words");
+    assert!(!w.folder.may_hold(None).unwrap());
+}
+
+/// A page about something else does not matter; one that cannot be read, or
+/// a file moved aside that nothing explains, does.
+#[test]
+fn what_may_hold_words_is_said() {
+    let about = |n: u8| {
+        let id = format!("concept_01M3250V00000000000000000{n}");
+        Some(id.parse::<rikuri_domain::AnyId>().unwrap())
+    };
+    let mut pages = before();
+    pages[2].record = about(1);
+    pages[3].record = about(2);
+    let mut w = world();
+    w.build(&pages);
+    w.type_in("concepts/old.md", "mine");
+    assert!(w.folder.may_hold(about(1)).unwrap());
+    assert!(!w.folder.may_hold(about(2)).unwrap());
+    assert!(!w.folder.may_hold(None).unwrap());
+    // replaced: now the page moved aside holds it
+    w.build(&pages);
+    assert!(w.folder.may_hold(about(1)).unwrap());
+    assert!(!w.folder.may_hold(about(2)).unwrap());
+    w.folder.clear().unwrap();
+    assert!(!w.folder.may_hold(about(1)).unwrap());
+    // a page of ours half made is nobody's words
+    fs::write(w.work().join("new-page"), "ours").unwrap();
+    assert!(!w.folder.may_hold(about(1)).unwrap());
+    fs::remove_file(w.at("concepts/edited.md")).unwrap();
+    assert!(!w.folder.may_hold(about(2)).unwrap());
+    fs::create_dir(w.at("concepts/edited.md")).unwrap();
+    assert!(w.folder.may_hold(about(2)).unwrap());
+    fs::write(w.work().join("strange"), "?").unwrap();
+    assert!(w.folder.may_hold(about(1)).unwrap());
+}
+
+/// An editor that saves while the edit is taken away is not overwritten.
+#[test]
+fn an_editor_that_saves_during_a_forget_is_heard() {
+    let path = "concepts/edited.md";
+    for how in [Editor::InPlace, Editor::ByRename] {
+        for back in [false, true] {
+            let w = edited_world();
+            let page = w.at(path);
+            let mut watch = |step: Step, at: &Path| {
+                match step {
+                    Step::Move => save(how, at, "newer words"),
+                    // and once more where the page was
+                    _ if back => save(how, &page, "newest words"),
+                    _ => {}
+                }
+                Ok(())
+            };
+            w.folder.forget(path, "my own words", &mut watch).unwrap();
+            let now = if back { "newest words" } else { "newer words" };
+            assert_eq!(w.read(path), now);
+            assert!(somewhere(&w, "newer words"));
+            assert_eq!(w.aside().len(), usize::from(back));
+            assert!(w.folder.may_hold(None).unwrap());
+        }
+    }
 }

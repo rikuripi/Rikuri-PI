@@ -42,6 +42,7 @@ I will know this works when a page edited by hand is replaced at the next build 
 - **A page moved aside is looked at once more** at the next build, because an editor may still have it open. It is cleared at the next build or start, and at once after any forget.
 - **A kept edit is an object of its own** (`pedit_…`) with a deletion unit of its own; its text, its path and its base are encrypted content (ADR 0020). It goes through the same transaction, candidate check and replay as every write. It needs no migration. Its class is the page's, or `local_only` if that is stricter: nobody has classified what the owner typed.
 - **A build takes no idempotency key.** Repeating it is harmless; each edit kept has a key of its own, and the same edit of the same page is not kept twice.
+- **Forgetting a kept edit** also removes its page, if a stopped build left it there: first the page, whose text the edit still holds, then the edit, so a stop in between leaves nothing that nobody can recognize. Whatever was typed on top of it since stays, and the answer then does not say `erased`.
 - **What is `secret` is not written out.** A concept merged with a secret one goes with it. A page that would have named it says that something is left out.
 - **Not built under quarantine**: pages of a state in doubt would look like the truth.
 
@@ -69,7 +70,18 @@ Run in this cloud container, which has no live node.
 
 - **By hand** with the built `rikurid` and `rikuri`: a concept named `東京 & <b>Tea</b>` became a page with its name escaped; a line added to `Index.md` was reported by `projection status`, kept by `projection build` and listed by `projection edits`; all files were the owner's alone; the daemon's log named the commands and never a word or path.
 - **Mutants** on the changed lines, before the review: 419, of which 48 did not compile, 335 were caught, one ran without end (caught) and 35 were missed. Tests were added, among them for a stop followed by yet another version, an old page put back by hand, and a disk that fails at each place. What is still missed, with the reason:
-  - The guard on the comparison after reading an edit back (`kernel/projection.rs`, `keep_edit`): stored content is authenticated, so a text that reads back is the one that was stored; losing it is tested (`an_edit_that_does_not_read_back_is_not_kept`).
+  - The guard on the comparison after reading an edit back (`kernel/projection.rs`, `keep_edit`). The reason first given here was wrong; see review round 1, I3.
   - The three on a file that may not be read: `root`, as here, may read everything. The test for it was run as another user, where it passes, and fails when the guard never holds.
   - The flush of a folder to disk, which only a power loss shows, and two on how an error of making or removing a file is told apart, where the next step fails in the same way.
 - The daemon's mutants ran in the production configuration, without the crash matrix: several existing tests require health to be healthy, which a `crash-injection` build never says.
+
+### Review round 1 (independent verifier, at `40248d8`): Fail, three Important
+
+No finding lost an edit of the owner's.
+
+- **I1, fixed.** A forget answered `erased: true` while the forgotten words were still in the folder: in a page moved aside that an editor wrote to since, or in the page itself when the build that kept the edit was stopped before replacing it. The next build then kept them again. Red run first: `a_forgotten_edit_is_not_kept_again_from_its_page`, `a_forget_says_when_a_changed_file_may_hold_the_words`.
+- **I2, fixed.** After a stopped build and a restart, an edit was kept with an older page as its base, because the start cleared the pages moved aside that told which one was there. Now that is written to the manifest before they go, and a page seen in place narrows it too. Red run first: `an_edit_after_a_stop_has_the_page_it_was_made_on`, which stops at every step, twice, with and without a restart.
+- **I3, fixed.** The comparison after reading an edit back was not tested, and could be: `an_edit_that_reads_back_as_something_else_is_not_kept`.
+- **Found while fixing:** health repeated the disk's error with the page's path, and so its name. It now says neither.
+- **Nits, corrected in the README:** a record that becomes `secret` stays in the work folder for one more build; what `history_lost` means; a crate's name.
+- This was repair cycle 1 of 2.

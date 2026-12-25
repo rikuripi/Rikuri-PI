@@ -7,7 +7,6 @@
 //! may be replaced. The daemon writes in its own home only (ADR 0021 §5).
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use rikuri_api::command as api;
@@ -22,8 +21,7 @@ use serde_json::{Value, json};
 
 use super::knowledge::{MAX_LISTED, about, listed, not_found, owner_scope, page, personal_space};
 use super::{
-    Applied, Asked, Fail, Kernel, Planned, brief, id_failure, no_client_key, params, quarantine,
-    read_only,
+    Applied, Asked, Fail, Kernel, Planned, id_failure, no_client_key, params, quarantine, read_only,
 };
 use crate::crash::Crashed;
 use crate::entities::ProjectionEdit;
@@ -52,6 +50,14 @@ pub(crate) struct Keep {
     pub(crate) privacy: PrivacyClass,
 }
 
+/// A kept edit that is to be forgotten.
+pub(super) struct Kept {
+    /// What its page is about.
+    page: Option<AnyId>,
+    /// Its path and text, if it can still be read.
+    place: Option<(String, String)>,
+}
+
 /// Where an edit was, and what it was made on.
 #[derive(Serialize, Deserialize)]
 struct KeptBase {
@@ -63,8 +69,6 @@ pub(super) struct Service {
     folder: Folder,
     /// One build, comparison or clearing at a time.
     busy: Mutex<()>,
-    /// Whether the last clearing failed.
-    unclear: AtomicBool,
     health: Mutex<ComponentHealth>,
 }
 
@@ -77,7 +81,6 @@ impl Service {
         Service {
             folder: Folder::new(home),
             busy: Mutex::new(()),
-            unclear: AtomicBool::new(false),
             health: Mutex::new(health),
         }
     }
@@ -87,22 +90,49 @@ impl Service {
         self.busy.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Clears the pages moved aside, which may hold what was just forgotten.
+    /// Clears the pages moved aside, which may hold a kept edit.
     pub(super) fn clear(&self, at: Timestamp) {
         let _work = self.work();
-        let done = self.folder.clear();
-        self.unclear.store(done.is_err(), Ordering::Release);
-        if let Err(e) = done {
+        if let Err(e) = self.folder.clear() {
             let why = format!(
-                "pages moved aside, which may hold a forgotten edit, could not be cleared: {e}"
+                "pages moved aside, which may hold a kept edit, could not be cleared: {}",
+                cause(&e)
             );
-            self.record(at, HealthState::Degraded, brief(&why), 0);
+            self.record(at, HealthState::Degraded, why, 0);
         }
     }
 
-    /// Whether no page moved aside can still hold what was forgotten.
-    pub(super) fn is_clear(&self) -> bool {
-        !self.unclear.load(Ordering::Acquire)
+    /// Removes the page of an edit about to be forgotten, if it still is that
+    /// edit. Nothing is lost if the forget then fails: the edit is kept.
+    fn forget_page(&self, kept: &Kept) -> Result<(), ProjectionError> {
+        match &kept.place {
+            Some((path, text)) => self.folder.forget(path, text, &mut |_, _| Ok(())),
+            None => Ok(()),
+        }
+    }
+
+    /// Takes a forgotten edit out of the folder. Whether somebody's words
+    /// about the same page may still be there: what was changed since is not
+    /// what was forgotten, and stays.
+    fn forget(&self, at: Timestamp, kept: &Kept) -> bool {
+        let _work = self.work();
+        let done = self
+            .forget_page(kept)
+            .and_then(|()| self.folder.clear())
+            .and_then(|()| self.folder.may_hold(kept.page));
+        let why = match done {
+            Ok(false) => return false,
+            Ok(true) => "a page was changed after an edit of it that is now forgotten, and may \
+                         still hold its words; restore or delete the page, or build and forget \
+                         the edit that is kept then"
+                .to_owned(),
+            Err(e) => format!(
+                "a page may still hold a forgotten edit: {}; forget it again to try again",
+                cause(&e)
+            ),
+        };
+        self.record(at, HealthState::Degraded, why, 0);
+        true
     }
 
     pub(super) fn health(&self) -> ComponentHealth {
@@ -125,8 +155,9 @@ impl Service {
             Err(Fail::Api(e))
                 if matches!(e.code, ErrorCode::StorageFailure | ErrorCode::Internal) =>
             {
-                let why = format!("the last build failed: {}", brief(&e.message));
-                (HealthState::Degraded, why, 0)
+                // the reason can name a page, and so what it is about
+                let why = "the last build failed; its answer said why, and building again will";
+                (HealthState::Degraded, why.to_owned(), 0)
             }
             // a refused request says nothing about the pages
             Err(_) => return,
@@ -143,6 +174,14 @@ impl Service {
             }
         };
         self.record(at, state, detail, pages);
+    }
+}
+
+/// What failed, without the path: a page's name is what it is about.
+fn cause(e: &ProjectionError) -> String {
+    match e {
+        ProjectionError::Io { source, .. } => source.to_string(),
+        ProjectionError::Knowledge(e) => e.to_string(),
     }
 }
 
@@ -295,6 +334,43 @@ impl Kernel {
             "history_lost": s.history_lost, "withheld_as_secret": rendered.withheld,
             "kept_edits": kept,
         })))
+    }
+
+    /// The edit of a page that `unit` holds, if it does.
+    pub(super) fn kept_in(
+        &self,
+        unit: DeletionUnitId,
+        content: &ContentStore,
+    ) -> Result<Option<Kept>, Fail> {
+        self.store.read(|tx| {
+            let all = edits(tx)?;
+            let Some(edit) = all.iter().find(|e| e.value.deletion_unit_id == unit) else {
+                return Ok(None);
+            };
+            // one that cannot be read can still be forgotten
+            let texts = texts(tx, content, &edit.value).unwrap_or_default();
+            Ok(Some(Kept {
+                page: edit.value.page,
+                place: texts.map(|(text, kept)| (kept.path, text)),
+            }))
+        })
+    }
+
+    /// Before a forget, so that one that is cut short leaves no page behind
+    /// that nobody can recognize any more.
+    pub(super) fn forget_page_first(&self, kept: &Kept) {
+        if self.quarantined().is_none() {
+            let _work = self.projection.work();
+            // a failure is found again, and told, after the forget
+            let _ = self.projection.forget_page(kept);
+        }
+    }
+
+    /// After a forget: takes the edit's words out of the generated pages.
+    /// Whether they may still be there.
+    pub(super) fn forget_page(&self, kept: &Kept) -> bool {
+        // under quarantine nothing is touched, and nothing is promised
+        self.quarantined().is_some() || self.projection.forget(self.store.now(), kept)
     }
 
     /// Keeps an edit of a page and reads it back, unless the same edit is

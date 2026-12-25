@@ -357,9 +357,12 @@ impl Kernel {
             quarantine: Mutex::new(None),
         };
         kernel.check_consistency();
-        // finishes a forget that a crash or a full disk interrupted, and
-        // leaves no kept edit lying about in the clear
+        // finishes a forget that a crash or a full disk interrupted
         kernel.purge_content();
+        // and leaves no kept edit lying about in the clear
+        if kernel.quarantined().is_none() {
+            kernel.projection.clear(kernel.store.now());
+        }
         Ok(kernel)
     }
 
@@ -577,12 +580,21 @@ impl Kernel {
         let content = self
             .content
             .for_write(matches!(write, content::Write::Put { .. }))?;
+        // read before: afterwards nobody can say what to look for
+        let kept = match write {
+            content::Write::Forget { unit } => self.kept_in(unit, content)?,
+            content::Write::Put { .. } => None,
+        };
+        if let Some(kept) = &kept {
+            self.forget_page_first(kept);
+        }
         let asked = Asked::Content(content, &write);
         let mut applied = self.consequential(req, &key, asked, |tx, now| {
             self.plan_content(tx, now, &key, content, &write)
         })?;
         if let content::Write::Forget { unit } = write {
-            applied.result = self.with_erased(unit, applied.result);
+            let elsewhere = kept.is_some_and(|kept| self.forget_page(&kept));
+            applied.result = self.with_erased(unit, elsewhere, applied.result);
         }
         Ok(applied)
     }
@@ -616,14 +628,11 @@ impl Kernel {
         })
     }
 
-    /// Erases what was forgotten, and pages moved aside, which may hold it,
-    /// unless writes are refused.
+    /// Erases what was forgotten, unless writes are refused.
     fn purge_content(&self) {
-        if self.quarantined().is_some() {
-            return;
+        if self.quarantined().is_none() {
+            self.content.purge(&self.store);
         }
-        self.projection.clear(self.store.now());
-        self.content.purge(&self.store);
     }
 
     /// A read that takes no key and changes nothing.

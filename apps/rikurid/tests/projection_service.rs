@@ -162,6 +162,20 @@ mod support {
             true
         }
     }
+
+    /// Stops each forget after its commit.
+    pub struct AtForget;
+    impl CrashHook for AtForget {
+        fn at(&self, point: CrashPoint, command: &str, _: Progress) -> Result<(), Crashed> {
+            match point == CrashPoint::AfterCommit && command == command::CONTENT_FORGET {
+                true => Err(Crashed { point }),
+                false => Ok(()),
+            }
+        }
+        fn is_armed(&self) -> bool {
+            true
+        }
+    }
 }
 use support::*;
 
@@ -378,18 +392,6 @@ fn a_start_clears_the_pages_moved_aside() {
 /// A forget cut short after it committed is finished at the next start.
 #[test]
 fn a_forget_cut_short_is_finished_at_the_next_start() {
-    struct AtForget;
-    impl CrashHook for AtForget {
-        fn at(&self, point: CrashPoint, command: &str, _: Progress) -> Result<(), Crashed> {
-            match point == CrashPoint::AfterCommit && command == command::CONTENT_FORGET {
-                true => Err(Crashed { point }),
-                false => Ok(()),
-            }
-        }
-        fn is_armed(&self) -> bool {
-            true
-        }
-    }
     let mut w = world();
     w.restart(Box::new(AtForget), |_| ());
     w.concept("Tea", "normal");
@@ -483,6 +485,40 @@ fn an_edit_that_does_not_read_back_is_not_kept() {
     assert_eq!(fs::read_to_string(&page).unwrap(), MINE);
 }
 
+/// Nor does one whose row was turned to another text, sound in itself.
+#[test]
+fn an_edit_that_reads_back_as_something_else_is_not_kept() {
+    struct TurnTheRow(PathBuf);
+    impl CrashHook for TurnTheRow {
+        fn at(&self, point: CrashPoint, command: &str, _: Progress) -> Result<(), Crashed> {
+            if point == CrashPoint::AfterCommit && command == command::PROJECTION_BUILD {
+                rikuri_storage::rusqlite::Connection::open(&self.0)
+                    .unwrap()
+                    .execute_batch(
+                        "UPDATE objects SET body = json_set(body, '$.edited',
+                         json_extract(body, '$.base')) WHERE kind = 'pedit'",
+                    )
+                    .unwrap();
+            }
+            Ok(())
+        }
+        fn is_armed(&self) -> bool {
+            true
+        }
+    }
+    let mut w = world();
+    w.build();
+    let page = w.pages().join("Index.md");
+    fs::write(&page, MINE).unwrap();
+    let db = kernel::database_path(&w.home());
+    w.restart(Box::new(TurnTheRow(db)), |_| ());
+    let r = w.build();
+    assert_eq!(r["edits_kept"], 0, "{r}");
+    let why = r["blocked"]["first"][0]["reason"].as_str().unwrap();
+    assert!(why.contains("does not read back"), "{why}");
+    assert_eq!(fs::read_to_string(&page).unwrap(), MINE);
+}
+
 /// A build the disk refuses is a failure of the projection, not a refusal
 /// of the request, which says nothing about the pages.
 #[test]
@@ -499,6 +535,7 @@ fn health_tells_a_failed_build_from_a_refused_one() {
     fs::write(w.pages(), "a file").unwrap();
     assert_eq!(code(&w.k().handle(&build)), "storage_failure");
     let c = w.component();
+    assert!(!c.to_string().contains("projection/"), "names a path: {c}");
     assert_eq!(
         (&c["state"], &c["last_success"]),
         (&json!("degraded"), &Value::Null)
@@ -657,6 +694,27 @@ fn a_forgotten_edit_is_not_kept_again_from_its_page() {
     assert_eq!((&r["edits_kept"], &r["written"]), (&json!(0), &json!(1)));
     assert_eq!(fs::read_to_string(&page).unwrap(), generated);
     w.assert_consistent();
+}
+
+/// The same when that forget is itself cut short: afterwards nobody could
+/// tell the page.
+#[test]
+fn a_forget_cut_short_leaves_no_page_with_the_words() {
+    let mut w = world();
+    w.build();
+    let page = w.pages().join("Index.md");
+    fs::write(&page, MINE).unwrap();
+    let armed = Arc::new(AtomicBool::new(true));
+    w.restart(Box::new(Once(CrashPoint::AfterCommit, armed)), |_| ());
+    let stopped = w.read(command::PROJECTION_BUILD, json!({}));
+    assert!(stopped.error.is_some());
+    w.restart(Box::new(AtForget), |_| ());
+    let unit = w.edits()[0]["deletion_unit_id"].clone();
+    let lost = w.write(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}));
+    assert!(lost.error.is_some());
+    w.restart(Box::new(NoCrash), |_| ());
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    assert_eq!(w.build()["edits_kept"], 0);
 }
 
 /// What was typed on top of a forgotten edit was not forgotten: it stays, and
