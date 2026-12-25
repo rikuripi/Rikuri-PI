@@ -201,6 +201,10 @@ impl Kernel {
                 self.store.write(|tx| rikuri_backup::writing(tx, f.id))?;
                 there.write_record(&known.record(f.id, self.store.now()))?;
                 let mark = there.mark()?;
+                step().map_err(|source| BackupError::Io {
+                    path: f.path.clone(),
+                    source,
+                })?;
                 self.store
                     .write(|tx| rikuri_backup::set_told(tx, f.id, told, mark))
             };
@@ -262,14 +266,13 @@ impl Kernel {
             },
             None => None,
         };
-        let missed = match (&found, id) {
-            (_, Some(_)) => None,
-            (Some(record), None) => before(record.folder).map(|f| f.path.clone()),
-            (None, None) => knows
-                .folders
-                .iter()
-                .any(|f| f.path == path)
-                .then(|| path.into()),
+        let missed = match id.and_then(before) {
+            Some(_) => None,
+            None => found
+                .as_ref()
+                .and_then(|record| before(record.folder))
+                .or_else(|| knows.folders.iter().find(|f| f.path == path))
+                .map(|f| f.path.clone()),
         };
         let begun_again = found.is_none() && !backups.backups()?.is_empty();
         let mut damaged_record = None;

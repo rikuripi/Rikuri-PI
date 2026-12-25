@@ -115,6 +115,7 @@ The owner chose on 2026-12-25 to have both corrected and checked in a third roun
 | R2 | Every record names the times its home could not know about, and every restore says them | `what_a_restored_home_cannot_know_is_said_at_every_later_restore` |
 
 - **Tests changed:** `a_copy_of_a_folder_is_told_apart_and_a_moved_one_is_not` expected a moved folder to be recognised by itself, which is what hid R1; it is now `a_moved_folder_is_missed_until_the_owner_says_so`. The table test no longer moves a known folder.
+- **Mutants** on these corrections: 46 with the real program's tests, of which 8 did not compile, 36 were caught and 2 missed: a kill between writing a record and remembering its mark, and which folder the note about a new one names. Both have a check now, and a mutant of each fails it.
 - **Nits:** the hint for an unreadable text says that a whole chat is forgotten; E3 now knows for each restore whether it must work or be refused. Not changed: `--drop` drops every folder last used at a place if none is connected there, and says how many; one folder seen through two mounts counts as two.
 
 Not yet proven:

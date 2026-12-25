@@ -1618,13 +1618,23 @@ fn s01_10_kill_9_at_every_step_of_a_backup_and_a_restore() -> TestResult {
     assert_eq!(finished()?.len(), 1);
     assert_eq!(std::fs::read_dir(&stick)?.count(), 2, "something was left");
 
+    // and once more, now that the home knows the folder
+    let mut killed = 0;
+    while once(&home, &[backup, stick.as_os_str()], Some(killed))?.is_none() {
+        killed += 1;
+        assert!(killed < 200, "a second backup never finishes");
+    }
+    assert_eq!(finished()?.len(), 2);
+
     let mut d = Daemon::start(&home, &[])?;
     let forget = Request::new(
         command::CONTENT_FORGET,
         json!({"deletion_unit_id": forgotten["deletion_unit_id"]}),
     )
     .with_idempotency_key("backup-forget");
-    ok(&d.send(&forget), "forget")?;
+    // no kill made the home take the folder for a copy of itself
+    let said = ok(&d.send(&forget), "forget")?;
+    assert_eq!(said.get("backups_behind"), None, "{said}");
     d.kill9()?;
     let show = |r: &Value| {
         Request::new(

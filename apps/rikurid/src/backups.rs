@@ -135,7 +135,7 @@ fn save(home: &Path, folder: &Path) -> Result<String, String> {
     if let Some(missed) = saved.missed {
         said.push_str(&format!(
             "\nNOTE: this counts as a new folder, because it is not as this home left the one last \
-             used at {missed}. If this is a copy, all is well: keep both. If it is the same one, \
+             used at {missed}. If this is another one, or a copy, all is well. If it is the same one, \
              moved or with its list lost, run: rikurid backup --drop {missed}"
         ));
     }

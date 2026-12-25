@@ -549,7 +549,8 @@ fn one_folder_learns_from_another() {
     let a = w.backup();
     let second = w.dir.path().join("second");
     fs::create_dir(&second).unwrap();
-    w.good(&["backup", second.to_str().unwrap()]);
+    let said = w.good(&["backup", second.to_str().unwrap()]);
+    assert!(!said.contains("NOTE"), "{said}");
     let k = open(&w.home());
     w.forget(&k, &x);
     drop(k);
@@ -995,7 +996,8 @@ fn two_sticks_at_one_place_are_told_apart() {
     let drawer = w.dir.path().join("drawer");
     fs::rename(w.folder(), &drawer).unwrap();
     fs::create_dir(w.folder()).unwrap();
-    w.backup();
+    let said = w.good(&["backup", w.folder().to_str().unwrap()]);
+    assert!(said.contains("counts as a new folder"), "{said}");
     let k = open(&w.home());
     let said = w.forget(&k, &x);
     assert_eq!(
