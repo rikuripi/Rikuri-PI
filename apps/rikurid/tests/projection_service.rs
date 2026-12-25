@@ -1019,7 +1019,7 @@ fn a_changed_page_of_a_forgotten_chat_stays_and_is_named() {
     assert_eq!(r["erased"], false);
     assert_eq!(r["still_in"], json!({"count": 1, "first": [path]}));
     assert_eq!(fs::read_to_string(&page).unwrap(), mine);
-    assert_eq!(w.holding(WORDS), [page.clone()]);
+    assert_eq!(w.holding(WORDS), std::slice::from_ref(&page));
     for restart in [false, true] {
         if restart {
             w.restart(Box::new(NoCrash), |_| ());
