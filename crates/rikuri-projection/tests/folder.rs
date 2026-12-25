@@ -768,3 +768,56 @@ fn what_may_not_be_read_or_removed_is_reported() {
 fn a_page_of_32_mib_is_still_a_page() {
     assert_eq!(MAX_PAGE_BYTES, 33_554_432);
 }
+
+/// Stopped once or twice, with or without the clearing a start does: an edit
+/// of a page of ours is kept with the page it was made on, not another
+/// version of it.
+#[test]
+fn an_edit_after_a_stop_has_the_page_it_was_made_on() {
+    let version = |v: &str| vec![page("Index.md", v), page("claims/a.md", &format!("a {v}"))];
+    let [one, two, three, four] = ["1", "2", "3", "4"].map(version);
+    let stop_at = |w: &mut World, pages: &[Page], stop: usize| {
+        let mut step = 0;
+        let r = w.try_build(pages, &mut |_, _| {
+            step += 1;
+            match step > stop {
+                true => Err(io::Error::other("stopped")),
+                false => Ok(()),
+            }
+        });
+        r.is_ok()
+    };
+    let (mut first, mut done) = (0, false);
+    while !done {
+        for second in 0.. {
+            let mut again = false;
+            for clear in [false, true] {
+                let mut w = world();
+                w.build(&one);
+                done = stop_at(&mut w, &two, first);
+                if clear {
+                    w.folder.clear().unwrap();
+                }
+                // no second build in the first round
+                again = second > 0 && stop_at(&mut w, &three, second - 1);
+                if clear {
+                    w.folder.clear().unwrap();
+                }
+                let mut edits = BTreeSet::new();
+                for (path, text) in w.all() {
+                    let mine = format!("{text}, and mine");
+                    w.type_in(&path, &mine);
+                    edits.insert((path, mine, text));
+                }
+                w.build(&four);
+                assert_eq!(w.kept, edits, "stops {first}, {second}, clear {clear}");
+                assert_eq!(w.all(), texts(&four));
+            }
+            if again {
+                break;
+            }
+        }
+        first += 1;
+    }
+    assert!(first > 5, "only {first} steps");
+}

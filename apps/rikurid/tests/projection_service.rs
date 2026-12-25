@@ -634,3 +634,80 @@ fn other_accounts_cannot_read_the_pages() {
     assert_eq!(mode(&w.pages()), 0o700);
     assert_eq!(mode(&w.page("Tea")), 0o600);
 }
+
+/// Forgetting an edit that a stopped build kept but did not replace yet: the
+/// page goes with it, and no later build keeps the words again.
+#[test]
+fn a_forgotten_edit_is_not_kept_again_from_its_page() {
+    let mut w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    let page = w.page("Tea");
+    let generated = fs::read_to_string(&page).unwrap();
+    fs::write(&page, MINE).unwrap();
+    let armed = Arc::new(AtomicBool::new(true));
+    w.restart(Box::new(Once(CrashPoint::AfterCommit, armed)), |_| ());
+    assert!(w.read(command::PROJECTION_BUILD, json!({})).error.is_some());
+    w.restart(Box::new(NoCrash), |_| ());
+    let unit = w.edits()[0]["deletion_unit_id"].clone();
+    let forget = json!({"deletion_unit_id": unit});
+    assert_eq!(ok(w.write(command::CONTENT_FORGET, forget))["erased"], true);
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    let r = w.build();
+    assert_eq!((&r["edits_kept"], &r["written"]), (&json!(0), &json!(1)));
+    assert_eq!(fs::read_to_string(&page).unwrap(), generated);
+    w.assert_consistent();
+}
+
+/// What was typed on top of a forgotten edit was not forgotten: it stays, and
+/// the answer and health say that the words may still be in a file.
+#[test]
+fn a_forget_says_when_a_changed_file_may_hold_the_words() {
+    use std::io::Write;
+    let more = "And one more line.\n";
+    // in the page moved aside, by an editor that still had it open
+    let w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    let page = w.page("Tea");
+    fs::write(&page, MINE).unwrap();
+    let mut open = fs::OpenOptions::new().append(true).open(&page).unwrap();
+    w.build();
+    open.write_all(more.as_bytes()).unwrap();
+    let unit = w.edits()[0]["deletion_unit_id"].clone();
+    let forget = Request::new(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}))
+        .with_idempotency_key("forget-an-edit");
+    let says_so = |w: &World| {
+        assert_eq!(ok(w.k().handle(&forget))["erased"], false);
+        assert_eq!(w.holding(WORDS).len(), 1);
+        let c = w.component();
+        assert_eq!(c["state"], "degraded", "{c}");
+        assert!(!c.to_string().contains("Tea"), "{c}");
+    };
+    says_so(&w);
+    // another build keeps it as what it is, a new edit, and says so
+    assert_eq!(w.build()["edits_kept"], 1);
+    let newest = w.edit(&w.edits()[0]["projection_edit_id"]);
+    assert_eq!(newest["text"], json!(format!("{MINE}{more}")));
+    assert_eq!(w.component()["state"], "healthy");
+    assert_eq!(ok(w.k().handle(&forget))["erased"], true);
+
+    // in the page itself, changed again before it was replaced
+    let mut w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    let page = w.page("Tea");
+    fs::write(&page, MINE).unwrap();
+    let armed = Arc::new(AtomicBool::new(true));
+    w.restart(Box::new(Once(CrashPoint::AfterCommit, armed)), |_| ());
+    assert!(w.read(command::PROJECTION_BUILD, json!({})).error.is_some());
+    fs::write(&page, format!("{MINE}{more}")).unwrap();
+    let unit = w.edits()[0]["deletion_unit_id"].clone();
+    let forget = Request::new(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}))
+        .with_idempotency_key("forget-an-edit");
+    assert_eq!(ok(w.k().handle(&forget))["erased"], false);
+    assert_eq!(w.component()["state"], "degraded");
+    assert_eq!(fs::read_to_string(&page).unwrap(), format!("{MINE}{more}"));
+    fs::remove_file(&page).unwrap();
+    assert_eq!(ok(w.k().handle(&forget))["erased"], true);
+}
