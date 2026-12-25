@@ -570,6 +570,10 @@ fn one_folder_learns_from_another() {
         "{health}"
     );
     fs::rename(&away, &second).unwrap();
+    // the new home never saw it: it is asked about, and then told
+    assert_eq!(component(&open(&w.home()))["state"], "degraded");
+    w.good(&["backup", second.to_str().unwrap()]);
+    w.good(&["backup", "--drop", second.to_str().unwrap()]);
     assert_eq!(component(&open(&w.home()))["state"], "healthy");
     w.wipe();
     let b = files(&second)
@@ -1138,7 +1142,7 @@ fn after_a_restore_the_other_folders_are_asked_about() {
         }
         w.wipe();
         let said = w.restore(&a);
-        assert!(said.contains("1 other backup folder"), "{said}");
+        assert!(said.contains("in 1 other backup folder"), "{said}");
         drop(open(&w.home()));
         if copied {
             copy(&drawer, &second);

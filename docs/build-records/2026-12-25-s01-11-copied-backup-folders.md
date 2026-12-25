@@ -1,0 +1,42 @@
+# Build Record — S01.11: a copied backup folder never passes for its original
+
+Template A, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templates_v1.1.md).
+
+- **Date:** 2026-12-25
+- **Stage item:** S01.11, the open finding V1 of [S01.10's Build Record](2026-12-25-s01-10-backup-and-restore.md), round 3
+- **Risk tier:** high-risk (forgotten content could come back). The owner merges.
+
+## 1. Plan — Task Contract
+
+1. **Outcome:** If a backup folder was copied by hand, Rikuri keeps asking for the original until it was told what was forgotten, also after a full stick or a restore.
+2. **Scope:** `rikuri-backup` and `rikurid`: how a home recognises a folder; what a restore says about other folders, and about an earlier restore without a record. Not included: forgetting a concept or a claim; health for a record deleted from an up-to-date folder.
+3. **Done when:** both reproductions of V1 fail as tests before the change and pass after it; the tests of S01.10 pass; the full gate passes; one independent check has no Important finding.
+4. **Authority:** V1 as named in ADR 0014 when the owner merged S01.10 (pull request 128). No new package, no new table.
+5. **Limits:** one task; two repair cycles; two review rounds.
+
+## 2. Design
+
+A home recognises a folder by the change time of its record's file, which no copy keeps. V1 was that a home *without* a noted time accepted anything. It had none after a failed write, because the old time was cleared before the write, and none after a restore.
+
+- **No time, no recognition.** The folder is then named as not told, with what to do.
+- **The old time stays until the new one is known.** A write that fails leaves the old record, and its time still fits. A kill in the moment between the two makes the home ask once.
+- **A restore notes the time of the folder it reads from,** the only one it sees. It names the others.
+- **What any readable record lists is followed,** also where the folder is not recognised: listing is never wrong, only not writing there is safe.
+
+Considered and not taken: a random mark inside the record, noted before the write. It would save the question after such a kill, but needs a new table column, a new format of the record, and leaves a copy made just then unrecognised.
+
+## 3. Implement
+
+- `is_it`, `tell` and `save_backup` in `apps/rikurid/src/kernel/backup.rs`; `known` and `fill` in `apps/rikurid/src/backups.rs`; `writing` is removed from `rikuri-backup`.
+- **Tests changed:** `one_folder_learns_from_another` expected a restored home to take the second folder without asking, which is V1; it now gives the answer. The SIGKILL test gives the answer after its kills.
+
+## 4. Verify
+
+- **Red first:** the first commit adds three tests; all three fail there.
+
+| Case | Test |
+| --- | --- |
+| A full stick, copied to another at the same place | `a_copy_of_a_folder_that_could_not_be_written_is_still_a_copy` |
+| A copy, or the original, first seen after a restore; and the way out | `after_a_restore_the_other_folders_are_asked_about` |
+| A restore, and `--verify`, after a restore without a record | `a_restore_names_an_earlier_one_without_a_list` |
+| SIGKILL at every step of a second backup | `s01_10_kill_9_at_every_step_of_a_backup_and_a_restore` |

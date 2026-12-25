@@ -1625,6 +1625,14 @@ fn s01_10_kill_9_at_every_step_of_a_backup_and_a_restore() -> TestResult {
         assert!(killed < 200, "a second backup never finishes");
     }
     assert_eq!(finished()?.len(), 2);
+    // Killed between writing the list and remembering its mark, the home does
+    // not know the folder again, and asks. The answer drops the old entry; if
+    // there were none, it would drop the folder itself, and fail below.
+    once(
+        &home,
+        &[backup, OsStr::new("--drop"), stick.as_os_str()],
+        None,
+    )?;
 
     let mut d = Daemon::start(&home, &[])?;
     let forget = Request::new(
@@ -1632,7 +1640,7 @@ fn s01_10_kill_9_at_every_step_of_a_backup_and_a_restore() -> TestResult {
         json!({"deletion_unit_id": forgotten["deletion_unit_id"]}),
     )
     .with_idempotency_key("backup-forget");
-    // no kill made the home take the folder for a copy of itself
+    // the folder is known, once, and told
     let said = ok(&d.send(&forget), "forget")?;
     assert_eq!(said.get("backups_behind"), None, "{said}");
     d.kill9()?;

@@ -24,6 +24,11 @@ use crate::health::{ComponentHealth, HealthState};
 
 const DAY_CHARS: usize = "2026-12-25".len();
 
+/// Why a connected folder is not told.
+const NOT_KNOWN: &str = "what is connected there is another folder or a copy, or was changed, or \
+    not backed up to since a restore; if it is the right one, run rikurid backup FOLDER and then \
+    rikurid backup --drop FOLDER";
+
 /// Why the folders could not be told, from the last time it was tried.
 pub(super) struct Service {
     failed: Mutex<Vec<(BackupFolderId, String)>>,
@@ -99,11 +104,10 @@ impl Knowledge {
 }
 
 /// Whether what is connected where `f` belongs, with this record, is `f` as
-/// this home left it, and not a copy.
+/// this home left it. If the home cannot tell, it is not: asking once too
+/// often is better than a folder that is never told.
 fn is_it(f: &KnownFolder, record: &Forgotten, there: &BackupFolder<'_>) -> bool {
-    record.folder == f.id
-        && f.mark
-            .is_none_or(|m| there.mark().is_ok_and(|now| now == m))
+    record.folder == f.id && f.mark.is_some() && f.mark == there.mark().ok()
 }
 
 /// Every unit this home knows to be forgotten.
@@ -173,34 +177,38 @@ impl Kernel {
         step: Step<'_>,
     ) -> Result<Vec<(BackupFolderId, String)>, BackupError> {
         let folders = self.store.read(rikuri_backup::folders)?;
-        let (mut reached, mut failed) = (vec![], vec![]);
+        let (mut reached, mut failed, mut heard) = (vec![], vec![], vec![]);
         for f in folders {
             // without its record it is not the folder, only a place where it
             // is usually connected
             let there = BackupFolder::new(Path::new(&f.path), key, step);
             match there.record() {
-                Ok(record) if is_it(&f, &record, &there) => reached.push((f, record)),
-                Ok(_) => failed.push((
-                    f.id,
-                    "another backup folder, or a copy of it, is connected there".into(),
-                )),
+                Ok(record) => {
+                    if is_it(&f, &record, &there) {
+                        reached.push(f);
+                    } else {
+                        failed.push((f.id, NOT_KNOWN.into()));
+                    }
+                    // whichever it is, what it lists was forgotten
+                    heard.push(record);
+                }
                 Err(e) => failed.push((f.id, e.to_string())),
             }
         }
         let known = self.store.write(|tx| {
-            for (_, record) in &reached {
+            for record in &heard {
                 rikuri_backup::remember_forgotten(tx, &record.units)?;
                 rikuri_backup::remember_unheard(tx, &record.unheard)?;
             }
             Knowledge::read(tx, content)
         })?;
         let told = known.units.len() as u64;
-        for (f, _) in reached {
+        for f in reached {
             let there = BackupFolder::new(Path::new(&f.path), key, step);
             let write = || {
-                self.store.write(|tx| rikuri_backup::writing(tx, f.id))?;
                 there.write_record(&known.record(f.id, self.store.now()))?;
                 let mark = there.mark()?;
+                // stopped here, the home does not know the folder again and asks
                 step().map_err(|source| BackupError::Io {
                     path: f.path.clone(),
                     source,
@@ -293,7 +301,7 @@ impl Kernel {
                 path: path.to_owned(),
                 told: 0,
                 saved_at: None,
-                mark: None,
+                mark: Some(backups.mark()?),
             };
             self.store
                 .write(|tx| rikuri_backup::know_folder(tx, &new))?;
@@ -514,7 +522,7 @@ impl Kernel {
                     state = HealthState::Degraded;
                     detail = format!(
                         "something forgotten could still come back from the backups in {} \
-                         folder(s), first {} (last backup there: {}): {}. Connect it and restart rikurid or, if it is \
+                         folder(s), first {} (last backup there: {}): {}. If it is not connected, connect it and restart rikurid or, if it is \
                          gone for good, run rikurid backup --drop FOLDER; {detail}",
                         behind.len(),
                         first.path,

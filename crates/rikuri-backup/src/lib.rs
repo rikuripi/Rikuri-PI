@@ -19,6 +19,5 @@ pub use folder::{BackupFolder, Forgotten, Heard, NewBackup, OtherFolder, RECORD,
 pub use known::{
     KnownFolder, MIGRATIONS, Origin, drop_folder, folders, forgotten_elsewhere, know_folder,
     origin, remember_forgotten, remember_unheard, set_origin, set_saved, set_told, unheard,
-    writing,
 };
 pub use saved::{Backup, ContentFile, Each, MANIFEST, Manifest, PART_BYTES};

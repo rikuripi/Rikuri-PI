@@ -17,7 +17,9 @@ use rikuri_backup::{
     Backup, BackupError, BackupFolder, Forgotten, KnownFolder, Origin, OtherFolder, RECORD,
 };
 use rikuri_content::{BackupKey, ContentError, place_spare};
-use rikuri_domain::{BackupId, DeletionUnitId, SystemClock, SystemIdSource, Timestamp};
+use rikuri_domain::{
+    BackupFolderId, BackupId, DeletionUnitId, SystemClock, SystemIdSource, Timestamp,
+};
 use rikuri_storage::{StorageError, Store};
 use serde_json::json;
 
@@ -183,13 +185,19 @@ struct Known {
     trusted: Option<Forgotten>,
     /// All there is to go by, trusted or not.
     units: BTreeSet<DeletionUnitId>,
+    /// The folder, by its record, and that record's mark: the new home saw
+    /// this one, and no other.
+    here: Option<(BackupFolderId, i64)>,
     note: Option<String>,
 }
 
 /// The record a restore may follow, or why there is none.
 fn known(folder: &BackupFolder<'_>, backup: &Backup<'_>, r: &Restore) -> Result<Known, String> {
+    // the mark first: a record that is changed in between is not this one
+    let mark = folder.mark().ok();
     match folder.trusted_record(backup.manifest()) {
         Ok(t) => Ok(Known {
+            here: mark.map(|m| (t.record.folder, m)),
             units: t.record.units.clone(),
             trusted: Some(t.record),
             note: t.unread.first().map(|dir| {
@@ -204,11 +212,14 @@ fn known(folder: &BackupFolder<'_>, backup: &Backup<'_>, r: &Restore) -> Result<
         // an old one, and the other backups, still name some of what must not
         // come back
         Err(_) if r.record_lost => {
-            let mut units = folder.record().map(|r| r.units).unwrap_or_default();
+            let record = folder.record().ok();
+            let here = record.as_ref().map(|r| r.folder).zip(mark);
+            let mut units = record.map(|r| r.units).unwrap_or_default();
             units.extend(folder.heard().map(|h| h.units).unwrap_or_default());
             Ok(Known {
                 trusted: None,
                 units,
+                here,
                 note: None,
             })
         }
@@ -267,6 +278,13 @@ fn restore(home: &Path, r: &Restore) -> Result<String, String> {
                 shown(record.as_of)
             ));
             said.push_str(&unheard(record));
+            if record.gap.is_some() {
+                said.push_str(
+                    "\nWARNING: that list was written by a home that was itself restored, or came \
+                     from one, and that restore had no trustworthy record. What was forgotten \
+                     before it may be back.",
+                );
+            }
         }
         None => said.push_str(
             "\nWARNING: without a trustworthy record, things forgotten after that backup may be \
@@ -274,6 +292,15 @@ fn restore(home: &Path, r: &Restore) -> Result<String, String> {
         ),
     }
     said.push_str(known.note.as_deref().unwrap_or_default());
+    if let (false, Some(first)) = (r.verify, done.others.first()) {
+        said.push_str(&format!(
+            "\nNOTE: there are backups in {} other backup folder(s), first {first}. This home never \
+             saw them, and cannot tell them from a copy. Connect each one that you used before, not \
+             a copy of it, and run: rikurid backup FOLDER, and then: rikurid backup --drop FOLDER. \
+             Until then it is not told what you forget.",
+            done.others.len()
+        ));
+    }
     if !r.verify {
         said.push_str("\nThe generated pages are not in a backup: rikuri projection build");
     }
@@ -327,6 +354,8 @@ fn free(home: &Path) -> Result<(), String> {
 struct Filled {
     texts: usize,
     forgotten: usize,
+    /// Where the other folders were.
+    others: Vec<String>,
 }
 
 /// Builds the home in `new`.
@@ -397,10 +426,7 @@ fn fill(
     // From its first start on, the home tells its folders again. The record
     // knows them better than a backup does, which may be older than one.
     let folders: Vec<KnownFolder> = match trusted {
-        None => {
-            let unmarked = |f| KnownFolder { mark: None, ..f };
-            folders.into_iter().map(unmarked).collect()
-        }
+        None => folders,
         Some(r) => {
             let known = |o: &OtherFolder| KnownFolder {
                 id: o.id,
@@ -409,18 +435,22 @@ fn fill(
                 saved_at: None,
                 mark: None,
             };
-            let here = KnownFolder {
-                id: r.folder,
-                path: folder.to_string_lossy().into_owned(),
-                told: r.units.len() as u64,
-                saved_at: Some(backup.manifest().made_at),
-                mark: None,
-            };
-            std::iter::once(here)
-                .chain(r.others.iter().map(known))
-                .collect()
+            r.others.iter().map(known).collect()
         }
     };
+    // it never saw the others, so it has no mark of them
+    let others = folders
+        .into_iter()
+        .filter(|f| known.here.is_none_or(|(id, _)| f.id != id))
+        .map(|f| KnownFolder { mark: None, ..f });
+    let here = known.here.map(|(id, mark)| KnownFolder {
+        id,
+        path: folder.to_string_lossy().into_owned(),
+        told: trusted.map_or(0, |r| r.units.len() as u64),
+        saved_at: Some(backup.manifest().made_at),
+        mark: Some(mark),
+    });
+    let folders: Vec<KnownFolder> = here.into_iter().chain(others).collect();
     kernel
         .store()
         .write(|tx| {
@@ -430,7 +460,12 @@ fn fill(
             Ok::<_, BackupError>(())
         })
         .map_err(text)?;
-    Ok(Filled { texts, forgotten })
+    let others = folders.into_iter().filter(|f| f.mark.is_none());
+    Ok(Filled {
+        texts,
+        forgotten,
+        others: others.map(|f| f.path).collect(),
+    })
 }
 
 fn write_database(db: &Path, bytes: &[u8]) -> io::Result<()> {

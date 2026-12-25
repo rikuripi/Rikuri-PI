@@ -33,7 +33,7 @@ Trusted kernel code over an untrusted folder. Nothing read there is used before 
 - `BackupFolder::new(dir, key, step)` with `begin_record`, `record`, `trusted_record`, `heard`, `mark`, `write_record`, `backups`, `save`; `Forgotten`, `OtherFolder`, `Heard`, `Trusted`, `NewBackup`, `RECORD`.
 - `Backup::open(dir, key)` with `manifest`, `database`, `content`, `check`; `Manifest`, `ContentFile`, `Each`, `MANIFEST`, `PART_BYTES`.
 - `Step`: called before each change to the disk, so that tests can stop or fail there.
-- `MIGRATIONS`; `folders`, `know_folder`, `drop_folder`, `writing`, `set_told`, `set_saved`, `forgotten_elsewhere`, `remember_forgotten`, `unheard`, `remember_unheard`, `origin`, `set_origin`; `KnownFolder`, `Origin`.
+- `MIGRATIONS`; `folders`, `know_folder`, `drop_folder`, `set_told`, `set_saved`, `forgotten_elsewhere`, `remember_forgotten`, `unheard`, `remember_unheard`, `origin`, `set_origin`; `KnownFolder`, `Origin`.
 
 ## Allowed dependencies
 
@@ -60,7 +60,7 @@ Architecture §39; ADR 0014; [ADR 0020](../../docs/architecture/adr/0020-content
 ## Threat / control links
 
 - Threat: an old copy of the record, or none, brings something forgotten back. Control: each backup holds what the record listed when it was made, and a record begun by a home with a gap says so. Tests: `a_record_is_trusted_only_if_no_backup_knows_more`, `a_record_with_a_gap_vouches_only_for_backups_with_the_same`.
-- Threat: a copy is taken for the folder it was copied from, which then is never told. Control: the ID counts only at the place the home left it, and with the mark, where it has one (see the limitations). Test: `a_copy_does_not_stand_in_for_its_original` (`rikurid`).
+- Threat: a copy is taken for the folder it was copied from, which then is never told. Control: the ID counts only at the place the home left it, and with the mark it noted there; a folder without a mark is not recognised. Tests: `a_copy_does_not_stand_in_for_its_original`, `a_copy_of_a_folder_that_could_not_be_written_is_still_a_copy`, `after_a_restore_the_other_folders_are_asked_about` (`rikurid`).
 - Threat: a home that does not know everything dates a record later than it may. Control: the record names the times that home cannot know about. Test: `what_a_restored_home_cannot_know_is_said_at_every_later_restore` (`rikurid`).
 - Threat: a backup is changed, or put together from two. Control: each part is bound to its place and its backup. Tests: `a_backup_gives_back_what_went_in`, `parts_of_two_backups_do_not_mix`, `a_changed_manifest_entry_is_found`.
 - Threat: a full disk or a power cut leaves a backup that only looks good. Control: read back before it gets its name. Test: `a_write_that_fails_at_any_step_harms_nothing`.
@@ -80,7 +80,6 @@ Architecture §39; ADR 0014; [ADR 0020](../../docs/architecture/adr/0020-content
 ## Known limitations / explicit debt
 
 - A record that is older than the last forget but newer than every backup looks current (ADR 0014 §4). `as_of` says when it was written, and `unheard` what its home could not know.
-- After a failed write of the record, or a restore, a home has no `mark` until it has written that record again, and takes a copy for the folder (ADR 0014 §4, open).
 - `mark` does not tell an image of a whole disk apart, nor, on FAT and exFAT, a copy that keeps the times (ADR 0014 §4).
 - Each backup is a full copy, and none is ever deleted by Rikuri.
 - The snapshot, and each part, is held in memory while it is written or read. The plain copy that is encrypted is not wiped afterwards.
