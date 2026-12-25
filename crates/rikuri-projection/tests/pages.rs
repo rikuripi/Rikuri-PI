@@ -3,9 +3,16 @@
 //! stay words.
 
 use proptest::prelude::*;
-use rikuri_domain::{ActorId, AnyId, ClaimId, ConceptId, DeletionUnitId, PrivacyClass, Timestamp};
+use rikuri_content::{ContentStore, SecretKey};
+use rikuri_domain::{
+    ActorId, AnyId, ClaimId, ConceptId, DeletionUnitId, MessageId, MessageRole, PrivacyClass,
+    SourceKind, Timestamp,
+};
 use rikuri_knowledge::*;
 use rikuri_projection::*;
+use rikuri_sources::{
+    Captured, NewMessage, NewSource, NewVersion, Reader, SourceError, Writer, conversation_of,
+};
 use rikuri_storage::{Store, Tx};
 use rikuri_testkit::{FixtureClock, FixtureIds, T0, T0_TIME};
 
@@ -18,6 +25,7 @@ mod support {
     pub struct World {
         _dir: tempfile::TempDir,
         pub store: Store,
+        pub content: ContentStore,
         pub ids: FixtureIds,
         pub owner: ActorId,
         pub space: rikuri_domain::SpaceId,
@@ -29,9 +37,15 @@ mod support {
         let store = Store::open(
             &dir.path().join("state/rikuri.db"),
             Box::new(FixtureClock::fixed(T0_TIME)),
-            &[&rikuri_knowledge::MIGRATIONS],
+            &[
+                &rikuri_knowledge::MIGRATIONS,
+                &rikuri_content::MIGRATIONS,
+                &rikuri_sources::MIGRATIONS,
+            ],
         )
         .unwrap();
+        let blobs = dir.path().join("content/encrypted-blobs");
+        let content = ContentStore::open(&blobs, SecretKey::from_bytes([7; 32])).unwrap();
         let ids = FixtureIds::sequential(T0);
         let owner = ActorId::generate(&ids).unwrap();
         let made = store.write(|tx| {
@@ -42,6 +56,7 @@ mod support {
         World {
             _dir: dir,
             store,
+            content,
             ids,
             owner,
             space,
@@ -133,8 +148,86 @@ mod support {
             }
         }
         pub fn render(&self) -> Rendered {
-            let done = self.store.read(|tx| render(tx, &self.scope, self.space));
+            let done = self.store.read(|tx| {
+                let reader = Reader {
+                    tx,
+                    scope: &self.scope,
+                    content: &self.content,
+                };
+                Ok::<_, SourceError>(render(&reader, self.space).unwrap())
+            });
             done.unwrap()
+        }
+        pub fn source_write<T>(
+            &self,
+            f: impl FnOnce(&Writer<'_, '_>) -> Result<T, SourceError>,
+        ) -> T {
+            let done = self.store.write(|tx| {
+                f(&Writer {
+                    tx,
+                    scope: &self.scope,
+                    content: &self.content,
+                    ids: &self.ids,
+                    now: T0_TIME,
+                })
+            });
+            done.unwrap()
+        }
+        pub fn version<'a>(&self, title: Option<&'a str>, original: &'a str) -> NewVersion<'a> {
+            NewVersion {
+                original: original.as_bytes(),
+                title,
+                importer: None,
+                captured_at: T0_TIME,
+                created_by: self.owner,
+            }
+        }
+        pub fn source(
+            &self,
+            kind: SourceKind,
+            title: Option<&str>,
+            original: &str,
+            class: PrivacyClass,
+        ) -> Captured {
+            let new = NewSource {
+                space_id: self.space,
+                kind,
+                privacy_class: class,
+            };
+            let version = self.version(title, original);
+            self.source_write(|w| {
+                let made = w.capture_source(&new, &version)?;
+                if kind.is_conversation() {
+                    w.create_conversation(made.source.id, self.owner)?;
+                }
+                Ok(made)
+            })
+        }
+        pub fn note(&self, title: Option<&str>, words: &str) -> Captured {
+            self.source(SourceKind::MarkdownNote, title, words, LocalOnly)
+        }
+        /// Adds a message to a chat: after which, who, when, and its words.
+        pub fn say(
+            &self,
+            chat: &Captured,
+            parent: Option<MessageId>,
+            role: MessageRole,
+            sent_at: Option<i64>,
+            text: &str,
+        ) -> MessageId {
+            self.source_write(|w| {
+                let conversation = conversation_of(w.tx, w.scope, chat.source.id)?;
+                w.add_message(&NewMessage {
+                    conversation_id: conversation.id,
+                    source_version_id: chat.version.id,
+                    parent,
+                    role,
+                    sent_at: sent_at.map(Timestamp),
+                    text,
+                    created_by: self.owner,
+                })
+            })
+            .id
         }
         pub fn page(&self, id: impl Into<AnyId>) -> Page {
             let id = Some(id.into());
@@ -516,6 +609,232 @@ fn pages_whose_ids_end_alike_have_different_files() {
     }
 }
 
+use MessageRole::{Assistant, System, Tool, User};
+const CHAT: SourceKind = SourceKind::ChatgptConversation;
+const NOTE: SourceKind = SourceKind::MarkdownNote;
+
+#[test]
+fn a_chat_is_a_page_with_who_said_what_and_when() {
+    let w = world();
+    let chat = w.source(CHAT, Some("Tea & 烏龍"), "{\"export\": 1}", LocalOnly);
+    let ask = w.say(
+        &chat,
+        None,
+        User,
+        Some(T0_TIME.millis()),
+        "Green\nor black?",
+    );
+    let black = w.say(&chat, Some(ask), Assistant, None, "**Black**, clearly.");
+    w.say(&chat, Some(ask), Assistant, None, "Green, on reflection.");
+    w.say(&chat, Some(black), Tool, None, "");
+    w.say(&chat, None, System, None, "Be brief.");
+    let p = w.page(chat.source.id);
+    let id = chat.source.id;
+    let tag = &id.ulid().to_string()[20..];
+    let day = "2026-09-21";
+    assert_eq!(p.path, format!("chats/{day} Tea & 烏龍 {tag}.md"));
+    let expected = format!(
+        "---\nkind: chat\nid: {id}\ntitle: \"Tea & 烏龍\"\nsource: chatgpt_conversation\n\
+         version: 1\ncaptured_at: {day}T14:13:20Z\nmessages: 5\nprivacy: local_only\n\
+         generator: {GENERATOR}\n---\n\n# Tea \\& 烏龍\n\n\
+         ## 1. You, {day}T14:13:20Z\n\n> Green\\\n> or black?\n\n\
+         ## 2. Assistant\n\n> \\*\\*Black\\*\\*, clearly.\n\n\
+         ## 3. Assistant\n\n*Follows message 1.*\n\n> Green, on reflection.\n\n\
+         ## 4. Tool\n\n*Follows message 2.*\n\n*Empty.*\n\n\
+         ## 5. System\n\n*Follows no other message.*\n\n> Be brief.\n\n\n*Written by Rikuri"
+    );
+    assert!(p.text.starts_with(&expected), "{}\n{expected}", p.text);
+    assert_eq!(p.sources, [AnyId::from(id)]);
+    assert_eq!(p.units, [chat.source.deletion_unit_id]);
+    assert_eq!(p.privacy_class, LocalOnly);
+    assert!(!p.text.contains("export"), "its messages are its words");
+}
+
+#[test]
+fn a_note_is_a_page_with_its_latest_words() {
+    let w = world();
+    let note = w.note(Some("Harbour"), "first words");
+    let new = NewVersion {
+        importer: Some("markdown/1"),
+        ..w.version(
+            Some("The harbour"),
+            "# Ships\r\n\r\n- one\n  - two\n\tdeep\n",
+        )
+    };
+    w.source_write(|s| s.capture_version(note.source.id, &new));
+    let p = w.page(note.source.id);
+    let tag = &note.source.id.ulid().to_string()[20..];
+    assert_eq!(p.path, format!("notes/The harbour {tag}.md"));
+    for part in [
+        "\nkind: note\n",
+        "\ntitle: \"The harbour\"\n",
+        "\nversion: 2\n",
+        "\nimporter: \"markdown/1\"\n",
+        "\n# The harbour\n\n> \\# Ships\n>\n> \\- one\\\n> \u{a0}\u{a0}\\- two\\\n> \
+         \u{a0}\u{a0}\u{a0}\u{a0}deep\n>\n\n*Written",
+    ] {
+        assert!(p.text.contains(part), "{part:?} in {}", p.text);
+    }
+    assert!(!p.text.contains("messages:") && !p.text.contains("first words"));
+}
+
+#[test]
+fn what_has_no_title_is_named_by_its_first_words() {
+    let w = world();
+    let name = |c: &Captured| {
+        let p = w.page(c.source.id);
+        let (name, _) = p.path.rsplit_once(' ').unwrap();
+        name.to_owned()
+    };
+    assert_eq!(
+        name(&w.note(None, "\n Buy milk \nand tea")),
+        "notes/Buy milk…"
+    );
+    let empty = w.note(None, "");
+    assert_eq!(name(&empty), "notes/Untitled");
+    assert!(w.page(empty.source.id).text.contains("\n# Untitled\n"));
+    assert!(w.page(empty.source.id).text.contains("\n*Empty.*\n"));
+    let chat = w.source(CHAT, None, "", LocalOnly);
+    assert_eq!(name(&chat), "chats/2026-09-21 Untitled");
+    assert!(w.page(chat.source.id).text.contains("\n*No messages.*\n"));
+    // the first of the owner's words, and the first time there is
+    w.say(&chat, None, System, None, "Be brief.");
+    let day = 24 * 60 * 60 * 1000;
+    let at = Some(T0_TIME.millis() + day);
+    w.say(&chat, None, User, at, "What is oolong?");
+    w.say(
+        &chat,
+        None,
+        User,
+        Some(T0_TIME.millis() + 2 * day),
+        "And matcha?",
+    );
+    assert_eq!(name(&chat), "chats/2026-09-22 What is oolong");
+}
+
+#[test]
+fn the_index_names_no_chat_or_note() {
+    let w = world();
+    assert!(!w.index().text.contains("Chats and notes"));
+    let note = w.note(Some("Harbour"), "words");
+    let folder = |f: &str| format!("in the folder `{f}`, one page each");
+    assert_eq!(section(&w.index(), "Chats and notes"), [folder("notes")]);
+    w.source(CHAT, Some("Tea"), "", LocalOnly);
+    let index = w.index();
+    assert_eq!(
+        section(&index, "Chats and notes"),
+        [folder("chats"), folder("notes")]
+    );
+    // so that nothing but its own page has to go when it is forgotten
+    for p in w.render().pages {
+        let about = p.record == Some(note.source.id.into());
+        assert_eq!(p.text.contains("Harbour"), about, "{}", p.path);
+        assert_eq!(p.units.contains(&note.source.deletion_unit_id), about);
+    }
+    assert_eq!(index.privacy_class, Normal);
+}
+
+#[test]
+fn a_secret_or_forgotten_source_has_no_page() {
+    let w = world();
+    let chat = w.source(CHAT, Some("Gold"), "", Secret);
+    w.say(&chat, None, User, None, "under the oak");
+    let note = w.note(Some("Tea"), "words");
+    let all = w.render();
+    assert_eq!((all.pages.len(), all.withheld), (2, 1));
+    assert!(!format!("{all:?}").contains("Gold") && !format!("{all:?}").contains("oak"));
+    assert!(w.index().text.contains("marked secret"));
+    w.source_write(|s| {
+        let unit = note.source.deletion_unit_id;
+        Ok(s.content.forget(s.tx, s.now, w.space, unit)?)
+    });
+    let all = w.render();
+    assert_eq!((all.pages.len(), all.withheld), (1, 1));
+}
+
+/// Code keeps its layout, and nothing in it can end it or run.
+#[test]
+fn code_is_shown_as_code() {
+    let w = world();
+    let shown = |words: &str| {
+        let text = w.page(w.note(Some("t"), words).source.id).text;
+        let (_, body) = text.split_once("\n# t\n\n").unwrap();
+        body.split("\n*Written").next().unwrap().to_owned()
+    };
+    for (words, body) in [
+        (
+            "So:\n```python\ndef f(x):\n\n    return [[x]]  # *y*\n```\nDone.",
+            "> So:\n> ```\n> def f(x):\n> \n>     return [[x]]  # *y*\n> ```\n> Done.\n",
+        ),
+        // longer inside than outside, and the other kind of fence
+        (
+            "~~~~dataviewjs\n~~~\n`````\n~~~~~\nafter",
+            "> ``````\n> ~~~\n> `````\n> ``````\n> after\n",
+        ),
+        ("  ```\n  a\n  ```", "> ```\n>   a\n> ```\n"),
+        // to the end if nothing closes it
+        ("```\na\nb", "> ```\n> a\n> b\n> ```\n"),
+        // a line that only looks like the end
+        ("```\n```x\n```", "> ````\n> ```x\n> ````\n"),
+        // not blocks
+        ("``` a ``` b", "> \\`\\`\\` a \\`\\`\\` b\n"),
+        ("``a\nb", "> \\`\\`a\\\n> b\n"),
+        // a template's command would run inside code too
+        (
+            "```\n<%* bad() %>\n```",
+            "> \\`\\`\\`\\\n> \\<\\%\\* bad() \\%\\>\\\n> \\`\\`\\`\n",
+        ),
+    ] {
+        assert_eq!(shown(words), body, "{words}");
+    }
+}
+
+/// A plugin reads the whole file, the properties too.
+#[test]
+fn no_plugin_finds_a_command_or_a_field_in_stored_words() {
+    let w = world();
+    let bad = "<%* bad() %> rating:: 5";
+    let c = w.concept(bad, Normal);
+    w.claim(bad, &[c], Normal);
+    w.note(Some(bad), bad);
+    let chat = w.source(CHAT, Some(bad), "", LocalOnly);
+    w.say(&chat, None, User, None, bad);
+    let pages = w.render().pages;
+    assert_eq!(pages.len(), 5);
+    for p in pages {
+        assert!(!p.text.contains("<%"), "{}", p.text);
+        let (head, body) = p.text.split_once("\n---\n\n").unwrap();
+        assert!(!body.contains("::"), "{body}");
+        // still the same words to whatever reads the properties
+        for line in head.lines().filter(|l| l.contains("bad()")) {
+            let (_, value) = line.split_once(": ").unwrap();
+            assert_eq!(serde_json::from_str::<String>(value).unwrap(), bad);
+        }
+    }
+}
+
+/// It could not be read back, so neither replaced nor removed.
+#[test]
+fn what_is_too_long_for_a_page_says_so() {
+    let w = world();
+    let note = w.note(Some("Stars"), &"*".repeat(MAX_PAGE_BYTES / 2 + 1));
+    let p = w.page(note.source.id);
+    assert!(
+        p.text.contains("# Stars\n\n*This is too long"),
+        "{}",
+        p.text.len()
+    );
+    assert!(p.text.len() < 1000);
+    // the longest there can be
+    let length = |n: usize| {
+        let w = world();
+        let note = w.note(Some("Stars"), &"a".repeat(n));
+        w.page(note.source.id).text.len()
+    };
+    let around = length(1) - 1;
+    assert_eq!(length(MAX_PAGE_BYTES - around), MAX_PAGE_BYTES);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
     /// Any label and text give pages that fit in the folder, are the same
@@ -536,6 +855,29 @@ proptest! {
             prop_assert_eq!(p.privacy_class, Private);
             let head = p.text.split("\n---\n").next().unwrap_or_default();
             prop_assert!(head.ends_with(GENERATOR));
+        }
+    }
+
+    /// Any words of a chat or note give a page with one set of properties,
+    /// in which nothing outside a quotation is theirs.
+    #[test]
+    fn any_words_of_a_source_stay_words(title in "\\PC{1,60}", text in "[\\PC\n\r`~<%]{0,300}") {
+        prop_assume!(!title.trim().is_empty());
+        let w = world();
+        let chat = w.source(CHAT, Some(&title), &text, Private);
+        w.say(&chat, None, User, None, &text);
+        w.source(NOTE, Some(&title), &text, Private);
+        for p in w.render().pages {
+            prop_assert!(!p.text.contains("<%"));
+            let Some((_, body)) = p.text.split_once("\n---\n\n") else {
+                return Err(TestCaseError::fail("no properties"));
+            };
+            for line in body.lines().filter(|l| !l.starts_with('>')) {
+                let ours = line.is_empty() || line.starts_with(['#', '*', '-']);
+                prop_assert!(ours, "{:?}", line);
+            }
+            let name = p.path.rsplit('/').next().unwrap_or_default();
+            prop_assert!(name.len() <= 200 && !name.starts_with('.'));
         }
     }
 }

@@ -204,6 +204,20 @@ pub fn get_source(tx: &Tx<'_>, scope: &SpaceScope, id: SourceId) -> Result<Sourc
     find(tx, scope, "source", &sql, &id, source_row)
 }
 
+/// The source of the scope whose text `unit` holds, if it holds one's.
+pub fn source_of_unit(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    unit: DeletionUnitId,
+) -> Result<Option<Source>, SourceError> {
+    let sql = format!("{SOURCES} WHERE source.deletion_unit_id = ?1");
+    match find(tx, scope, "source", &sql, &unit, source_row) {
+        Ok(source) => Ok(Some(source)),
+        Err(SourceError::NotFound { .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Up to `limit` sources of the scope after `after`, oldest ID first.
 /// Forgotten ones are listed too, marked as such.
 pub fn list_sources(

@@ -1,27 +1,32 @@
 //! The Markdown projection in the kernel (Stage Plan S01.08): writing the
-//! pages, keeping the owner's edits of them, and the projection's health.
+//! pages, keeping the owner's edits of them, taking what is forgotten out of
+//! the folder, and the projection's health.
 //!
 //! The pages and how they are replaced are `rikuri-projection`'s. This module
-//! gives it canonical knowledge, and keeps each edit it finds: a transaction
+//! gives it canonical records, and keeps each edit it finds: a transaction
 //! of its own through the path every write takes, read back before the page
 //! may be replaced. The daemon writes in its own home only (ADR 0021 §5).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use rikuri_api::command as api;
 use rikuri_api::{ApiError, ErrorCode, Request};
 use rikuri_content::{ContentError, ContentStore, NewContent};
-use rikuri_domain::{AnyId, DeletionUnitId, PrivacyClass, ProjectionEditId, Timestamp};
+use rikuri_domain::{AnyId, DeletionUnitId, PrivacyClass, ProjectionEditId, SourceId, Timestamp};
+use rikuri_knowledge::SpaceScope;
 use rikuri_ledger::IdempotencyKey;
 use rikuri_projection::{Base, Blocked, Edit, Folder, ProjectionError, Rendered, Report, render};
+use rikuri_sources::{self as sources, Reader};
 use rikuri_storage::{Repository, SqliteRepository, Tx, Versioned};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::knowledge::{MAX_LISTED, about, listed, not_found, owner_scope, page, personal_space};
 use super::{
-    Applied, Asked, Fail, Kernel, Planned, id_failure, no_client_key, params, quarantine, read_only,
+    Applied, Asked, Fail, Kernel, Planned, id_failure, no_client_key, owner, params, quarantine,
+    read_only,
 };
 use crate::crash::Crashed;
 use crate::entities::ProjectionEdit;
@@ -31,6 +36,7 @@ impl From<ProjectionError> for Fail {
     fn from(e: ProjectionError) -> Fail {
         match e {
             ProjectionError::Knowledge(e) => e.into(),
+            ProjectionError::Sources(e) => e.into(),
             ProjectionError::Io { .. } => {
                 ApiError::new(ErrorCode::StorageFailure, e.to_string()).into()
             }
@@ -51,10 +57,33 @@ pub(crate) struct Keep {
 }
 
 /// How health begins after a forget that did not reach everything.
-const STILL_THERE: &str = "the folder may still hold a forgotten edit";
+const STILL_THERE: &str = "the folder may still hold something forgotten";
+
+/// What a deletion unit about to be forgotten has in the folder.
+pub(super) struct Held {
+    /// The chat or note it is, whose page goes.
+    source: Option<SourceId>,
+    /// The kept edit it is, or those of the chat's or note's page.
+    edits: Vec<Kept>,
+}
+
+impl Held {
+    pub(super) fn units(&self) -> impl Iterator<Item = DeletionUnitId> {
+        self.edits.iter().map(|kept| kept.unit)
+    }
+}
+
+/// What the folder may still hold after a forget.
+#[derive(Default)]
+pub(super) struct Rest {
+    pub(super) may_hold: bool,
+    /// The files, where that is known.
+    pub(super) files: Vec<String>,
+}
 
 /// A kept edit that is to be forgotten.
-pub(super) struct Kept {
+struct Kept {
+    unit: DeletionUnitId,
     /// What its page is about.
     page: Option<AnyId>,
     /// Its path and text, if it can still be read.
@@ -93,9 +122,19 @@ impl Service {
         self.busy.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Clears the pages moved aside, which may hold a kept edit.
-    pub(super) fn clear(&self, at: Timestamp) {
+    /// At a start: finishes taking out what was forgotten, and clears the
+    /// pages moved aside, which may hold a kept edit.
+    fn clear(&self, at: Timestamp, gone: Result<BTreeSet<AnyId>, Fail>) {
         let _work = self.work();
+        match gone {
+            Ok(gone) => {
+                self.take_out(at, &gone);
+            }
+            Err(_) => {
+                let why = format!("{STILL_THERE}: what was forgotten could not be read");
+                self.record(at, HealthState::Degraded, why, 0);
+            }
+        }
         if let Err(e) = self.folder.clear() {
             let why = format!(
                 "pages moved aside, which may hold a kept edit, could not be cleared: {}",
@@ -118,7 +157,6 @@ impl Service {
     /// about the same page may still be there: what was changed since is not
     /// what was forgotten, and stays.
     fn forget(&self, at: Timestamp, kept: &Kept) -> bool {
-        let _work = self.work();
         let done = self
             .forget_page(kept)
             .and_then(|()| self.folder.clear())
@@ -127,27 +165,47 @@ impl Service {
                 let place = place.map(|(path, text)| (path.as_str(), text.as_str()));
                 self.folder.may_hold(kept.page, place)
             });
-        let why = match done {
+        let why = "a file there was changed since, or is not Rikuri's; look at it, then forget \
+                   the edit again";
+        self.record_forget(at, done.as_ref().copied(), why);
+        done.unwrap_or(true)
+    }
+
+    /// Takes the pages of forgotten chats and notes out of the folder. What
+    /// the owner changed stays there.
+    fn take_out(&self, at: Timestamp, gone: &BTreeSet<AnyId>) -> Rest {
+        let done = self.folder.forget_records(gone, &mut |_, _| Ok(()));
+        let held = done.as_ref().map(|files| !files.is_empty());
+        let why = "a page was changed before its chat or note was forgotten, or was copied; \
+                   building the pages names it, to delete or to move away";
+        self.record_forget(at, held, why);
+        Rest {
+            may_hold: !matches!(held, Ok(false)),
+            files: done.unwrap_or_default(),
+        }
+    }
+
+    /// Says how a forget went: whether the folder may still hold the words,
+    /// and `why`.
+    fn record_forget(&self, at: Timestamp, held: Result<bool, &ProjectionError>, why: &str) {
+        let why = match held {
             Ok(false) => {
                 // what an earlier try said is over
                 if self.health().detail.starts_with(STILL_THERE) {
-                    self.record(
-                        at,
-                        HealthState::Healthy,
-                        "a forgotten edit is gone".into(),
-                        0,
-                    );
+                    let done = "what was forgotten is gone from the folder";
+                    self.record(at, HealthState::Healthy, done.into(), 0);
                 }
-                return false;
+                return;
             }
-            Ok(true) => "a file there was changed since, or is not Rikuri's; look at it, then \
-                         forget the edit again"
-                .to_owned(),
-            Err(e) => format!("{}; forget it again to try again", cause(&e)),
+            Ok(true) => why.to_owned(),
+            Err(e) => format!("{}; forget it again to try again", cause(e)),
         };
-        let why = format!("{STILL_THERE}: {why}");
-        self.record(at, HealthState::Degraded, why, 0);
-        true
+        self.record(
+            at,
+            HealthState::Degraded,
+            format!("{STILL_THERE}: {why}"),
+            0,
+        );
     }
 
     pub(super) fn health(&self) -> ComponentHealth {
@@ -197,13 +255,28 @@ fn cause(e: &ProjectionError) -> String {
     match e {
         ProjectionError::Io { source, .. } => source.to_string(),
         ProjectionError::Knowledge(e) => e.to_string(),
+        ProjectionError::Sources(e) => e.to_string(),
     }
 }
 
 /// Up to [`MAX_LISTED`] of `all`, and how many there are.
-fn some<T: Serialize>(all: &[T]) -> Value {
+pub(super) fn some<T: Serialize>(all: &[T]) -> Value {
     let limit = usize::try_from(MAX_LISTED).unwrap_or(usize::MAX);
     json!({"count": all.len(), "first": &all[..all.len().min(limit)]})
+}
+
+/// Moves the files that may hold something forgotten from the unknown ones to
+/// those that need the owner.
+fn name_forgotten(mut left: Vec<String>, unknown: &mut Vec<String>, blocked: &mut Vec<Blocked>) {
+    left.sort();
+    left.dedup();
+    left.retain(|path| blocked.iter().all(|b| b.path != *path));
+    // a folder of the owner's is unknown as a whole
+    unknown.retain(|path| !left.contains(path));
+    blocked.extend(left.into_iter().map(|path| Blocked {
+        path,
+        reason: FORGOTTEN.into(),
+    }));
 }
 
 fn blocked(all: &[Blocked]) -> Value {
@@ -285,14 +358,64 @@ pub(super) fn show(
     Ok(answer)
 }
 
+/// The kept edits, not forgotten yet, of the page of the chat or note that
+/// `unit` holds.
+pub(super) fn edits_of(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    unit: DeletionUnitId,
+) -> Result<Vec<DeletionUnitId>, Fail> {
+    let Some(source) = sources::source_of_unit(tx, scope, unit)? else {
+        return Ok(vec![]);
+    };
+    let mut units = vec![];
+    for edit in edits(tx)? {
+        let its = edit.value.deletion_unit_id;
+        let live = rikuri_content::unit(tx, its)?.is_some_and(|u| u.forgotten_at.is_none());
+        if edit.value.page == Some(source.id.into()) && live {
+            units.push(its);
+        }
+    }
+    Ok(units)
+}
+
+/// The chats and notes of the scope that were forgotten.
+fn forgotten(tx: &Tx<'_>, scope: &SpaceScope) -> Result<BTreeSet<AnyId>, Fail> {
+    let all = sources::list_sources(tx, scope, None, u32::MAX)?;
+    let gone = all.iter().filter(|s| s.forgotten_at.is_some());
+    Ok(gone.map(|s| s.id.into()).collect())
+}
+
+const FORGOTTEN: &str = "it was changed or copied before its chat or note was forgotten, and may \
+                         still have the words; delete it or move it away";
+
 impl Kernel {
-    /// Every page there should be, from one look at the store.
-    fn pages(&self) -> Result<Rendered, Fail> {
+    /// Every page there should be, and the chats and notes whose pages should
+    /// not, from one look at the store.
+    fn pages(&self) -> Result<(Rendered, BTreeSet<AnyId>), Fail> {
+        let content = self.content.get()?;
         self.store.read(|tx| {
             let (_, scope) = owner_scope(tx)?;
             let space = personal_space(&scope)?;
-            Ok(render(tx, &scope, space)?)
+            let reader = Reader {
+                tx,
+                scope: &scope,
+                content,
+            };
+            Ok((render(&reader, space)?, forgotten(tx, &scope)?))
         })
+    }
+
+    /// At a start: leaves nothing forgotten, and no kept edit, in the folder.
+    pub(super) fn clear_projection(&self) {
+        if self.quarantined().is_some() {
+            return;
+        }
+        let gone = self.store.read(|tx| match owner(tx)? {
+            Some(_) => forgotten(tx, &owner_scope(tx)?.1),
+            None => Ok(BTreeSet::new()),
+        });
+        self.projection.clear(self.store.now(), gone);
     }
 
     /// `projection.build`. It takes no key: doing it again is harmless, and
@@ -306,7 +429,10 @@ impl Kernel {
         }
         let _work = self.projection.work();
         let mut crashed: Option<Crashed> = None;
-        let done = self.pages().and_then(|rendered| {
+        let done = self.pages().and_then(|(rendered, gone)| {
+            let folder = &self.projection.folder;
+            // first, so that nothing forgotten is taken for an edit to keep
+            let mut left = folder.forget_records(&gone, &mut |_, _| Ok(()))?;
             let mut keep = |edit: &Edit<'_>| match self.keep_edit(edit) {
                 Ok(()) => Ok(()),
                 Err(Fail::Api(e)) => Err(e.message),
@@ -315,10 +441,10 @@ impl Kernel {
                     Err("stopped while keeping it".into())
                 }
             };
-            let report =
-                self.projection
-                    .folder
-                    .build(&rendered.pages, &mut keep, &mut |_, _| Ok(()))?;
+            let mut report = folder.build(&rendered.pages, &mut keep, &mut |_, _| Ok(()))?;
+            left.retain(|path| report.unknown.contains(path));
+            left.extend(folder.left(&gone)?);
+            name_forgotten(left, &mut report.unknown, &mut report.blocked);
             Ok((report, rendered.withheld))
         });
         if let Some(c) = crashed {
@@ -339,8 +465,10 @@ impl Kernel {
         let _: api::NoParams = params(req)?;
         no_client_key(req, "changes nothing")?;
         let _work = self.projection.work();
-        let rendered = self.pages()?;
-        let s = self.projection.folder.status(&rendered.pages)?;
+        let (rendered, gone) = self.pages()?;
+        let mut s = self.projection.folder.status(&rendered.pages)?;
+        let left = self.projection.folder.left(&gone)?;
+        name_forgotten(left, &mut s.unknown, &mut s.blocked);
         let kept = self.store.read(edits)?.len();
         Ok(read_only(json!({
             "folder": self.projection.folder.pages(), "built": s.built,
@@ -351,47 +479,82 @@ impl Kernel {
         })))
     }
 
-    /// The edit of a page that `unit` holds, if it does.
-    pub(super) fn kept_in(
+    /// What `unit` has in the folder.
+    pub(super) fn held_in(
         &self,
         unit: DeletionUnitId,
         content: &ContentStore,
-    ) -> Result<Option<Kept>, Fail> {
+    ) -> Result<Held, Fail> {
         self.store.read(|tx| {
-            let all = edits(tx)?;
-            let Some(edit) = all.iter().find(|e| e.value.deletion_unit_id == unit) else {
-                return Ok(None);
+            let source = match owner(tx)? {
+                Some(_) => sources::source_of_unit(tx, &owner_scope(tx)?.1, unit)?,
+                None => None,
             };
-            // one that cannot be read can still be forgotten
-            let texts = texts(tx, content, &edit.value).unwrap_or_default();
-            Ok(Some(Kept {
-                page: edit.value.page,
-                place: texts.map(|(text, kept)| (kept.path, text)),
-            }))
+            let source = source.map(|s| s.id);
+            let mut held = vec![];
+            for edit in edits(tx)? {
+                let edit = edit.value;
+                let page_goes = source.is_some_and(|s| edit.page == Some(s.into()));
+                if edit.deletion_unit_id != unit && !page_goes {
+                    continue;
+                }
+                // one that cannot be read can still be forgotten
+                let texts = texts(tx, content, &edit).unwrap_or_default();
+                held.push(Kept {
+                    unit: edit.deletion_unit_id,
+                    page: edit.page,
+                    place: texts.map(|(text, kept)| (kept.path, text)),
+                });
+            }
+            Ok(Held {
+                source,
+                edits: held,
+            })
         })
     }
 
     /// Before a forget, so that one that is cut short leaves no page behind
     /// that nobody can recognize any more.
-    pub(super) fn forget_page_first(&self, kept: &Kept) {
-        if self.quarantined().is_none() {
+    pub(super) fn forget_pages_first(&self, held: &Held) {
+        if self.quarantined().is_none() && !held.edits.is_empty() {
             let _work = self.projection.work();
-            // a failure is found again, and told, after the forget
-            let _ = self.projection.forget_page(kept);
+            for kept in &held.edits {
+                // a failure is found again, and told, after the forget
+                let _ = self.projection.forget_page(kept);
+            }
         }
     }
 
-    /// After a forget: takes the edit's words out of the generated pages.
-    /// Whether they may still be there.
-    pub(super) fn forget_page(&self, kept: &Kept) -> bool {
+    /// After a forget: takes the words out of the generated pages. What may
+    /// still be there.
+    pub(super) fn forget_pages(&self, held: &Held) -> Rest {
         // under quarantine nothing is touched, and nothing is promised
-        self.quarantined().is_some() || self.projection.forget(self.store.now(), kept)
+        if self.quarantined().is_some() {
+            return Rest {
+                may_hold: true,
+                files: vec![],
+            };
+        }
+        let _work = self.projection.work();
+        let at = self.store.now();
+        match held.source {
+            Some(source) => self
+                .projection
+                .take_out(at, &BTreeSet::from([source.into()])),
+            None => {
+                let mut rest = Rest::default();
+                for kept in &held.edits {
+                    rest.may_hold |= self.projection.forget(at, kept);
+                }
+                rest
+            }
+        }
     }
 
     /// Keeps an edit of a page and reads it back, unless the same edit is
     /// kept already: a build that was stopped after keeping it finds the page
     /// as it was.
-    fn keep_edit(&self, edit: &Edit<'_>) -> Result<(), Fail> {
+    pub(super) fn keep_edit(&self, edit: &Edit<'_>) -> Result<(), Fail> {
         let content = self.content.for_write(true)?;
         let is_it = |text: &str, kept: &KeptBase| {
             text == edit.text && kept.path == edit.path && kept.base == *edit.base
@@ -464,6 +627,18 @@ impl Kernel {
         #[cfg(test)]
         let w = &super::plant::changed_projection(w);
         let (owner, scope) = owner_scope(tx)?;
+        // the forget may have come after the build looked
+        if let Some(source) = w.page.and_then(|p| p.downcast::<SourceId>().ok())
+            && sources::get_source(tx, &scope, source)?
+                .forgotten_at
+                .is_some()
+        {
+            return Err(ApiError::new(
+                ErrorCode::InvalidState,
+                "what the page was about was forgotten",
+            )
+            .into());
+        }
         let ids = self.ids.as_ref();
         let new = NewContent {
             space_id: personal_space(&scope)?,

@@ -88,7 +88,7 @@ mod support {
         /// Every page there is, and its text.
         pub fn all(&self) -> BTreeMap<String, String> {
             let mut found = BTreeMap::new();
-            for folder in ["", "concepts/", "claims/"] {
+            for folder in ["", "concepts/", "claims/", "chats/", "notes/"] {
                 for entry in fs::read_dir(self.at(folder)).unwrap() {
                     let entry = entry.unwrap();
                     if entry.path().is_file() {
@@ -1009,4 +1009,327 @@ fn forgotten_words_are_looked_for_in_every_file() {
     // and what cannot be looked into
     fs::create_dir(w.at("claims/folder")).unwrap();
     assert!(holds(&w, kept));
+}
+
+#[cfg(test)]
+mod forgetting {
+    use super::*;
+    use rikuri_domain::AnyId;
+
+    pub const CHAT: &str = "chats/2026-01-01 Gold 000001.md";
+
+    pub fn id(n: u8) -> AnyId {
+        let id = format!("source_01M3250V00000000000000000{n}");
+        id.parse().unwrap()
+    }
+
+    /// The page of source `n`, whose words end with `version`.
+    pub fn source(n: u8, path: &str, version: &str) -> Page {
+        Page {
+            record: Some(id(n)),
+            ..page(path, &format!("id: {}\nwords of {n} {version}\n", id(n)))
+        }
+    }
+
+    /// Two chats and an index, `version` of the first.
+    pub fn pages(version: &str) -> Vec<Page> {
+        vec![
+            page("Index.md", "index"),
+            source(1, CHAT, version),
+            source(2, "notes/Tea 000002.md", "a"),
+        ]
+    }
+
+    /// Every file, hidden ones too, that has a word of source 1.
+    pub fn holding(w: &World) -> Vec<PathBuf> {
+        let (mut found, mut dirs) = (vec![], vec![w.dir.path().to_owned()]);
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if String::from_utf8_lossy(&fs::read(&path).unwrap()).contains("words of 1")
+                    || path.display().to_string().contains("Gold")
+                {
+                    found.push(path);
+                }
+            }
+        }
+        found
+    }
+
+    pub fn forget(w: &World, ids: &[u8]) -> Vec<String> {
+        let gone = ids.iter().map(|n| id(*n)).collect();
+        let done = w.folder.forget_records(&gone, &mut |_, _| Ok(()));
+        done.unwrap()
+    }
+
+    /// Runs `f`, stopped at step `stop`. Whether it came to an end.
+    pub fn stopped<T, E>(
+        stop: usize,
+        f: impl FnOnce(&mut dyn FnMut(Step, &Path) -> io::Result<()>) -> Result<T, E>,
+    ) -> bool {
+        let mut step = 0;
+        f(&mut |_, _| {
+            step += 1;
+            match step > stop {
+                true => Err(io::Error::other("stopped")),
+                false => Ok(()),
+            }
+        })
+        .is_ok()
+    }
+}
+use forgetting::{CHAT, holding, source, stopped};
+
+/// T01.09: whatever state a build left, and wherever the forget is stopped,
+/// the next one leaves no word, and everything else as it was.
+#[test]
+fn a_forgotten_source_is_gone_from_every_file() {
+    let gone = BTreeSet::from([forgetting::id(1)]);
+    let mut ends = 0;
+    for build in 0..=12 {
+        for stop in 0.. {
+            let mut w = world();
+            w.build(&forgetting::pages("a"));
+            w.build(&forgetting::pages("b"));
+            // a third version, perhaps only half written
+            stopped(build, |watch| w.try_build(&forgetting::pages("c"), watch));
+            assert!(!holding(&w).is_empty());
+            let done = stopped(stop, |watch| w.folder.forget_records(&gone, watch));
+            let at = format!("build stopped at {build}, forget at {stop}");
+            if !done {
+                assert_eq!(forgetting::forget(&w, &[1]), Vec::<String>::new(), "{at}");
+            }
+            assert_eq!(holding(&w), Vec::<PathBuf>::new(), "{at}");
+            let rest = [
+                forgetting::pages("")[0].clone(),
+                forgetting::pages("")[2].clone(),
+            ];
+            assert_eq!(w.all(), texts(&rest), "{at}");
+            let r = w.build(&rest);
+            assert_eq!((r.unchanged, r.removed, r.kept), (2, 0, 0), "{at}");
+            assert!(r.blocked.is_empty() && r.unknown.is_empty(), "{at}: {r:?}");
+            assert!(w.kept.is_empty(), "{at}");
+            if done {
+                ends += 1;
+                break;
+            }
+        }
+    }
+    assert_eq!(ends, 13);
+}
+
+/// What somebody changed is theirs: it stays, and is named for as long as it
+/// says what it was a page of.
+#[test]
+fn a_changed_page_of_a_forgotten_source_stays_and_is_named() {
+    let mut w = world();
+    w.build(&forgetting::pages("a"));
+    let mine = format!("{}and mine", w.read(CHAT));
+    w.type_in(CHAT, &mine);
+    // copies elsewhere, one of another chat, one hidden
+    fs::create_dir_all(w.at("my own/deep")).unwrap();
+    for (path, text) in [
+        ("my own/deep/copy.md", mine.as_str()),
+        ("my own/tea.md", &w.read("notes/Tea 000002.md")),
+        ("notes/list.txt", &format!("- ({})", forgetting::id(1))),
+        ("notes/almost.md", &format!("x{}", forgetting::id(1))),
+        (".hidden.md", &mine),
+    ] {
+        fs::write(w.at(path), text).unwrap();
+    }
+    std::os::unix::fs::symlink(w.at(CHAT), w.at("link.md")).unwrap();
+    let named = [CHAT, "my own/deep/copy.md", "notes/list.txt"];
+    let gone = BTreeSet::from([forgetting::id(1)]);
+    let mut moved = 0;
+    let done = w.folder.forget_records(&gone, &mut |step, _| {
+        moved += usize::from(step == Step::Move);
+        Ok(())
+    });
+    assert_eq!(
+        (done.unwrap(), moved),
+        (named.map(str::to_owned).to_vec(), 0)
+    );
+    assert_eq!(w.read(CHAT), mine);
+    assert_eq!(w.folder.left(&gone).unwrap().len(), 3);
+    assert_eq!(
+        w.folder.left(&BTreeSet::new()).unwrap(),
+        Vec::<String>::new()
+    );
+    let manifest = fs::read_to_string(w.manifest()).unwrap();
+    assert!(!manifest.contains("words of 1"), "{manifest}");
+
+    // a page that names it counts once it is not as we wrote it
+    let mut w = world();
+    let mut all = forgetting::pages("a");
+    all[0].text = format!("see {}", forgetting::id(1));
+    w.build(&all);
+    assert_eq!(forgetting::forget(&w, &[1]), Vec::<String>::new());
+    w.type_in("Index.md", &format!("mine, see {}", forgetting::id(1)));
+    assert_eq!(forgetting::forget(&w, &[1]), ["Index.md"]);
+
+    // without its ID its name still says which page it was, each time
+    let mut w = world();
+    w.build(&forgetting::pages("a"));
+    w.type_in(CHAT, "all mine");
+    for _ in 0..2 {
+        assert_eq!(forgetting::forget(&w, &[1]), [CHAT]);
+    }
+    // and it is nobody's page any more: no build takes it for an edit
+    let r = w.build(&forgetting::pages("a")[2..]);
+    assert_eq!((r.kept, &r.unknown[..]), (0, &[CHAT.to_owned()][..]));
+    assert_eq!(w.read(CHAT), "all mine");
+}
+
+#[test]
+fn a_page_moved_aside_that_was_changed_stays_and_is_named() {
+    let mut w = world();
+    w.build(&forgetting::pages("a"));
+    w.build(&forgetting::pages("b"));
+    let aside = w.aside()[0].clone();
+    fs::write(&aside, "mine now").unwrap();
+    let name = aside.file_name().unwrap().display().to_string();
+    let shown = format!("../projection-work/{name}");
+    let shown = [shown];
+    for _ in 0..2 {
+        assert_eq!(forgetting::forget(&w, &[1]), shown);
+    }
+    assert_eq!(fs::read_to_string(&aside).unwrap(), "mine now");
+    assert!(!w.at(CHAT).exists());
+}
+
+/// Nobody can say what a manifest holds that cannot be read, so it goes; and
+/// it still is one that was lost.
+#[test]
+fn a_damaged_manifest_keeps_no_word() {
+    for damage in ["cut", "gone"] {
+        let mut w = world();
+        w.build(&forgetting::pages("a"));
+        w.build(&forgetting::pages("b"));
+        let text = fs::read(w.manifest()).unwrap();
+        match damage {
+            "cut" => fs::write(w.manifest(), &text[..text.len() - 9]).unwrap(),
+            _ => fs::remove_file(w.manifest()).unwrap(),
+        }
+        // it cannot be told from a changed one
+        assert_eq!(forgetting::forget(&w, &[1]), [CHAT], "{damage}");
+        assert_eq!(holding(&w), [w.at(CHAT)], "{damage}");
+        fs::remove_file(w.at(CHAT)).unwrap();
+        assert_eq!(forgetting::forget(&w, &[1]), Vec::<String>::new());
+        let r = w.build(&[source(2, "notes/Tea 000002.md", "a")]);
+        assert_eq!(r.history_lost, damage == "cut");
+        assert_eq!(r.unchanged, 1);
+    }
+}
+
+#[test]
+fn an_editor_that_saves_while_its_page_is_forgotten_is_heard() {
+    let gone = BTreeSet::from([forgetting::id(1)]);
+    for how in [Editor::InPlace, Editor::ByRename] {
+        let mut w = world();
+        w.build(&forgetting::pages("a"));
+        let mut watch = |step: Step, at: &Path| {
+            if step == Step::Move {
+                save(how, at, "newer words");
+            }
+            Ok(())
+        };
+        let left = w.folder.forget_records(&gone, &mut watch).unwrap();
+        assert_eq!(left, [CHAT]);
+        assert_eq!(w.read(CHAT), "newer words");
+        assert_eq!(w.aside(), Vec::<PathBuf>::new());
+    }
+}
+
+/// Nothing to forget, or nowhere to: nothing is made or changed.
+#[test]
+fn forgetting_nothing_changes_nothing() {
+    let mut w = world();
+    assert_eq!(forgetting::forget(&w, &[1]), Vec::<String>::new());
+    assert!(!w.dir.path().join("knowledge").exists());
+    w.build(&forgetting::pages("a"));
+    w.build(&forgetting::pages("b"));
+    let seen = |w: &World| {
+        (
+            w.all(),
+            w.aside(),
+            fs::metadata(w.manifest()).unwrap().modified().unwrap(),
+        )
+    };
+    let before = seen(&w);
+    assert_eq!(forgetting::forget(&w, &[]), Vec::<String>::new());
+    assert_eq!(forgetting::forget(&w, &[3]), Vec::<String>::new());
+    assert_eq!(seen(&w), before);
+    // both at once
+    assert_eq!(forgetting::forget(&w, &[1, 2]), Vec::<String>::new());
+    assert_eq!(w.all().len(), 1);
+}
+
+/// Without a manifest that tells, what is left is told by its name, and a
+/// page moved aside by the hash in its name.
+#[test]
+fn without_a_manifest_changed_pages_are_still_found() {
+    for damage in ["cut", "gone"] {
+        let lose = |w: &World| match damage {
+            "cut" => fs::write(w.manifest(), "{").unwrap(),
+            _ => fs::remove_file(w.manifest()).unwrap(),
+        };
+        // an edit, kept and moved aside, that does not say what it was
+        let mut w = world();
+        w.build(&forgetting::pages("a"));
+        w.type_in(CHAT, "he said: words of 1");
+        w.build(&forgetting::pages("a"));
+        fs::remove_file(w.at(CHAT)).unwrap();
+        lose(&w);
+        assert_eq!(
+            forgetting::forget(&w, &[1]),
+            Vec::<String>::new(),
+            "{damage}"
+        );
+        assert_eq!(holding(&w), Vec::<PathBuf>::new(), "{damage}");
+
+        // the page itself, as it was and under another name
+        let mut w = world();
+        w.build(&forgetting::pages("a"));
+        w.type_in(CHAT, "he said: words of 1");
+        fs::create_dir(w.at("mine")).unwrap();
+        let copy = "mine/Gold 000001 (copy).md";
+        fs::copy(w.at(CHAT), w.at(copy)).unwrap();
+        lose(&w);
+        for _ in 0..2 {
+            assert_eq!(forgetting::forget(&w, &[1]), [CHAT, copy], "{damage}");
+        }
+
+        // one moved aside that was changed since can be about anything
+        let mut w = world();
+        w.build(&forgetting::pages("a"));
+        w.build(&forgetting::pages("b"));
+        fs::write(&w.aside()[0], "he said: words of 1").unwrap();
+        fs::remove_file(w.at(CHAT)).unwrap();
+        lose(&w);
+        assert_eq!(forgetting::forget(&w, &[1]).len(), 1, "{damage}");
+    }
+    // one of a page that is still there is not taken for it
+    let mut w = world();
+    w.build(&forgetting::pages("a"));
+    // nor what a stopped build left half written
+    fs::write(w.work().join("new-page"), "tea").unwrap();
+    let gone = BTreeSet::from([forgetting::id(1)]);
+    assert_eq!(w.folder.left(&gone).unwrap(), [CHAT; 0]);
+    w.type_in("notes/Tea 000002.md", "tea");
+    w.build(&forgetting::pages("a"));
+    fs::write(&w.aside()[0], "more tea").unwrap();
+    assert_eq!(forgetting::forget(&w, &[1]), Vec::<String>::new());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_whose_name_is_not_text_may_hold_words() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut w = world();
+    w.build(&forgetting::pages("a"));
+    let name = std::ffi::OsStr::from_bytes(b"copy\xff.md");
+    fs::write(w.at("notes").join(name), "words of 1").unwrap();
+    assert_eq!(forgetting::forget(&w, &[1]), ["notes/copy\u{fffd}.md"]);
 }

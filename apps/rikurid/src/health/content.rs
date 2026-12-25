@@ -53,20 +53,23 @@ impl ContentHistory {
                 })
             }
             "content.forgotten" => {
-                let unit = self
-                    .units
-                    .get_mut(&e.subject_ids.first()?.downcast().ok()?)?;
-                if unit.forgotten_at.is_some() {
-                    return None;
+                // a chat's or note's, then those of the kept edits of its page
+                let mut erased = 0;
+                for id in &e.subject_ids {
+                    let unit = self.units.get_mut(&id.downcast().ok()?)?;
+                    if unit.forgotten_at.is_some() {
+                        return None;
+                    }
+                    unit.has_key = false;
+                    unit.forgotten_at = Some(e.recorded_at);
+                    let held = self.held.get(&unit.id)?;
+                    for id in held {
+                        self.items.get_mut(id)?.erased = true;
+                    }
+                    erased += u64::try_from(held.len()).ok()?;
                 }
-                unit.has_key = false;
-                unit.forgotten_at = Some(e.recorded_at);
-                let held = self.held.get(&unit.id)?;
-                for id in held {
-                    self.items.get_mut(id)?.erased = true;
-                }
-                let erased = u64::try_from(held.len()).ok()?;
-                (e.metadata.get("items").and_then(|v| v.as_u64()) == Some(erased)).then_some(())
+                let counted = e.metadata.get("items").and_then(|v| v.as_u64());
+                (!e.subject_ids.is_empty() && counted == Some(erased)).then_some(())
             }
             _ => None,
         }

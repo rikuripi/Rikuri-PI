@@ -18,6 +18,7 @@ use rikuri_storage::{Store, Tx};
 use serde_json::{Value, json};
 
 use super::knowledge::{about, owner_scope, personal_space};
+use super::projection::{self, Rest};
 use super::{Fail, Kernel, Planned, id_failure, invalid, storage_error};
 use crate::health::{ComponentHealth, HealthState};
 
@@ -373,32 +374,47 @@ impl Kernel {
                     )
                     .into());
                 }
+                // what the owner changed on its page holds its words too
+                let edits = projection::edits_of(tx, &scope, *unit)?;
+                let mut items = done.items;
+                for edit in &edits {
+                    items += content.forget(tx, now, space_id, *edit)?.items;
+                }
                 let mut e = self.new_event("content.forgotten", owner, key)?;
-                about(&mut e, vec![(*unit).into()], vec![], vec![]);
-                e.metadata.insert("items".into(), json!(done.items));
+                let units = std::iter::once(unit).chain(&edits);
+                about(&mut e, units.map(|u| (*u).into()).collect(), vec![], vec![]);
+                e.metadata.insert("items".into(), json!(items));
                 Ok(Planned {
                     result: json!({"deletion_unit_id": unit, "forgotten_at": done.at,
-                                   "items": done.items, "event_id": e.event_id}),
+                                   "items": items, "edits_forgotten": edits.len(),
+                                   "event_id": e.event_id}),
                     events: vec![e],
                 })
             }
         }
     }
 
-    /// Adds to a forget's answer whether the unit is erased from disk by now;
-    /// not so if what it held may be `elsewhere`. The recorded answer does
-    /// not say: it was written before.
+    /// Adds to a forget's answer whether the units are erased from disk by
+    /// now, and what the generated pages may still hold. The recorded answer
+    /// says neither: it was written before.
     pub(super) fn with_erased(
         &self,
-        unit: DeletionUnitId,
-        elsewhere: bool,
+        units: Vec<DeletionUnitId>,
+        rest: &Rest,
         mut result: Value,
     ) -> Value {
-        let erased = self
-            .store
-            .read(|tx| rikuri_content::unit(tx, unit))
-            .is_ok_and(|u| u.is_some_and(|u| u.purged_at.is_some()));
-        result["erased"] = json!(erased && !elsewhere);
+        let is_purged = |tx: &Tx<'_>, unit| -> Result<bool, ContentError> {
+            Ok(rikuri_content::unit(tx, unit)?.is_some_and(|u| u.purged_at.is_some()))
+        };
+        let erased = self.store.read(|tx| {
+            let purged: Result<Vec<bool>, _> =
+                units.into_iter().map(|u| is_purged(tx, u)).collect();
+            Ok::<_, ContentError>(purged?.into_iter().all(|p| p))
+        });
+        result["erased"] = json!(erased.unwrap_or(false) && !rest.may_hold);
+        if !rest.files.is_empty() {
+            result["still_in"] = projection::some(&rest.files);
+        }
         result
     }
 

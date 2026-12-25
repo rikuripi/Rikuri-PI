@@ -4,15 +4,16 @@
 //! stored text is also read back through its keys and file.
 
 use rikuri_content::{self as content, ContentError, ContentStore, ItemRow, UnitRow};
-use rikuri_domain::{ActorId, ContentId, DeletionUnitId, SpaceId};
+use rikuri_domain::{ActorId, AnyId, ContentId, DeletionUnitId, SpaceId, Timestamp};
 use rikuri_knowledge::SpaceScope;
 use rikuri_storage::{Repository, SqliteRepository, StorageError, Tx, deletion_unit_size};
 use serde_json::{Value, json};
 
 use super::knowledge::{Done, Effect, knowledge_failure};
 use super::ledger_failure;
+use super::sources::source_failure;
 use super::spec::expect;
-use crate::entities::Owner;
+use crate::entities::{Owner, ProjectionEdit};
 use crate::kernel::content::Write;
 
 /// A content read that fails: a storage failure stays one; anything else
@@ -36,6 +37,9 @@ pub(crate) struct Before {
     space_key: bool,
     unit: Option<UnitRow>,
     items: Vec<ItemRow>,
+    /// The kept edits of the page of the chat or note the unit holds, which
+    /// go with it.
+    edits: Vec<(UnitRow, Vec<ItemRow>)>,
 }
 
 impl Before {
@@ -45,6 +49,7 @@ impl Before {
             space_key: false,
             unit: None,
             items: vec![],
+            edits: vec![],
         };
         let owners = SqliteRepository::<Owner>::new().list(tx, 1)?;
         let Some(owner) = owners.first().map(|v| v.value.id) else {
@@ -59,6 +64,23 @@ impl Before {
         if let Write::Forget { unit } = w {
             before.unit = content::unit(tx, *unit).map_err(content_failure)?;
             before.items = content::items(tx, *unit).map_err(content_failure)?;
+            let its_page = |page: Option<AnyId>| -> Result<bool, StorageError> {
+                let Some(id) = page.and_then(|p| p.downcast().ok()) else {
+                    return Ok(false);
+                };
+                let source = rikuri_sources::get_source(tx, &scope, id).map_err(source_failure)?;
+                Ok(source.deletion_unit_id == *unit)
+            };
+            for edit in SqliteRepository::<ProjectionEdit>::new().list(tx, u32::MAX)? {
+                let its = edit.value.deletion_unit_id;
+                if let Some(row) = content::unit(tx, its).map_err(content_failure)?
+                    && row.forgotten_at.is_none()
+                    && its_page(edit.value.page)?
+                {
+                    let items = content::items(tx, its).map_err(content_failure)?;
+                    before.edits.push((row, items));
+                }
+            }
         }
         Ok(before)
     }
@@ -144,34 +166,50 @@ pub(crate) fn check(
             if was.forgotten_at.is_some() {
                 problems.push(format!("{unit_id} was already forgotten"));
             }
-            let unit = UnitRow {
-                has_key: false,
-                forgotten_at: Some(at),
-                ..was.clone()
-            };
-            let items: Vec<ItemRow> = before
-                .items
-                .iter()
-                .map(|i| ItemRow {
-                    erased: true,
-                    ..i.clone()
-                })
-                .collect();
-            rows(tx, &unit, &items, &mut problems)?;
+            let mut units = vec![(*unit_id).into()];
+            let mut items = forgotten(tx, was, &before.items, at, &mut problems)?;
+            for (unit, held) in &before.edits {
+                units.push(unit.id.into());
+                items += forgotten(tx, unit, held, at, &mut problems)?;
+            }
             Effect {
                 event: "content.forgotten",
-                subjects: vec![(*unit_id).into()],
-                inputs: vec![],
                 results: vec![],
-                metadata: json!({ "items": items.len() }),
+                inputs: vec![],
+                metadata: json!({ "items": items }),
                 answer: json!({"deletion_unit_id": unit_id, "forgotten_at": at,
-                               "items": items.len()}),
-                rows: 2 + items.len(),
+                               "items": items, "edits_forgotten": before.edits.len()}),
+                // of each unit its key and its row, and all their items
+                rows: 2 * units.len() + items,
+                subjects: units,
             }
         }
     };
     effect.compare(owner, e, done, answer, &mut problems);
     Ok(problems)
+}
+
+/// Checks that a unit's key is gone, and that its row and its items say so.
+/// How many items it has.
+fn forgotten(
+    tx: &Tx<'_>,
+    was: &UnitRow,
+    items: &[ItemRow],
+    at: Timestamp,
+    problems: &mut Vec<String>,
+) -> Result<usize, StorageError> {
+    let unit = UnitRow {
+        has_key: false,
+        forgotten_at: Some(at),
+        ..was.clone()
+    };
+    let erased = |i: &ItemRow| ItemRow {
+        erased: true,
+        ..i.clone()
+    };
+    let items: Vec<ItemRow> = items.iter().map(erased).collect();
+    rows(tx, &unit, &items, problems)?;
+    Ok(items.len())
 }
 
 /// The unit's row and all its items must be exactly these.
