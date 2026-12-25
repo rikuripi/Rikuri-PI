@@ -299,7 +299,7 @@ impl From<KnowledgeError> for Fail {
     }
 }
 
-fn not_found(kind: &'static str) -> Fail {
+pub(super) fn not_found(kind: &'static str) -> Fail {
     KnowledgeError::NotFound { kind }.into()
 }
 

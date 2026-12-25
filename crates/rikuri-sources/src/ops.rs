@@ -18,7 +18,8 @@ use zeroize::Zeroizing;
 
 use crate::{
     Captured, Conversation, MAX_IMPORTER_CHARS, MAX_TITLE_CHARS, Message, NewMessage, NewSource,
-    NewSpan, NewVersion, Opened, Source, SourceError, SourceSpan, SourceVersion, SpanTarget,
+    NewSpan, NewVersion, Opened, Source, SourceError, SourceKind, SourceSpan, SourceVersion,
+    SpanTarget,
 };
 
 /// The span locator this build writes: a character range in text.
@@ -326,6 +327,98 @@ pub fn get_span(
 ) -> Result<SourceSpan, SourceError> {
     let sql = "SELECT * FROM source_span WHERE source_span_id = ?1";
     find(tx, scope, "span", sql, &id, span_row)
+}
+
+/// Which text of a source, or of none, a [`TextRow`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextOf {
+    Message(MessageId),
+    /// The original of a note's latest version. A chat's is its export's own
+    /// format; its messages are its text.
+    Original(SourceVersionId),
+    /// The title of a source's latest version.
+    Title(SourceVersionId),
+    /// Content stored by itself, of no source.
+    Loose,
+}
+
+/// Where a text of the scope that can still be read is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextRow {
+    pub of: TextOf,
+    pub content_id: ContentId,
+    pub deletion_unit_id: DeletionUnitId,
+}
+
+/// Gives each current text of `space` that is not forgotten to `each`,
+/// without reading it: for search. A space outside the scope has none.
+pub fn current_texts(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    space: SpaceId,
+    mut each: impl FnMut(TextRow),
+) -> Result<(), SourceError> {
+    if !scope.contains(space) {
+        return Ok(());
+    }
+    let live = "JOIN content_unit u ON u.deletion_unit_id = s.deletion_unit_id
+                                   AND u.forgotten_at_ms IS NULL";
+    let mut stmt = tx.prepare(&format!(
+        "SELECT m.message_id, m.content_id, s.deletion_unit_id
+         FROM source s {live} JOIN conversation c USING (source_id)
+         JOIN message m ON m.conversation_id = c.conversation_id
+         WHERE s.space_id = ?1"
+    ))?;
+    let mut rows = stmt.query(params![space.to_string()])?;
+    while let Some(r) = rows.next()? {
+        each(TextRow {
+            of: TextOf::Message(parsed(r, "message_id")?),
+            content_id: parsed(r, "content_id")?,
+            deletion_unit_id: parsed(r, "deletion_unit_id")?,
+        });
+    }
+    let mut stmt = tx.prepare(&format!(
+        "SELECT s.kind, s.deletion_unit_id, v.source_version_id, v.content_id, v.title_content_id
+         FROM source s {live} JOIN source_version v ON v.source_id = s.source_id
+              AND v.ordinal = (SELECT max(ordinal) FROM source_version
+                               WHERE source_id = s.source_id)
+         WHERE s.space_id = ?1"
+    ))?;
+    let mut rows = stmt.query(params![space.to_string()])?;
+    while let Some(r) = rows.next()? {
+        let version = parsed(r, "source_version_id")?;
+        let deletion_unit_id = parsed(r, "deletion_unit_id")?;
+        if !parsed::<SourceKind>(r, "kind")?.is_conversation() {
+            each(TextRow {
+                of: TextOf::Original(version),
+                content_id: parsed(r, "content_id")?,
+                deletion_unit_id,
+            });
+        }
+        if let Some(content_id) = parsed_opt(r, "title_content_id")? {
+            each(TextRow {
+                of: TextOf::Title(version),
+                content_id,
+                deletion_unit_id,
+            });
+        }
+    }
+    let mut stmt = tx.prepare(
+        "SELECT i.content_id, i.deletion_unit_id
+         FROM content_item i JOIN content_unit u USING (deletion_unit_id)
+         WHERE i.space_id = ?1 AND u.forgotten_at_ms IS NULL
+           AND NOT EXISTS (SELECT 1 FROM source s
+                           WHERE s.deletion_unit_id = i.deletion_unit_id)",
+    )?;
+    let mut rows = stmt.query(params![space.to_string()])?;
+    while let Some(r) = rows.next()? {
+        each(TextRow {
+            of: TextOf::Loose,
+            content_id: parsed(r, "content_id")?,
+            deletion_unit_id: parsed(r, "deletion_unit_id")?,
+        });
+    }
+    Ok(())
 }
 
 /// A row given to [`audit`].

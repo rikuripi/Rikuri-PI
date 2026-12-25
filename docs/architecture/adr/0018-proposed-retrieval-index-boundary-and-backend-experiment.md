@@ -1,6 +1,6 @@
 # ADR-0018: Retrieval index boundary and backend experiment
 
-Status: Accepted (boundary rules, section 1) by the owner on 2026-12-09, Hermes chat: "I accept ADR0018's rules." The same day the owner approved the experiment, its two candidate dependencies (for the experiment only), the latency target and a local image-embedding model for the image test. The backend choice is deliberately **not** made here; it is decided by the experiment in section 2 (E7) and recorded as a dated clarification.
+Status: Accepted (boundary rules, section 1) by the owner on 2026-12-09, Hermes chat: "I accept ADR0018's rules." The same day the owner approved the experiment, its two candidate dependencies (for the experiment only), the latency target and a local image-embedding model for the image test. The backend choice is deliberately **not** made here; it is decided by the experiment in section 2 (E7) and recorded as a dated clarification. Clarified 2026-12-24 at the end: the full-text index is in memory only.
 Date: 2026-12-09
 Owners: Henry Chen (product owner, accepts, and approves any new third-party dependency); Stage 01 implementer
 Related requirements/tests: Architecture §4 invariant 4, §20.6, §22, §23; PRD KNOW-009, MEM-006, SEC-023; Stage Plan S01.07, S01.09; [ADR 0002](0002-sqlite-current-state-model.md), [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md); [knowledge storage review](../../build-records/2026-12-09-knowledge-adrs.md)
@@ -106,3 +106,13 @@ Revert this ADR with a reviewed PR. After a backend is adopted, replacing it is:
 | 4 | Local image-embedding model for the image test | **Approved for the experiment.** The model's identity, license, provenance and hash are recorded before use; it runs with the network denied. Keeping it afterward is a separate decision. |
 
 Rules 1–10 in section 1: **accepted** by the owner, 2026-12-09. Adopting a backend (a dependency) remains a separate owner decision after the E7 results.
+
+## Clarification: where the full-text index is (2026-12-24, S01.07)
+
+This ADR fixes where a vector index lives; the full-text index was left open. FTS5 keeps the words of a text and their places, from which the text can largely be read back, and it has no encryption. A file of it in `indexes/` would put in the clear what [ADR 0020](0020-content-encryption-and-crypto-shredding.md) encrypts.
+
+- **The FTS5 index is in the daemon's memory only.** It is built from canonical data at the first search and brought up to date before every answer. Deleting it is what happens at every stop.
+- **One index per space**, as in rule 1: with a shared one, another space's words would change the ranking.
+- A `forget` removes the unit's words from it before the command answers, so no file or backup that Rikuri makes can hold them. The operating system may still write memory to its swap space, as for any text Rikuri has open.
+
+The price is time and memory: the first search after a start reads every text. The [Build Record](../../build-records/2026-12-24-s01-07-full-text-search.md) has the measurements. If that becomes too slow, the alternatives are an encrypted index file, which needs a new dependency, or a file on a volume the owner has encrypted. Either replaces this section and changes no canonical data.

@@ -24,6 +24,7 @@ rikuri-import.workspace = true
 rikuri-knowledge.workspace = true
 rikuri-ledger.workspace = true
 rikuri-projects.workspace = true
+rikuri-search.workspace = true
 rikuri-sources.workspace = true
 rikuri-storage.workspace = true
 serde.workspace = true

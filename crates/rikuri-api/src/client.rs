@@ -8,13 +8,17 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::{ApiError, ErrorCode, MAX_REQUEST_BYTES, Request, Response};
+use crate::{ApiError, ErrorCode, MAX_REQUEST_BYTES, Request, Response, command};
 
 /// How long a client waits for the daemon's answer.
 pub const RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long it waits for the answer to a request with a payload.
 pub const PAYLOAD_RESPONSE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
+/// How long it waits for a search: the first one after the daemon starts reads
+/// every stored text to build the index.
+pub const SEARCH_RESPONSE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// Sends `request` to the daemon listening on `socket` and returns its
 /// response. Any failure to connect, write or read a complete response is a
@@ -65,7 +69,7 @@ pub fn send_with(socket: &Path, request: &Request, payload: &[u8]) -> Response {
     if let Err(e) = announced {
         return Response::failure(request.request_id.clone(), e);
     }
-    match exchange(socket, line, payload) {
+    match exchange(socket, line, payload, timeout_for(request, payload)) {
         Ok(response) => response,
         Err(reason) => Response::failure(
             request.request_id.clone(),
@@ -77,18 +81,24 @@ pub fn send_with(socket: &Path, request: &Request, payload: &[u8]) -> Response {
     }
 }
 
-fn timeout_for(payload: &[u8]) -> Duration {
+fn timeout_for(request: &Request, payload: &[u8]) -> Duration {
     match payload {
+        [] if request.command == command::SEARCH_RUN => SEARCH_RESPONSE_TIMEOUT,
         [] => RESPONSE_TIMEOUT,
         _ => PAYLOAD_RESPONSE_TIMEOUT,
     }
 }
 
-fn exchange(socket: &Path, mut line: String, payload: &[u8]) -> Result<Response, String> {
+fn exchange(
+    socket: &Path,
+    mut line: String,
+    payload: &[u8],
+    timeout: Duration,
+) -> Result<Response, String> {
     line.push('\n');
     let mut stream = UnixStream::connect(socket).map_err(|e| e.to_string())?;
     stream
-        .set_read_timeout(Some(timeout_for(payload)))
+        .set_read_timeout(Some(timeout))
         .map_err(|e| e.to_string())?;
     stream
         .write_all(line.as_bytes())
@@ -114,9 +124,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_payload_is_waited_for_longer() {
-        assert_eq!(timeout_for(b""), RESPONSE_TIMEOUT);
-        assert_eq!(timeout_for(b"x"), Duration::from_secs(3600));
-        assert!(RESPONSE_TIMEOUT < PAYLOAD_RESPONSE_TIMEOUT);
+    fn only_a_payload_and_a_search_are_waited_for_longer() {
+        let request = |command| Request::new(command, serde_json::json!({}));
+        let health = request(command::SYSTEM_HEALTH);
+        assert_eq!(timeout_for(&health, b""), RESPONSE_TIMEOUT);
+        assert_eq!(timeout_for(&health, b"x"), Duration::from_secs(3600));
+        let search = request(command::SEARCH_RUN);
+        assert_eq!(timeout_for(&search, b""), Duration::from_secs(600));
+        assert!(RESPONSE_TIMEOUT < SEARCH_RESPONSE_TIMEOUT);
     }
 }

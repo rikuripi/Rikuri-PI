@@ -32,6 +32,7 @@ rikuri-content = { path = "crates/rikuri-content" }
 rikuri-import = { path = "crates/rikuri-import" }
 rikuri-projects = { path = "crates/rikuri-projects" }
 rikuri-sources = { path = "crates/rikuri-sources" }
+rikuri-search = { path = "crates/rikuri-search" }
 rikuri-api = { path = "crates/rikuri-api" }
 rikuri-testkit = { path = "crates/rikuri-testkit" }
 rikurid = { path = "apps/rikurid" }

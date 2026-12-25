@@ -1347,3 +1347,78 @@ fn a_project_resolves_to_its_folder_as_it_is_now() {
     let health = read(&["system", "health"], command::SYSTEM_HEALTH, json!({}));
     assert_eq!(health["state"], "healthy", "{health}");
 }
+
+/// S01.07: a search through the command line and in-process answer alike:
+/// imported notes with where they came from, and a refusal.
+#[test]
+fn a_search_is_the_same_through_both_adapters() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli_home = dir.path().join("cli-home");
+    let socket = server::socket_path(&cli_home);
+    start_daemon(cli_home, socket.clone()).unwrap();
+    let inproc = Kernel::open(&dir.path().join("inproc-home"), deterministic()).unwrap();
+    let vault = dir.path().join("Home");
+    std::fs::create_dir(&vault).unwrap();
+    let note = "The blue suitcase is behind the piano.";
+    std::fs::write(vault.join("Hiding places.md"), note).unwrap();
+    std::fs::write(vault.join("Other.md"), "A suitcase that is not blue").unwrap();
+    let vault = vault.to_str().unwrap();
+    let files = [
+        ("Home/Hiding places.md", note),
+        ("Home/Other.md", "A suitcase that is not blue"),
+    ];
+    let files = files.map(|(name, text)| PayloadFile {
+        path: name.into(),
+        bytes: text.as_bytes(),
+    });
+    let payload = payload::join(&files).unwrap();
+    let mut import = Request::new(command::IMPORT_RUN, json!({"importer": "markdown"}))
+        .with_idempotency_key("search-import-1");
+    import.payload_bytes = Some(payload.len().try_into().unwrap());
+    let mut import = step(
+        &[
+            "import",
+            "markdown",
+            vault,
+            "--idempotency-key",
+            "search-import-1",
+        ],
+        import,
+    );
+    import.payload = payload;
+    for s in [
+        step(&["init"], Request::new(command::SYSTEM_INIT, json!({}))),
+        step(
+            &[
+                "space",
+                "create",
+                "--name",
+                "P",
+                "--idempotency-key",
+                "search-space-1",
+            ],
+            Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+                .with_idempotency_key("search-space-1"),
+        ),
+        import,
+    ] {
+        let r = same(&socket, &inproc, &s).unwrap();
+        assert!(r["error"].is_null(), "{r}");
+    }
+    let search = |args: &[&str], query: &str, limit: u32| {
+        let args = [&["search"], args].concat();
+        let params = json!({"query": query, "limit": limit});
+        let s = step(&args, Request::new(command::SEARCH_RUN, params));
+        same(&socket, &inproc, &s).unwrap()
+    };
+    let both = search(&["suitcase", "blue"], "suitcase blue", 20);
+    assert_eq!(both["result"]["hits"].as_array().unwrap().len(), 2);
+    let one = search(&["suitcase", "--limit", "1"], "suitcase", 1);
+    assert_eq!(one["result"]["truncated"], true);
+    let exact = search(&["\"blue suitcase\" piano"], "\"blue suitcase\" piano", 20);
+    let hit = &exact["result"]["hits"][0];
+    assert_eq!(hit["title"], "Home/Hiding places");
+    assert_eq!(hit["passage"]["text"], note);
+    let refused = search(&["?"], "?", 20);
+    assert_eq!(refused["error"]["code"], "invalid_request");
+}
