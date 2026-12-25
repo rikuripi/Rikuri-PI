@@ -392,6 +392,15 @@ impl Store {
         cleared
     }
 
+    /// The whole database as the bytes of one SQLite file, with every
+    /// committed change and no log, for a backup. It is made in memory, so
+    /// that no second, readable copy is ever on the disk.
+    pub fn snapshot(&self) -> Result<Vec<u8>, StorageError> {
+        self.refuse_reentry()?;
+        let mut conn = self.conn.lock().map_err(|_| StorageError::Poisoned)?;
+        Ok(conn.serialize(rusqlite::MAIN_DB)?.to_vec())
+    }
+
     fn empty_log(&self) -> Result<(), StorageError> {
         self.refuse_reentry()?;
         let conn = self.conn.lock().map_err(|_| StorageError::Poisoned)?;

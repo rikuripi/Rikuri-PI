@@ -34,6 +34,7 @@ use crate::crash::{CrashHook, CrashPoint, Crashed, Progress};
 use crate::entities::{Owner, Project, Run, RunStatus, Task, TaskStatus};
 use crate::health::{self, ComponentHealth, ConsistencyReport};
 
+pub(crate) mod backup;
 pub(crate) mod content;
 pub(crate) mod imports;
 pub(crate) mod knowledge;
@@ -81,6 +82,7 @@ pub(crate) fn migrations() -> &'static [&'static Migrations] {
         &rikuri_content::MIGRATIONS,
         &rikuri_sources::MIGRATIONS,
         &rikuri_sources::IMPORT_MIGRATIONS,
+        &rikuri_backup::MIGRATIONS,
     ]
 }
 
@@ -211,6 +213,7 @@ fn idempotency_conflict(record: &IdempotencyRecord) -> Fail {
 pub struct Kernel {
     store: Store,
     content: content::Service,
+    backup: backup::Service,
     search: search::Service,
     projection: projection::Service,
     importers: Vec<Box<dyn Importer>>,
@@ -347,6 +350,7 @@ impl Kernel {
         let kernel = Kernel {
             store,
             content,
+            backup: backup::Service::default(),
             search: search::Service::default(),
             projection: projection::Service::new(home),
             importers: vec![Box::new(ChatGpt), Box::new(Markdown)],
@@ -361,6 +365,8 @@ impl Kernel {
         kernel.purge_content();
         // and leaves nothing forgotten, and no kept edit, in the clear
         kernel.clear_projection();
+        // and tells backups made earlier what must not come back
+        kernel.tell_backups();
         Ok(kernel)
     }
 
@@ -594,6 +600,7 @@ impl Kernel {
             let rest = self.forget_pages(&held);
             let units = std::iter::once(unit).chain(held.units());
             applied.result = self.with_erased(units.collect(), &rest, applied.result);
+            applied.result = self.with_backups_behind(applied.result);
         }
         Ok(applied)
     }
@@ -908,6 +915,7 @@ impl Kernel {
         if let Asked::Content(_, content::Write::Forget { unit }) = asked {
             self.search.forget(*unit);
             self.purge_content();
+            self.tell_backups();
         }
         at(CrashPoint::BeforeResponse, done)?;
         Ok(applied)
@@ -1197,6 +1205,7 @@ impl Kernel {
                 "content": tx.schema_version("content")?,
                 "sources": tx.schema_version("sources")?,
                 "imports": tx.schema_version("imports")?,
+                "backup": tx.schema_version("backup")?,
             }
         }))
     }
@@ -1262,6 +1271,7 @@ impl Kernel {
             content,
             self.search.health(),
             self.projection.health(),
+            self.backup_health(),
             build,
         ];
         let quarantine = self.quarantined();

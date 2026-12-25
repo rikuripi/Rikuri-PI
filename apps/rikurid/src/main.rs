@@ -2,19 +2,24 @@
 //! DIR and serve the local socket PATH (default `DIR/run/rikurid.sock`).
 //! DIR defaults to `$RIKURI_HOME`, then `~/.local/share/rikuri`.
 //! `rikurid [--home DIR] key save|check|restore FILE` looks after the spare
-//! of the master key instead (`rikurid::keys`).
+//! of the master key instead (`rikurid::keys`); `backup` and `restore` make
+//! an encrypted copy of DIR and bring one back (`rikurid::backups`).
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use rikuri_domain::{SystemClock, SystemIdSource};
+use rikurid::backups::{self, BackupCommand, Restore};
 use rikurid::crash::{CrashHook, NoCrash};
 use rikurid::keys::{self, KeyCommand};
 use rikurid::{Idempotency, Kernel, KernelConfig, server};
 
 fn main() -> ExitCode {
-    if std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
+    if std::env::args_os()
+        .skip(1)
+        .any(|a| a == "--help" || a == "-h")
+    {
         let _ = writeln!(std::io::stdout(), "{USAGE}");
         return ExitCode::SUCCESS;
     }
@@ -36,9 +41,12 @@ fn main() -> ExitCode {
 }
 
 fn run(log: &mut dyn Write) -> Result<(), String> {
-    let Args { home, socket, key } = args()?;
-    if let Some((command, spare)) = key {
-        let done = keys::run(command, &home, &spare)?;
+    let Args { home, socket, once } = args()?;
+    if let Some(once) = once {
+        let done = match once {
+            Once::Key(command, spare) => keys::run(command, &home, &spare)?,
+            Once::Backup(command) => backups::run(&command, &home)?,
+        };
         return writeln!(std::io::stdout(), "{done}").map_err(|e| e.to_string());
     }
     let (crash, idempotency) = test_hooks(log)?;
@@ -84,28 +92,79 @@ const USAGE: &str = "usage: rikurid [--home DIR] [--socket PATH]
        rikurid [--home DIR] key save FILE     save a spare of the key that opens stored content
        rikurid [--home DIR] key check FILE    check that a spare opens what is stored
        rikurid [--home DIR] key restore FILE  put the key back from a spare
-Stop rikurid before using the key commands.";
+       rikurid [--home DIR] backup FOLDER     make an encrypted backup in a folder
+       rikurid [--home DIR] backup --drop FOLDER
+                                              stop telling a folder that is gone for good what
+                                              was forgotten
+       rikurid [--home DIR] restore [--verify] [--record-lost] BACKUP SPARE
+                                              bring a home back from a backup and the spare key;
+                                              --verify only tries it out, --record-lost goes on
+                                              without knowing what was forgotten since
+Stop rikurid before using these commands.";
+
+/// Something to do instead of running the daemon.
+enum Once {
+    Key(KeyCommand, PathBuf),
+    Backup(BackupCommand),
+}
 
 struct Args {
     home: PathBuf,
     socket: Option<PathBuf>,
-    key: Option<(KeyCommand, PathBuf)>,
+    once: Option<Once>,
+}
+
+/// What follows `backup` or `restore`: flags first, then paths.
+fn backup_command(word: &str, rest: Vec<std::ffi::OsString>) -> Option<BackupCommand> {
+    let at = rest
+        .iter()
+        .position(|a| !a.to_string_lossy().starts_with("--"))?;
+    let (flags, paths) = rest.split_at(at);
+    let has = |flag: &str| flags.iter().any(|f| f == flag);
+    let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    match (word, paths.as_slice(), flags.len()) {
+        ("backup", [folder], 0) => Some(BackupCommand::Save {
+            folder: folder.clone(),
+        }),
+        ("backup", [folder], 1) if has("--drop") => Some(BackupCommand::Drop {
+            folder: folder.clone(),
+        }),
+        ("restore", [backup, spare], n) => {
+            let (verify, record_lost) = (has("--verify"), has("--record-lost"));
+            (n == usize::from(verify) + usize::from(record_lost)).then(|| {
+                BackupCommand::Restore(Restore {
+                    backup: backup.clone(),
+                    spare: spare.clone(),
+                    verify,
+                    record_lost,
+                })
+            })
+        }
+        _ => None,
+    }
 }
 
 fn args() -> Result<Args, String> {
-    let (mut home, mut socket, mut key) = (None, None, None);
-    let mut args = std::env::args().skip(1);
+    let (mut home, mut socket, mut once) = (None, None, None);
+    let mut args = std::env::args_os().skip(1);
     while let Some(flag) = args.next() {
+        let flag = flag.to_string_lossy().into_owned();
+        if matches!(flag.as_str(), "backup" | "restore") && socket.is_none() {
+            let command = backup_command(&flag, args.by_ref().collect());
+            once = Some(Once::Backup(command.ok_or_else(|| USAGE.to_owned())?));
+            break;
+        }
         let value = args.next().ok_or_else(|| USAGE.to_owned())?;
         match flag.as_str() {
             "--home" if home.is_none() => home = Some(PathBuf::from(value)),
             "key" if socket.is_none() => {
-                let command = KeyCommand::parse(&value).ok_or_else(|| USAGE.to_owned())?;
+                let command =
+                    KeyCommand::parse(&value.to_string_lossy()).ok_or_else(|| USAGE.to_owned())?;
                 let file = args.next().ok_or_else(|| USAGE.to_owned())?;
                 if args.next().is_some() {
                     return Err(USAGE.to_owned());
                 }
-                key = Some((command, PathBuf::from(file)));
+                once = Some(Once::Key(command, PathBuf::from(file)));
             }
             "--socket" if socket.is_none() => socket = Some(PathBuf::from(value)),
             _ => return Err(USAGE.to_owned()),
@@ -120,7 +179,7 @@ fn args() -> Result<Args, String> {
                 .ok_or_else(|| "set --home, RIKURI_HOME or HOME".to_owned())?,
         },
     };
-    Ok(Args { home, socket, key })
+    Ok(Args { home, socket, once })
 }
 
 /// Test hooks exist only in `crash-injection` builds. A production build

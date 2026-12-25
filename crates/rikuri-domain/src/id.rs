@@ -208,6 +208,8 @@ define_ids! {
     RelationId => "rel",
     /// An edit of a generated page, kept before the page was replaced.
     ProjectionEditId => "pedit",
+    /// One backup of a Rikuri home (ADR 0014).
+    BackupId => "backup",
 }
 
 /// An ID of any registered kind, for fields such as an event's subject list

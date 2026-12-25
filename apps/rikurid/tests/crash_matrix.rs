@@ -40,7 +40,7 @@
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -1523,6 +1523,199 @@ fn projection_cell(point: CrashPoint) -> TestResult {
     for (path, bytes) in found {
         let held = bytes.windows(TITLE.len()).any(|w| w == TITLE.as_bytes());
         assert!(!held, "{at}: the words are in {}", path.display());
+    }
+    Ok(())
+}
+
+/// Runs `rikurid` with `args` on `home`. With a `step` it is killed with
+/// SIGKILL just before its change number `step` to the disk; `None` if it
+/// had finished before that.
+fn once(home: &Path, args: &[&OsStr], step: Option<usize>) -> TestResult<Option<Output>> {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rikurid"));
+    cmd.arg("--home")
+        .arg(home)
+        .args(args)
+        .env_remove("RIKURI_CRASH_AT")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(step) = step {
+        cmd.env("RIKURI_STOP_AT_STEP", step.to_string());
+    }
+    let mut child = cmd.spawn()?;
+    // it writes one line when it stops, and its errors and exit close the pipe
+    let mut first = String::new();
+    BufReader::new(child.stderr.as_mut().ok_or("no stderr pipe")?).read_line(&mut first)?;
+    if first == "RIKURI_STOPPED\n" {
+        child.kill()?;
+        child.wait()?;
+        return Ok(None);
+    }
+    let out = child.wait_with_output()?;
+    if !out.status.success() {
+        return Err(format!("{args:?}: {first}{out:?}").into());
+    }
+    Ok(Some(out))
+}
+
+/// T01.14 for S01.10 and S01.11: SIGKILL before each change a backup and a
+/// restore make to the disk. A backup is either complete or not there, and a
+/// home too; the next try works without help.
+#[test]
+fn s01_10_kill_9_at_every_step_of_a_backup_and_a_restore() -> TestResult {
+    let dir = scratch()?;
+    let (home, stick) = (dir.path().join("home"), dir.path().join("stick"));
+    let spare = dir.path().join("spare");
+    std::fs::create_dir(&stick)?;
+    let put = |n: usize| {
+        Request::new(
+            command::CONTENT_PUT,
+            json!({"text": format!("{TITLE} {n}")}),
+        )
+        .with_idempotency_key(&format!("backup-put-{n}"))
+    };
+    let d = Daemon::start(&home, &[])?;
+    ok(
+        &d.send(&Request::new(command::SYSTEM_INIT, json!({}))),
+        "init",
+    )?;
+    let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+        .with_idempotency_key("backup-space");
+    ok(&d.send(&space), "space")?;
+    let forgotten = ok(&d.send(&put(0)), "put")?;
+    let kept = ok(&d.send(&put(1)), "put")?;
+    drop(d);
+    let [backup, restore, verify] = ["backup", "restore", "--verify"].map(OsStr::new);
+    let key = ["key", "save"].map(OsStr::new);
+    once(&home, &[key[0], key[1], spare.as_os_str()], None)?;
+    let finished = || -> TestResult<Vec<PathBuf>> {
+        let mut found = vec![];
+        for entry in std::fs::read_dir(&stick)? {
+            let path = entry?.path();
+            if path.is_dir() && path.extension().is_none() {
+                found.push(path);
+            }
+        }
+        found.sort();
+        Ok(found)
+    };
+    let check = |dir: &Path| {
+        let args = [restore, verify, dir.as_os_str(), spare.as_os_str()];
+        once(&home, &args, None)
+    };
+
+    let mut killed = 0;
+    while once(&home, &[backup, stick.as_os_str()], Some(killed))?.is_none() {
+        killed += 1;
+        assert!(killed < 200, "a backup never finishes");
+        for dir in finished()? {
+            check(&dir)?;
+        }
+    }
+    // record twice, database, content, manifest: each made, filled, renamed
+    assert!(killed > 10, "a backup has only {killed} steps");
+    let first = finished()?.first().cloned().ok_or("no backup")?;
+    assert_eq!(finished()?.len(), 1);
+    assert_eq!(std::fs::read_dir(&stick)?.count(), 2, "something was left");
+
+    let mut d = Daemon::start(&home, &[])?;
+    let forget = Request::new(
+        command::CONTENT_FORGET,
+        json!({"deletion_unit_id": forgotten["deletion_unit_id"]}),
+    )
+    .with_idempotency_key("backup-forget");
+    ok(&d.send(&forget), "forget")?;
+    d.kill9()?;
+    let show = |r: &Value| {
+        Request::new(
+            command::CONTENT_SHOW,
+            json!({"content_id": r["content_id"]}),
+        )
+    };
+
+    let args = [restore, first.as_os_str(), spare.as_os_str()];
+    std::fs::remove_dir_all(&home)?;
+    let mut killed = 0;
+    loop {
+        let done = once(&home, &args, Some(killed))?.is_some();
+        if home.exists() {
+            let d = Daemon::start(&home, &[])?;
+            let at = format!("restore killed at step {killed}");
+            assert_clean(&d, &at)?;
+            assert_eq!(code(&d.send(&show(&forgotten))), "invalid_state", "{at}");
+            ok(&d.send(&show(&kept)), &at)?;
+            drop(d);
+            std::fs::remove_dir_all(&home)?;
+        }
+        if done {
+            break;
+        }
+        killed += 1;
+        assert!(killed < 200, "a restore never finishes");
+        // every other time on top of what the kill left
+        if killed % 2 == 0 {
+            once(&home, &args, None)?;
+            assert!(!home.with_file_name("home.restoring").exists());
+            std::fs::remove_dir_all(&home)?;
+        }
+    }
+    // directory, marker, database, key, forget, text, name, marker again
+    assert!(killed >= 8, "a restore has only {killed} steps");
+    assert!(!home.with_file_name("home.restoring").exists());
+    Ok(())
+}
+
+/// T01.10 with a crash: a forget cut short at any point after its commit
+/// still reaches the backups, at the next start.
+#[test]
+fn s01_10_kill_9_at_every_point_of_a_forget_and_backups_still_learn_of_it() -> TestResult {
+    for &point in CrashPoint::ALL {
+        let at = format!("{point}@{}", command::CONTENT_FORGET);
+        let dir = scratch()?;
+        let (home, stick) = (dir.path().join("home"), dir.path().join("stick"));
+        let spare = dir.path().join("spare");
+        std::fs::create_dir(&stick)?;
+        let d = Daemon::start(&home, &[])?;
+        ok(
+            &d.send(&Request::new(command::SYSTEM_INIT, json!({}))),
+            "init",
+        )?;
+        let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+            .with_idempotency_key("backup-space");
+        ok(&d.send(&space), "space")?;
+        let put = Request::new(command::CONTENT_PUT, json!({"text": TITLE}))
+            .with_idempotency_key("backup-put");
+        let stored = ok(&d.send(&put), "put")?;
+        drop(d);
+        let [key, save, backup, restore] = ["key", "save", "backup", "restore"].map(OsStr::new);
+        once(&home, &[key, save, spare.as_os_str()], None)?;
+        once(&home, &[backup, stick.as_os_str()], None)?;
+
+        let mut d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
+        let forget = Request::new(
+            command::CONTENT_FORGET,
+            json!({"deletion_unit_id": stored["deletion_unit_id"]}),
+        )
+        .with_idempotency_key("backup-forget");
+        send_and_kill(&mut d, &forget, point, true)?;
+        drop(Daemon::start(&home, &[])?);
+        std::fs::remove_dir_all(&home)?;
+
+        let made = std::fs::read_dir(&stick)?
+            .filter_map(|e| Some(e.ok()?.path()))
+            .find(|p| p.is_dir())
+            .ok_or("no backup")?;
+        once(&home, &[restore, made.as_os_str(), spare.as_os_str()], None)?;
+        let d = Daemon::start(&home, &[])?;
+        assert_clean(&d, &at)?;
+        let show = json!({"content_id": stored["content_id"]});
+        let shown = code(&d.send(&Request::new(command::CONTENT_SHOW, show)));
+        let expected = if after_commit(point) {
+            "invalid_state"
+        } else {
+            ""
+        };
+        assert_eq!(shown, expected, "{at}");
     }
     Ok(())
 }

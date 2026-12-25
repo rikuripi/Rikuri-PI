@@ -636,6 +636,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikuri-backup"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "rikuri-content",
+ "rikuri-domain",
+ "rikuri-storage",
+ "rikuri-testkit",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
 name = "rikuri-cli"
 version = "0.1.0"
 dependencies = [
@@ -813,6 +829,7 @@ dependencies = [
  "blake3",
  "proptest",
  "rikuri-api",
+ "rikuri-backup",
  "rikuri-content",
  "rikuri-domain",
  "rikuri-import",

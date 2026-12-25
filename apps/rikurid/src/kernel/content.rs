@@ -253,11 +253,14 @@ impl Service {
     /// Whether losing the key file would lose stored content for all that is
     /// known: there is content, and no spare of its key was ever saved.
     fn needs_spare(&self, items: usize) -> bool {
-        items > 0
-            && self
-                .store
-                .as_ref()
-                .is_ok_and(|c| !rikuri_content::spare_was_saved(&self.key_file, c))
+        items > 0 && self.store.is_ok() && !self.spare_seen()
+    }
+
+    /// Whether a spare of the key in use was ever saved, checked or used.
+    pub(super) fn spare_seen(&self) -> bool {
+        self.store
+            .as_ref()
+            .is_ok_and(|c| rikuri_content::spare_was_saved(&self.key_file, c))
     }
 
     pub(super) fn record(&self, at: Timestamp, c: Checked) {

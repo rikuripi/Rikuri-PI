@@ -1150,3 +1150,61 @@ fn a_mark_depends_on_the_bytes_the_space_and_the_key() {
     let e = w.store.read(|tx| wrong.mark(tx, w.space, b"id"));
     assert!(matches!(e, Err(ContentError::WrongMasterKey)), "{e:?}");
 }
+
+/// S01.10: a backup made today must open with the spare key in any later
+/// version, so what the key is made of is fixed here.
+#[test]
+fn the_backup_key_never_changes() {
+    let w = world();
+    let key = w.content.backup_key();
+    assert_eq!(key.id(), "36871eeddff228f9a9a4866d771f9382");
+    let sealed: Vec<u8> = "9d4d114217e54088a4a837e73383d008463b4b02f253dd3000fb0ed47bdc90f1bdd567f6ea26c6f39890b08ab576"
+        .as_bytes()
+        .chunks(2)
+        .map(|h| u8::from_str_radix(std::str::from_utf8(h).unwrap(), 16).unwrap())
+        .collect();
+    assert_eq!(key.open("test", &sealed).unwrap().as_slice(), b"golden");
+    assert!(key.open("other", &sealed).is_none());
+    assert!(key.open("test", &sealed[1..]).is_none());
+    assert!(key.open("test", &sealed[..10]).is_none());
+    let again = key.seal("test", b"golden").unwrap();
+    assert_ne!(again, sealed);
+    assert_eq!(key.open("test", &again).unwrap().as_slice(), b"golden");
+    assert!(!format!("{key:?}").contains("[7"), "{key:?}");
+}
+
+/// S01.10: an item's file goes into a backup and comes back only if it is
+/// what was stored.
+#[test]
+fn a_sealed_file_leaves_and_returns_only_as_it_was_stored() {
+    let w = world();
+    let (a, b) = (w.unit(), w.unit());
+    let (id, other) = (w.put(a, TEXT), w.put(b, b"other"));
+    let sealed_file = |id| w.store.read(|tx| w.content.sealed_file(tx, id));
+    let put_back = |id, bytes: &[u8]| w.store.read(|tx| w.content.put_back(tx, id, bytes));
+    let live = || w.store.read(|tx| w.content.live(tx)).unwrap();
+    let forgotten = || w.store.read(|tx| w.content.forgotten(tx)).unwrap();
+    assert_eq!((live(), forgotten()), (vec![id, other], vec![]));
+
+    let sealed = sealed_file(id).unwrap();
+    assert_eq!(sealed, std::fs::read(w.blob(id)).unwrap());
+    std::fs::remove_file(w.blob(id)).unwrap();
+    assert!(matches!(sealed_file(id), Err(ContentError::Corrupt { .. })));
+    for wrong in [&sealed[1..], &sealed_file(other).unwrap()] {
+        assert!(matches!(
+            put_back(id, wrong),
+            Err(ContentError::Corrupt { .. })
+        ));
+        assert!(!w.blob(id).exists());
+    }
+    put_back(id, &sealed).unwrap();
+    assert_eq!(w.get(id).unwrap(), TEXT);
+
+    std::fs::write(w.blob(id), &sealed[1..]).unwrap();
+    assert!(matches!(sealed_file(id), Err(ContentError::Corrupt { .. })));
+    // forgotten, it cannot come back
+    std::fs::write(w.blob(id), &sealed).unwrap();
+    w.forget(a);
+    assert_eq!((live(), forgotten()), (vec![other], vec![a]));
+    assert!(sealed_file(id).is_err() && put_back(id, &sealed).is_err());
+}

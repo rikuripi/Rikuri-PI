@@ -9,6 +9,7 @@
 //! Writes and reads take the caller's [`Tx`], so content commits together
 //! with the state and event that refer to it.
 
+mod backup;
 mod cipher;
 mod error;
 mod files;
@@ -17,12 +18,13 @@ mod rows;
 mod schema;
 mod spare;
 
+pub use backup::BackupKey;
 pub use cipher::{Cipher, KEY_BYTES, NONCE_BYTES, SecretKey, TAG_BYTES, XChaCha};
 pub use error::ContentError;
 pub use key_file::master_key;
 pub use rows::{AuditRow, ItemRow, UnitRow, audit, has_space_key, item, items, unit};
 pub use schema::MIGRATIONS;
-pub use spare::{Restored, check_spare, restore_spare, save_spare, spare_was_saved};
+pub use spare::{Restored, check_spare, place_spare, restore_spare, save_spare, spare_was_saved};
 
 use std::path::Path;
 
@@ -463,14 +465,69 @@ impl ContentStore {
             .iter()
             .filter_map(|n| files::content_id_of(n))
             .collect();
-        let mut live: Vec<ContentId> = parse_ids(
-            tx,
-            "SELECT content_id FROM content_item WHERE format IS NOT NULL ORDER BY content_id",
-            [],
-        )?;
+        let mut live = self.live(tx)?;
         let items = live.len();
         live.retain(|id| !files.contains(id));
         Ok((items, live))
+    }
+
+    /// The key for backups of what this store protects.
+    pub fn backup_key(&self) -> BackupKey {
+        BackupKey::of(&self.master)
+    }
+
+    /// Every deletion unit that was forgotten.
+    pub fn forgotten(&self, tx: &Tx<'_>) -> Result<Vec<DeletionUnitId>, ContentError> {
+        parse_ids(
+            tx,
+            "SELECT deletion_unit_id FROM content_unit WHERE forgotten_at_ms IS NOT NULL
+             ORDER BY deletion_unit_id",
+            [],
+        )
+    }
+
+    /// Every item that should be readable.
+    pub fn live(&self, tx: &Tx<'_>) -> Result<Vec<ContentId>, ContentError> {
+        parse_ids(
+            tx,
+            "SELECT content_id FROM content_item WHERE format IS NOT NULL ORDER BY content_id",
+            [],
+        )
+    }
+
+    /// An item's file as it is on the disk, still encrypted, if it is exactly
+    /// what was stored.
+    pub fn sealed_file(&self, tx: &Tx<'_>, id: ContentId) -> Result<Vec<u8>, ContentError> {
+        let sealed = self
+            .files
+            .read(id, MAX_CONTENT_BYTES + TAG_BYTES)?
+            .ok_or_else(|| ContentError::corrupt_content(id, "its file is missing or too large"))?;
+        self.check_sealed(tx, id, &sealed)?;
+        Ok(sealed)
+    }
+
+    /// Puts back the file of a stored item that has none, as
+    /// [`ContentStore::sealed_file`] gave it.
+    pub fn put_back(&self, tx: &Tx<'_>, id: ContentId, sealed: &[u8]) -> Result<(), ContentError> {
+        self.check_sealed(tx, id, sealed)?;
+        self.files.write(id, sealed)
+    }
+
+    fn check_sealed(&self, tx: &Tx<'_>, id: ContentId, sealed: &[u8]) -> Result<(), ContentError> {
+        let hash: Option<Option<String>> = tx
+            .query_row(
+                "SELECT ciphertext_hash FROM content_item WHERE content_id = ?1",
+                params![id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if hash.flatten().as_deref() != Some(blake3::hash(sealed).to_hex().as_str()) {
+            return Err(ContentError::corrupt_content(
+                id,
+                "its file does not match its recorded hash",
+            ));
+        }
+        Ok(())
     }
 
     /// Checks that this master key opens every space's key, so the wrong key

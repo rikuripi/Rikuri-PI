@@ -7,8 +7,8 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 
 use rikuri_content::{
-    AuditRow, ContentError, ContentStore, ItemRow, NewContent, SecretKey, UnitRow, audit, items,
-    master_key, unit,
+    AuditRow, BackupKey, ContentError, ContentStore, ItemRow, NewContent, SecretKey, UnitRow,
+    audit, items, master_key, place_spare, spare_was_saved, unit,
 };
 use rikuri_domain::{ActorId, ContentRef, DeletionUnitId, PrivacyClass, SpaceId};
 use rikuri_storage::{Store, StoreFailure};
@@ -318,4 +318,32 @@ fn a_live_item_without_its_file_is_missing_and_a_forgotten_one_is_not() {
     assert!(!blobs.join(format!("{}.blob", gone.content_id)).exists());
     fs::remove_file(blobs.join(format!("{}.blob", lost.content_id))).unwrap();
     assert_eq!(missing(), (2, vec![lost.content_id]));
+}
+
+/// S01.10: a restored home gets its key from the spare, if it is the key of
+/// what the database holds, and never over a key that is there.
+#[test]
+fn a_spare_is_placed_only_where_it_opens_and_no_key_is() {
+    let h = home();
+    h.put(&h.new_content());
+    let spare = h.dir.path().join("spare");
+    rikuri_content::save_spare(&h.path(), &spare, &h.store).unwrap();
+    let id = h.content().backup_key().id().to_owned();
+    assert_eq!(BackupKey::from_spare(&spare).unwrap().id(), id);
+    let first = fs::read(h.path()).unwrap();
+
+    let other = home();
+    let other_spare = other.dir.path().join("spare");
+    other.put(&other.new_content());
+    rikuri_content::save_spare(&other.path(), &other_spare, &other.store).unwrap();
+    fs::remove_dir_all(h.dir.path().join("keys")).unwrap();
+    assert!(place_spare(&other_spare, &h.path(), &h.store).is_err());
+    assert!(!h.path().exists());
+    place_spare(&spare, &h.path(), &h.store).unwrap();
+    assert_eq!(fs::read(h.path()).unwrap(), first);
+    assert!(spare_was_saved(&h.path(), &h.content()));
+    h.check(&h.content()).unwrap();
+    // there is a key now
+    assert!(place_spare(&spare, &h.path(), &h.store).is_err());
+    assert_eq!(fs::read(h.path()).unwrap(), first);
 }

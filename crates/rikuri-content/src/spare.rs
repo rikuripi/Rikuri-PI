@@ -106,6 +106,21 @@ pub fn restore_spare(
     Ok(Restored::Placed { aside })
 }
 
+/// Puts the key in `spare` into a home that has none yet, whose `store` came
+/// out of a backup that this key opened (ADR 0014).
+pub fn place_spare(spare: &Path, key_file: &Path, store: &Store) -> Result<(), ContentError> {
+    let key = read(spare)?;
+    opens(&key, store)?;
+    if fs::symlink_metadata(key_file).is_ok() {
+        return Err(refused(key_file, "there is a key already"));
+    }
+    files::owner_only_dir(files::parent(key_file))?;
+    key_file::place(key_file, &key)?;
+    key_file::check(key_file, &key)?;
+    note(key_file, &key);
+    Ok(())
+}
+
 /// Whether a spare of the key in use was ever saved, checked or used here. It
 /// says nothing about where that spare is now.
 pub fn spare_was_saved(key_file: &Path, content: &ContentStore) -> bool {
@@ -179,7 +194,7 @@ fn text(key: &SecretKey) -> Zeroizing<String> {
     out
 }
 
-fn read(spare: &Path) -> Result<SecretKey, ContentError> {
+pub(crate) fn read(spare: &Path) -> Result<SecretKey, ContentError> {
     // a pipe would wait for ever, with the store locked
     if !fs::metadata(spare)
         .map_err(|e| files::io(spare, e))?
