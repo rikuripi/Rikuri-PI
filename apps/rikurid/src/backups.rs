@@ -116,8 +116,9 @@ fn save(home: &Path, folder: &Path, is: Said) -> Result<String, String> {
             BackupError::Missing { .. } if is == Said::Same => {
                 "\nBack up to it as a new folder: rikurid backup FOLDER"
             }
-            BackupError::IsACopy { .. } => {
-                "\nTo use it as a folder of its own, run: rikurid backup --copy FOLDER"
+            BackupError::Twice { .. } => {
+                "\nIf the one you named is the copy, run: rikurid backup --copy FOLDER. If the other \
+                 one is, disconnect that one and try again."
             }
             _ => "",
         };

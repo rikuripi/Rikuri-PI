@@ -508,8 +508,8 @@ fn a_home_remembers_its_folders_and_what_was_forgotten() {
             let (mut first, second) = (folder(0, "/a", 5, Some(6)), folder(1, "/a", 2, Some(9)));
             first.mark = Some(77);
             assert_eq!(b::folders(tx)?, [first.clone(), second.clone()]);
-            b::found_at(tx, ids[0], "/Z", 78)?;
-            (first.path, first.mark) = ("/Z".into(), Some(78));
+            b::found_at(tx, ids[0], "/Z", 4, 78)?;
+            (first.path, first.told, first.mark) = ("/Z".into(), 4, Some(78));
             assert_eq!(b::folders(tx)?, [first, second.clone()]);
             b::drop_folder(tx, ids[0])?;
             assert_eq!(b::folders(tx)?, [second]);

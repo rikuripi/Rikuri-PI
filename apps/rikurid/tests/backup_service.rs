@@ -1252,6 +1252,15 @@ fn the_same_folder_cannot_be_in_two_places() {
         let link = w.dir.path().join("link");
         symlink(&second, &link).unwrap();
         w.good(&["backup", "--same", link.to_str().unwrap()]);
+        let link_state = component(&open(&w.home()))["state"].clone();
+        assert_eq!(link_state, "healthy");
+        // moved, and its old name now leads to it
+        let moved = w.dir.path().join("moved");
+        fs::rename(&second, &moved).unwrap();
+        symlink(&moved, &second).unwrap();
+        w.good(&["backup", "--same", moved.to_str().unwrap()]);
+        fs::remove_file(&second).unwrap();
+        fs::rename(&moved, &second).unwrap();
         // with the copy as the only one there, the owner's word counts
         fs::rename(&second, w.dir.path().join("away")).unwrap();
         w.good(&["backup", "--same", copied.to_str().unwrap()]);

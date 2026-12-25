@@ -295,7 +295,7 @@ impl Kernel {
                 if let Some(f) = before(record.folder)
                     && (f.path != path || !is_it(f, record, &backups))
                 {
-                    self.same_folder(f, path, said, &backups, &key)?;
+                    self.same_folder(f, (path, record), said, &backups, &key)?;
                 }
                 Some(record.folder)
             }
@@ -377,20 +377,22 @@ impl Kernel {
         })
     }
 
-    /// Takes what is connected at `path` for the folder `f`, if the owner says
-    /// that it is, and `f` is not elsewhere.
+    /// Takes what is connected at `path`, with this record, for the folder
+    /// `f`, if the owner says that it is and `f` is not elsewhere too.
     fn same_folder(
         &self,
         f: &KnownFolder,
-        path: &str,
+        (path, record): (&str, &Forgotten),
         said: Said,
         here: &BackupFolder<'_>,
         key: &BackupKey,
     ) -> Result<(), BackupError> {
-        let elsewhere = BackupFolder::new(Path::new(&f.path), key, &|| Ok(()));
-        if f.path != path && elsewhere.record().is_ok_and(|r| is_it(f, &r, &elsewhere)) {
-            return Err(BackupError::IsACopy {
-                original: f.path.clone(),
+        let mark = here.mark()?;
+        // which of two is the copy may not be known, but that one of them is
+        let last = BackupFolder::new(Path::new(&f.path), key, &|| Ok(()));
+        if last.record().is_ok_and(|r| r.folder == f.id) && !last.is(here) {
+            return Err(BackupError::Twice {
+                other: f.path.clone(),
             });
         }
         if said != Said::Same {
@@ -398,9 +400,10 @@ impl Kernel {
                 last: f.path.clone(),
             });
         }
-        let mark = here.mark()?;
+        // its list may be an older one than this home last wrote
+        let told = record.units.len() as u64;
         self.store
-            .write(|tx| rikuri_backup::found_at(tx, f.id, path, mark))
+            .write(|tx| rikuri_backup::found_at(tx, f.id, path, told, mark))
     }
 
     /// Stops telling the folder with this ID, or the one last used at one of

@@ -64,3 +64,16 @@ Repair cycle 1 of 2, each shown by a test first:
 
 - **Tests changed:** those that copied, moved or restored a folder now give the answer Rikuri asks for. The SIGKILL test answers `--same` where a kill fell between writing a record and noting its time.
 - **Mutants** on this correction: 53, of which 8 did not compile, 41 were caught and 4 missed: two about which hint is printed and when the note on other folders appears, which have a check now; the harmless one named above; and a hint that would also show for another missing file.
+
+- **Full gate, second run** (`630c4d6`): PASS, 15 steps.
+
+### Independent verifier, round 2, at `630c4d6`: FAIL, two Important findings
+
+I1 and P1 are confirmed fixed. Both new ones need a wrong `--same`, which Rikuri could have noticed. Repair cycle 2 of 2, each shown by a test first:
+
+| Finding | Correction | Test |
+| --- | --- | --- |
+| I2. After a restore, `--same` for a copy was accepted while the original was connected at its place, because the home had no mark of it | Two with one name are refused, whichever the copy is | `the_same_folder_cannot_be_in_two_places` |
+| I3. `--same` for an older copy kept what the original had been told, so a failed write left health healthy | What it was told is what its list says | `a_folder_taken_for_the_same_was_told_what_it_lists` |
+
+- Not changed, for the backlog: with the record gone, `--record-lost` does not learn folders from newer backups beside it; after a restore the listed old entries have no time of a last backup; a full stick is reported as a list that could not be brought up to date.
