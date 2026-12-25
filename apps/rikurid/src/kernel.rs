@@ -37,6 +37,7 @@ use crate::health::{self, ComponentHealth, ConsistencyReport};
 pub(crate) mod content;
 pub(crate) mod imports;
 pub(crate) mod knowledge;
+pub(crate) mod projection;
 pub(crate) mod projects;
 mod search;
 pub(crate) mod sources;
@@ -101,6 +102,7 @@ enum Asked<'a> {
     Sources(&'a ContentStore, &'a sources::Write),
     Import(&'a ContentStore, &'a imports::Run<'a>),
     Projects(&'a projects::Write),
+    Projection(&'a ContentStore, &'a projection::Keep),
 }
 
 /// The rows such a command names as they were before it ran, read here so its
@@ -124,6 +126,11 @@ enum Before<'a> {
         crate::candidate::ImportBefore,
     ),
     Projects(&'a projects::Write, crate::candidate::ProjectsBefore),
+    Projection(
+        &'a ContentStore,
+        &'a projection::Keep,
+        crate::candidate::ProjectionBefore,
+    ),
 }
 
 impl<'a> Asked<'a> {
@@ -144,6 +151,9 @@ impl<'a> Asked<'a> {
             }
             Asked::Projects(w) => {
                 Before::Projects(w, crate::candidate::ProjectsBefore::read(tx, w)?)
+            }
+            Asked::Projection(c, w) => {
+                Before::Projection(c, w, crate::candidate::ProjectionBefore::read(tx, w)?)
             }
         })
     }
@@ -174,7 +184,12 @@ impl<'a> Asked<'a> {
             Asked::Content(..) => content::WORDS,
             Asked::Sources(..) => sources::WORDS,
             // an import's words are its payload, which is not a parameter
-            Asked::Task | Asked::Knowledge(_) | Asked::Import(..) | Asked::Projects(_) => &[],
+            // and a kept edit's are not in its request at all
+            Asked::Task
+            | Asked::Knowledge(_)
+            | Asked::Import(..)
+            | Asked::Projects(_)
+            | Asked::Projection(..) => &[],
         };
         rikuri_ledger::request_hash(command, &content::without(words, params))
     }
@@ -197,6 +212,7 @@ pub struct Kernel {
     store: Store,
     content: content::Service,
     search: search::Service,
+    projection: projection::Service,
     importers: Vec<Box<dyn Importer>>,
     ids: Box<dyn IdSource>,
     crash: Box<dyn CrashHook>,
@@ -332,6 +348,7 @@ impl Kernel {
             store,
             content,
             search: search::Service::default(),
+            projection: projection::Service::new(home),
             importers: vec![Box::new(ChatGpt), Box::new(Markdown)],
             ids: config.ids,
             crash: config.crash,
@@ -342,6 +359,10 @@ impl Kernel {
         kernel.check_consistency();
         // finishes a forget that a crash or a full disk interrupted
         kernel.purge_content();
+        // and leaves no kept edit lying about in the clear
+        if kernel.quarantined().is_none() {
+            kernel.projection.clear(kernel.store.now());
+        }
         Ok(kernel)
     }
 
@@ -509,6 +530,10 @@ impl Kernel {
             command::PROJECT_SHOW => self.read(req, projects::show),
             command::PROJECT_RESOLVE => self.read(req, projects::resolve),
             command::SEARCH_RUN => self.run_search(req),
+            command::PROJECTION_BUILD => self.build_projection(req),
+            command::PROJECTION_STATUS => self.projection_status(req),
+            command::PROJECTION_EDITS => self.read_texts(req, projection::list),
+            command::PROJECTION_EDIT => self.read_texts(req, projection::show),
             command::SPACE_SHOW => self.read(req, |tx, _: &NoParams| knowledge::show_space(tx)),
             command::CONCEPT_SHOW => self.read(req, knowledge::show_concept),
             command::CONCEPT_FIND => self.read(req, knowledge::find_concepts),
@@ -555,12 +580,21 @@ impl Kernel {
         let content = self
             .content
             .for_write(matches!(write, content::Write::Put { .. }))?;
+        // read before: afterwards nobody can say what to look for
+        let kept = match write {
+            content::Write::Forget { unit } => self.kept_in(unit, content)?,
+            content::Write::Put { .. } => None,
+        };
+        if let Some(kept) = &kept {
+            self.forget_page_first(kept);
+        }
         let asked = Asked::Content(content, &write);
         let mut applied = self.consequential(req, &key, asked, |tx, now| {
             self.plan_content(tx, now, &key, content, &write)
         })?;
         if let content::Write::Forget { unit } = write {
-            applied.result = self.with_erased(unit, applied.result);
+            let elsewhere = kept.is_some_and(|kept| self.forget_page(&kept));
+            applied.result = self.with_erased(unit, elsewhere, applied.result);
         }
         Ok(applied)
     }
@@ -647,15 +681,7 @@ impl Kernel {
                     replayed: true,
                 });
             }
-            return Err(ApiError::new(
-                ErrorCode::Quarantined,
-                format!(
-                    "writes are refused (quarantine) because the ledger-consistency check \
-                     failed: {}; repair the store, then restart rikurid",
-                    brief(&reason)
-                ),
-            )
-            .into());
+            return Err(quarantine(&reason));
         }
         // What the command has done at each crash point, read from facts
         // when the point is reached, so a point that moves sees different
@@ -810,6 +836,16 @@ impl Kernel {
                     )?,
                     Before::Projects(write, before) => {
                         crate::candidate::check_projects(tx, write, before, &done, &planned.result)?
+                    }
+                    Before::Projection(content, keep, before) => {
+                        crate::candidate::check_projection(
+                            tx,
+                            content,
+                            keep,
+                            before,
+                            &done,
+                            &planned.result,
+                        )?
                     }
                     Before::Import(content, run, before) => crate::candidate::check_import(
                         tx,
@@ -1221,7 +1257,14 @@ impl Kernel {
             self.idempotency == Idempotency::Enforced,
             self.store.now(),
         );
-        let mut components = vec![store, consistency, content, self.search.health(), build];
+        let mut components = vec![
+            store,
+            consistency,
+            content,
+            self.search.health(),
+            self.projection.health(),
+            build,
+        ];
         let quarantine = self.quarantined();
         if let Some(reason) = &quarantine {
             // Critical while writes are refused, even if the cause has since
@@ -1249,6 +1292,17 @@ fn read_only(result: Value) -> Applied {
         result,
         replayed: false,
     }
+}
+
+fn quarantine(reason: &str) -> Fail {
+    Fail::Api(ApiError::new(
+        ErrorCode::Quarantined,
+        format!(
+            "writes are refused (quarantine) because the ledger-consistency check \
+             failed: {}; repair the store, then restart rikurid",
+            brief(reason)
+        ),
+    ))
 }
 
 fn invalid(message: String) -> ApiError {
@@ -1414,6 +1468,7 @@ pub(crate) mod plant {
     type Planted = Box<dyn Fn(&Tx<'_>)>;
 
     type Change = Box<dyn Fn(&mut rikuri_sources::ImportRequest)>;
+    type KeepChange = Box<dyn Fn(&mut super::projection::Keep)>;
 
     type Alteration = Box<dyn Fn(&Tx<'_>, &mut Planned)>;
 
@@ -1426,6 +1481,7 @@ pub(crate) mod plant {
             const { RefCell::new(None) };
         static SWAPPED_PROJECTS: RefCell<Option<super::projects::Write>> =
             const { RefCell::new(None) };
+        static CHANGED_PROJECTION: RefCell<Option<KeepChange>> = const { RefCell::new(None) };
         static CHANGED_IMPORT: RefCell<Option<Change>> = const { RefCell::new(None) };
         static ALTERED: RefCell<Option<Alteration>> = const { RefCell::new(None) };
     }
@@ -1464,6 +1520,21 @@ pub(crate) mod plant {
 
     pub(crate) fn swapped_projects() -> Option<super::projects::Write> {
         SWAPPED_PROJECTS.with(|s| s.borrow().clone())
+    }
+
+    /// The next kept edits are kept changed by `f`.
+    pub(crate) fn change_projection(f: impl Fn(&mut super::projection::Keep) + 'static) {
+        CHANGED_PROJECTION.with(|c| *c.borrow_mut() = Some(Box::new(f)));
+    }
+
+    pub(crate) fn changed_projection(w: &super::projection::Keep) -> super::projection::Keep {
+        let mut w = w.clone();
+        CHANGED_PROJECTION.with(|c| {
+            if let Some(f) = c.borrow().as_ref() {
+                f(&mut w);
+            }
+        });
+        w
     }
 
     /// The next import plans carry out a request changed by `f`.
@@ -1506,6 +1577,7 @@ pub(crate) mod plant {
         SWAPPED_CONTENT.with(|s| *s.borrow_mut() = None);
         SWAPPED_SOURCES.with(|s| *s.borrow_mut() = None);
         SWAPPED_PROJECTS.with(|s| *s.borrow_mut() = None);
+        CHANGED_PROJECTION.with(|s| *s.borrow_mut() = None);
         CHANGED_IMPORT.with(|c| *c.borrow_mut() = None);
         ALTERED.with(|a| *a.borrow_mut() = None);
     }
@@ -1527,6 +1599,8 @@ mod content_check_tests;
 mod imports_check_tests;
 #[cfg(test)]
 mod knowledge_check_tests;
+#[cfg(test)]
+mod projection_check_tests;
 #[cfg(test)]
 mod projects_check_tests;
 #[cfg(test)]

@@ -385,14 +385,20 @@ impl Kernel {
         }
     }
 
-    /// Adds to a forget's answer whether the unit is erased from disk by
-    /// now. The recorded answer does not say: it was written before.
-    pub(super) fn with_erased(&self, unit: DeletionUnitId, mut result: Value) -> Value {
+    /// Adds to a forget's answer whether the unit is erased from disk by now;
+    /// not so if what it held may be `elsewhere`. The recorded answer does
+    /// not say: it was written before.
+    pub(super) fn with_erased(
+        &self,
+        unit: DeletionUnitId,
+        elsewhere: bool,
+        mut result: Value,
+    ) -> Value {
         let erased = self
             .store
             .read(|tx| rikuri_content::unit(tx, unit))
             .is_ok_and(|u| u.is_some_and(|u| u.purged_at.is_some()));
-        result["erased"] = json!(erased);
+        result["erased"] = json!(erased && !elsewhere);
         result
     }
 

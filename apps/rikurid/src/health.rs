@@ -18,10 +18,12 @@ use serde_json::{Value, json};
 
 mod content;
 mod knowledge;
+mod projection;
 mod projects;
 mod sources;
 use content::ContentHistory;
 use knowledge::KnowledgeHistory;
+use projection::ProjectionHistory;
 use projects::ProjectHistory;
 use sources::SourceHistory;
 
@@ -229,8 +231,8 @@ pub(crate) struct TaskHistory {
 }
 
 /// Replays every event and compares it with tasks, runs, the owner, the
-/// knowledge tables, the encrypted content's rows, the sources and the
-/// project registry.
+/// knowledge tables, the encrypted content's rows, the sources, the
+/// project registry and the kept edits of generated pages.
 pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError> {
     let mut problems = vec![];
     let mut by_task: BTreeMap<TaskId, TaskHistory> = BTreeMap::new();
@@ -240,6 +242,7 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
     let mut content = ContentHistory::default();
     let mut sources = SourceHistory::default();
     let mut projects = ProjectHistory::default();
+    let mut projection = ProjectionHistory::default();
     let replayed = rikuri_ledger::replay(tx, |e| {
         if let Some(task) = e.task_id {
             let h = by_task.entry(task).or_default();
@@ -264,6 +267,7 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
         content.apply(e, &mut problems);
         sources.apply(e, &mut content, &mut problems);
         projects.apply(e, &mut problems);
+        projection.apply(e, &mut content, &mut problems);
         events.insert(e.event_id, e.clone());
         Ok::<(), rikuri_ledger::LedgerError>(())
     });
@@ -301,6 +305,7 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
     content.check(tx, &mut problems)?;
     sources.check(tx, &mut problems)?;
     projects.check(tx, &mut problems)?;
+    projection.check(tx, &mut problems)?;
     Ok(ConsistencyReport {
         events: replayed,
         problems,

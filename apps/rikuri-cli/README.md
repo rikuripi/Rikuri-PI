@@ -8,7 +8,7 @@ Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
 
 ## Owns
 
-- Argument parsing (`clap`) for `init`, `task create|start|step|complete`, `space create|show`, `concept create|accept|alias|merge|unmerge|show|find|list`, `claim create|supersede|show|list`, `relation create|review|correct|show|list`, `content put|show|forget`, `source capture|update|list|show|read`, `message add|list|show`, `span create|show`, `import IMPORTER FILE...|FOLDER`, `project create|list|show|resolve`, `location add|choose|retire`, `search WORDS...`, `state show`, `ledger tail`, `system health`, and `raw` (a request envelope read from standard input, sent unchanged).
+- Argument parsing (`clap`) for `init`, `task create|start|step|complete`, `space create|show`, `concept create|accept|alias|merge|unmerge|show|find|list`, `claim create|supersede|show|list`, `relation create|review|correct|show|list`, `content put|show|forget`, `source capture|update|list|show|read`, `message add|list|show`, `span create|show`, `import IMPORTER FILE...|FOLDER`, `project create|list|show|resolve`, `location add|choose|retire`, `search WORDS...`, `projection build|status|edits|edit`, `state show`, `ledger tail`, `system health`, and `raw` (a request envelope read from standard input, sent unchanged).
 - Mapping the response to the documented exit code (`rikuri-api`): 0 success, 2 usage, 3 request refused, 4 daemon unavailable, 5 daemon failure.
 - Reading the export for `import`, since the daemon opens no path a client names. Of a folder it reads the notes only ([ADR 0021 §7](../../docs/architecture/adr/0021-import-identity-and-repeated-imports.md)): nothing hidden, and nothing through a symbolic link. On stderr it says how many links and other files it did not send, and which note a refusal is about.
 - Looking at a project's folder, for the same reason: `location add --folder` on this device sends the folder's real path, and `project resolve` adds what is there now under `live`. If the folder that counts should be on this device and cannot be used, the answer becomes `not_found`, exit 3, with the daemon's answer in `details`.
@@ -72,6 +72,7 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 - [x] S01.05: a folder sends its notes and nothing else, is recognised from another place, and a refusal names the note — `tests/t00_09_cli_matches_in_process.rs`; a folder that cannot be sent — `tests/cli_exit_codes.rs`
 - [x] S01.06: every `project` and `location` subcommand, and a folder that changes, moves or is on another device — `tests/t00_09_cli_matches_in_process.rs`; a place that cannot be added is not sent — `tests/cli_exit_codes.rs`
 - [x] S01.07: `search`, its limit, a phrase and a refusal — `tests/t00_09_cli_matches_in_process.rs`
+- [x] S01.08: `projection build|status|edits|edit` — `tests/t00_09_cli_matches_in_process.rs`
 - [x] T00.10: smoke through the CLI checks content in `state show` — `scripts/quality/smoke.sh`
 - [x] exit codes the parity run does not reach: 2 (usage), 4 (no daemon), 5 (a refused write) — `tests/cli_exit_codes.rs`
 
@@ -92,5 +93,6 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 - Repeating a `location add --folder` for a folder on this device that has gone since fails here, even if the first one was stored; `project show` tells.
 - For a phrase the shell must leave the double quotes alone: `rikuri search '"blue suitcase" piano'`. What is typed stays in the shell's own history.
 - `search` waits up to ten minutes, since the first one after `rikurid` starts builds the index.
+- `projection build` and `status` wait up to ten minutes. They write and look in the daemon's home only; the folder is in the answer.
 - `project resolve` through `rikuri raw` gives the daemon's answer only, without `live`.
 - Unix only (local socket).

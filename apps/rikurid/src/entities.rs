@@ -1,11 +1,12 @@
-//! The kernel's own entities: the owner, projects and their locations,
-//! sample tasks and their runs. They live in the object registry
+//! The kernel's own entities: the owner, projects and their locations, kept
+//! edits of generated pages, sample tasks and their runs. They live in the object registry
 //! (`rikuri-storage`); their history lives in the ledger.
 
 use rikuri_api::command::{Outcome, VerificationStatus};
 use rikuri_domain::{
-    ActorId, DeletionUnitId, EventId, ExecutionIntent, LocationId, PrivacyClass, ProjectId,
-    ProjectTrust, RunId, SchemaVersion, TaskId, Timestamp, wire_enum,
+    ActorId, AnyId, ContentId, DeletionUnitId, EventId, ExecutionIntent, LocationId, PrivacyClass,
+    ProjectId, ProjectTrust, ProjectionEditId, RunId, SchemaVersion, SpaceId, TaskId, Timestamp,
+    wire_enum,
 };
 use rikuri_projects::Place;
 use rikuri_storage::Entity;
@@ -85,6 +86,39 @@ impl Entity for Location {
     /// A path says much about its owner, and nobody has classified it.
     fn privacy_class(&self) -> PrivacyClass {
         PrivacyClass::UNCLASSIFIED
+    }
+    fn deletion_unit(&self) -> Option<DeletionUnitId> {
+        Some(self.deletion_unit_id)
+    }
+}
+
+/// An edit the owner made in a generated page, kept before the page was
+/// replaced. The words, and where they were, are encrypted content in a
+/// deletion unit of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectionEdit {
+    pub id: ProjectionEditId,
+    pub space_id: SpaceId,
+    /// The concept or claim the page is about; none for the index.
+    pub page: Option<AnyId>,
+    /// The page as it was found.
+    pub edited: ContentId,
+    /// Its path, and the generated text it was made from with its sources.
+    pub base: ContentId,
+    pub privacy_class: PrivacyClass,
+    pub deletion_unit_id: DeletionUnitId,
+}
+
+impl Entity for ProjectionEdit {
+    type Id = ProjectionEditId;
+    const KIND: &'static str = "pedit";
+    const SCHEMA: SchemaVersion = SchemaVersion::V1;
+    fn id(&self) -> ProjectionEditId {
+        self.id
+    }
+    fn privacy_class(&self) -> PrivacyClass {
+        self.privacy_class
     }
     fn deletion_unit(&self) -> Option<DeletionUnitId> {
         Some(self.deletion_unit_id)

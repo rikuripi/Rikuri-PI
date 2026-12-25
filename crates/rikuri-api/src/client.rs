@@ -20,6 +20,9 @@ pub const PAYLOAD_RESPONSE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// every stored text to build the index.
 pub const SEARCH_RESPONSE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
+/// How long it waits for the generated pages to be written or compared.
+pub const PROJECTION_RESPONSE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
 /// Sends `request` to the daemon listening on `socket` and returns its
 /// response. Any failure to connect, write or read a complete response is a
 /// client-side `daemon_unavailable` response: whether the command was applied
@@ -84,6 +87,13 @@ pub fn send_with(socket: &Path, request: &Request, payload: &[u8]) -> Response {
 fn timeout_for(request: &Request, payload: &[u8]) -> Duration {
     match payload {
         [] if request.command == command::SEARCH_RUN => SEARCH_RESPONSE_TIMEOUT,
+        [] if matches!(
+            request.command.as_str(),
+            command::PROJECTION_BUILD | command::PROJECTION_STATUS
+        ) =>
+        {
+            PROJECTION_RESPONSE_TIMEOUT
+        }
         [] => RESPONSE_TIMEOUT,
         _ => PAYLOAD_RESPONSE_TIMEOUT,
     }
@@ -124,13 +134,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_payload_and_a_search_are_waited_for_longer() {
+    fn only_long_work_is_waited_for_longer() {
         let request = |command| Request::new(command, serde_json::json!({}));
         let health = request(command::SYSTEM_HEALTH);
         assert_eq!(timeout_for(&health, b""), RESPONSE_TIMEOUT);
         assert_eq!(timeout_for(&health, b"x"), Duration::from_secs(3600));
         let search = request(command::SEARCH_RUN);
         assert_eq!(timeout_for(&search, b""), Duration::from_secs(600));
+        for command in [command::PROJECTION_BUILD, command::PROJECTION_STATUS] {
+            assert_eq!(
+                timeout_for(&request(command), b""),
+                Duration::from_secs(600)
+            );
+        }
+        let edits = request(command::PROJECTION_EDITS);
+        assert_eq!(timeout_for(&edits, b""), RESPONSE_TIMEOUT);
         assert!(RESPONSE_TIMEOUT < SEARCH_RESPONSE_TIMEOUT);
     }
 }

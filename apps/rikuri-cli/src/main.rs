@@ -93,6 +93,9 @@ enum Command {
         #[arg(long, default_value_t = 20)]
         limit: u32,
     },
+    /// What Rikuri knows as linked Markdown pages, in HOME/knowledge/projection.
+    #[command(subcommand)]
+    Projection(ProjectionCommand),
     /// Import an export: all of its chats or notes, or none.
     Import {
         /// The importer: chatgpt, or markdown for notes.
@@ -121,6 +124,22 @@ enum Command {
     },
     /// Send a request envelope read from standard input, unchanged.
     Raw,
+}
+
+#[derive(Subcommand)]
+enum ProjectionCommand {
+    /// Write the pages again. A page you changed is kept first.
+    Build,
+    /// What the next build would find; changes nothing.
+    Status,
+    /// Your edits that were kept, newest first.
+    Edits {
+        /// 1 to 200 edits.
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+    /// One kept edit, with the page it was made on.
+    Edit { edit: String },
 }
 
 #[derive(Subcommand)]
@@ -805,6 +824,17 @@ fn request(cmd: &Command) -> Result<Request, String> {
             command::SEARCH_RUN,
             json!({"query": words.join(" "), "limit": limit}),
         ),
+        Command::Projection(c) => match c {
+            ProjectionCommand::Build => plain(command::PROJECTION_BUILD, json!({})),
+            ProjectionCommand::Status => plain(command::PROJECTION_STATUS, json!({})),
+            ProjectionCommand::Edits { limit } => {
+                plain(command::PROJECTION_EDITS, json!({"limit": limit}))
+            }
+            ProjectionCommand::Edit { edit } => plain(
+                command::PROJECTION_EDIT,
+                json!({"projection_edit_id": edit}),
+            ),
+        },
         Command::Import { .. } => Err("an import needs its payload".into()),
         Command::Raw => {
             let text = stdin("the request")?;

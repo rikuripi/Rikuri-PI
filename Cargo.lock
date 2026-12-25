@@ -719,6 +719,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikuri-projection"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "proptest",
+ "rikuri-domain",
+ "rikuri-knowledge",
+ "rikuri-storage",
+ "rikuri-testkit",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "rikuri-projects"
 version = "0.1.0"
 dependencies = [
@@ -800,6 +816,7 @@ dependencies = [
  "rikuri-import",
  "rikuri-knowledge",
  "rikuri-ledger",
+ "rikuri-projection",
  "rikuri-projects",
  "rikuri-search",
  "rikuri-sources",
