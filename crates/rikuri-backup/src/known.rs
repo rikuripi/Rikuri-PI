@@ -17,15 +17,17 @@ pub const MIGRATIONS: Migrations = Migrations {
         version: 1,
         name: "backup folders and what was forgotten",
         sql: "
--- A folder with backups of this home, and where it was last connected. Two
--- can have been connected at one place. `told` is how many forgotten units its
+-- A folder with backups of this home, and where it is connected. Two can have
+-- been connected at one place. `told` is how many forgotten units its
 -- record listed when it was last written: fewer than are known means that a
--- backup there could still bring something back.
+-- backup there could still bring something back. `mark` is what tells that
+-- record from any copy of it; without one it is not known.
 CREATE TABLE backup_folder (
     folder_id   TEXT    PRIMARY KEY NOT NULL,
     path        TEXT    NOT NULL CHECK (path <> ''),
     told        INTEGER NOT NULL CHECK (told >= 0),
-    saved_at_ms INTEGER
+    saved_at_ms INTEGER,
+    mark        INTEGER
 ) STRICT, WITHOUT ROWID;
 
 -- Forgotten units this database may have no tombstone of: a restored home
@@ -37,6 +39,14 @@ CREATE TRIGGER backup_forgotten_no_update BEFORE UPDATE ON backup_forgotten
     BEGIN SELECT RAISE(ABORT, 'what was forgotten stays forgotten'); END;
 CREATE TRIGGER backup_forgotten_no_delete BEFORE DELETE ON backup_forgotten
     BEGIN SELECT RAISE(ABORT, 'what was forgotten stays forgotten'); END;
+
+-- When something may have been forgotten that this home cannot know: from the
+-- time of the record a restore followed to that restore.
+CREATE TABLE backup_unheard (
+    from_ms INTEGER NOT NULL,
+    to_ms   INTEGER NOT NULL,
+    PRIMARY KEY (from_ms, to_ms)
+) STRICT, WITHOUT ROWID;
 
 -- The backup this home was last restored from, and the time of the record it
 -- followed. With a gap, that restore or an earlier one had no trustworthy
@@ -60,6 +70,8 @@ pub struct KnownFolder {
     pub told: u64,
     /// When the last backup there was finished.
     pub saved_at: Option<Timestamp>,
+    /// [`crate::BackupFolder::mark`], as this home left it.
+    pub mark: Option<i64>,
 }
 
 /// Where a restored home came from.
@@ -84,7 +96,8 @@ fn corrupt(kind: &'static str, id: &str) -> StorageError {
 
 pub fn folders(tx: &Tx<'_>) -> Result<Vec<KnownFolder>, BackupError> {
     let mut stmt = tx.prepare(
-        "SELECT folder_id, path, told, saved_at_ms FROM backup_folder ORDER BY path, folder_id",
+        "SELECT folder_id, path, told, saved_at_ms, mark FROM backup_folder
+         ORDER BY path, folder_id",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok((
@@ -92,31 +105,34 @@ pub fn folders(tx: &Tx<'_>) -> Result<Vec<KnownFolder>, BackupError> {
             r.get(1)?,
             r.get::<_, i64>(2)?,
             r.get::<_, Option<i64>>(3)?,
+            r.get(4)?,
         ))
     })?;
     let mut folders = vec![];
     for row in rows {
-        let (id, path, told, saved_at) = row?;
+        let (id, path, told, saved_at, mark) = row?;
         folders.push(KnownFolder {
             id: id.parse().map_err(|_| corrupt("backup folder", &id))?,
             path,
             told: u64::try_from(told).unwrap_or_default(),
             saved_at: saved_at.map(Timestamp),
+            mark,
         });
     }
     Ok(folders)
 }
 
-/// Adds a folder. One that is known already only gets the new path.
+/// Adds a folder.
 pub fn know_folder(tx: &Tx<'_>, folder: &KnownFolder) -> Result<(), BackupError> {
     tx.execute(
-        "INSERT INTO backup_folder (folder_id, path, told, saved_at_ms) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (folder_id) DO UPDATE SET path = excluded.path",
+        "INSERT INTO backup_folder (folder_id, path, told, saved_at_ms, mark)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
             folder.id.to_string(),
             folder.path,
             i64::try_from(folder.told).unwrap_or(i64::MAX),
-            folder.saved_at.map(Timestamp::millis)
+            folder.saved_at.map(Timestamp::millis),
+            folder.mark
         ],
     )?;
     Ok(())
@@ -131,11 +147,25 @@ pub fn drop_folder(tx: &Tx<'_>, id: BackupFolderId) -> Result<(), BackupError> {
     Ok(())
 }
 
-/// The folder's record now lists `told` units.
-pub fn set_told(tx: &Tx<'_>, id: BackupFolderId, told: u64) -> Result<(), BackupError> {
+/// The folder's record is about to be written: its mark is not known until
+/// [`set_told`], also if the program is stopped in between.
+pub fn writing(tx: &Tx<'_>, id: BackupFolderId) -> Result<(), BackupError> {
     tx.execute(
-        "UPDATE backup_folder SET told = ?2 WHERE folder_id = ?1",
-        params![id.to_string(), i64::try_from(told).unwrap_or(i64::MAX)],
+        "UPDATE backup_folder SET mark = NULL WHERE folder_id = ?1",
+        params![id.to_string()],
+    )?;
+    Ok(())
+}
+
+/// The folder's record now lists `told` units, and has this mark.
+pub fn set_told(tx: &Tx<'_>, id: BackupFolderId, told: u64, mark: i64) -> Result<(), BackupError> {
+    tx.execute(
+        "UPDATE backup_folder SET told = ?2, mark = ?3 WHERE folder_id = ?1",
+        params![
+            id.to_string(),
+            i64::try_from(told).unwrap_or(i64::MAX),
+            mark
+        ],
     )?;
     Ok(())
 }
@@ -170,6 +200,26 @@ pub fn remember_forgotten<'a>(
     )?;
     for unit in units {
         stmt.execute(params![unit.to_string()])?;
+    }
+    Ok(())
+}
+
+/// When something may have been forgotten that this home does not know.
+pub fn unheard(tx: &Tx<'_>) -> Result<BTreeSet<(Timestamp, Timestamp)>, BackupError> {
+    let mut stmt = tx.prepare("SELECT from_ms, to_ms FROM backup_unheard")?;
+    let rows = stmt.query_map([], |r| Ok((Timestamp(r.get(0)?), Timestamp(r.get(1)?))))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn remember_unheard<'a>(
+    tx: &Tx<'_>,
+    times: impl IntoIterator<Item = &'a (Timestamp, Timestamp)>,
+) -> Result<(), BackupError> {
+    for (from, to) in times {
+        tx.execute(
+            "INSERT INTO backup_unheard (from_ms, to_ms) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+            params![from.millis(), to.millis()],
+        )?;
     }
     Ok(())
 }

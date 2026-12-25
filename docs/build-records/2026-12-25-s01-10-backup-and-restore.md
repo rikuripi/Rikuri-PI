@@ -107,7 +107,15 @@ I1, I4 and the reported cases of I2 and I3 are confirmed fixed. Open, and with t
 - **R1.** A copied backup folder has the ID of its original. If the copy is used while the original is away, the original is no longer reported as behind, and a plain restore from it brings back what was forgotten since. For a copy at another path this is a regression of the correction of I3.
 - **R2.** A home restored from a folder that was behind writes its own date into the record. A later restore of another backup there then names too late a time as "last told", so something forgotten in between can come back under a wrong date. This was so before the corrections too.
 
-Nits: the hint for an unreadable text does not say that a whole chat is one unit; `--drop` drops every folder last used at a path if none is connected; E3 accepts a wrong refusal of a good record; one folder seen through two mounts counts as a copy.
+The owner chose on 2026-12-25 to have both corrected and checked in a third round, limited to these corrections. Both were repeated by a test first (repair cycle 2 of 2).
+
+| Finding | Correction | Test |
+| --- | --- | --- |
+| R1 | A folder is recognised only where, and exactly as, the home left it; anything else is a new one, and the old one is missed until it is connected or dropped | `a_copy_does_not_stand_in_for_its_original` |
+| R2 | Every record names the times its home could not know about, and every restore says them | `what_a_restored_home_cannot_know_is_said_at_every_later_restore` |
+
+- **Tests changed:** `a_copy_of_a_folder_is_told_apart_and_a_moved_one_is_not` expected a moved folder to be recognised by itself, which is what hid R1; it is now `a_moved_folder_is_missed_until_the_owner_says_so`. The table test no longer moves a known folder.
+- **Nits:** the hint for an unreadable text says that a whole chat is forgotten; E3 now knows for each restore whether it must work or be refused. Not changed: `--drop` drops every folder last used at a place if none is connected there, and says how many; one folder seen through two mounts counts as two.
 
 Not yet proven:
 

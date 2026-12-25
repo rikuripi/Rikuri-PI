@@ -17,7 +17,7 @@ use rikuri_backup::{
     Backup, BackupError, BackupFolder, Forgotten, KnownFolder, Origin, OtherFolder, RECORD,
 };
 use rikuri_content::{BackupKey, ContentError, place_spare};
-use rikuri_domain::{BackupId, DeletionUnitId, SystemClock, SystemIdSource};
+use rikuri_domain::{BackupId, DeletionUnitId, SystemClock, SystemIdSource, Timestamp};
 use rikuri_storage::{StorageError, Store};
 use serde_json::json;
 
@@ -101,7 +101,8 @@ fn save(home: &Path, folder: &Path) -> Result<String, String> {
         let hint = match e {
             BackupError::Unreadable { .. } => {
                 "\nNo restore would accept it. Put its file back if you can, or start rikurid, \
-                     forget it (rikuri content forget with that deletion unit), and back up again."
+                     forget it (rikuri content forget with that deletion unit), and back up again. \
+                     Forgetting one message of a chat forgets the whole chat."
             }
             _ => "",
         };
@@ -130,6 +131,13 @@ fn save(home: &Path, folder: &Path) -> Result<String, String> {
             "\nNOTE: the list of what was forgotten was missing there, beside older backups. It \
              is written anew from all that this home knows.",
         );
+    }
+    if let Some(missed) = saved.missed {
+        said.push_str(&format!(
+            "\nNOTE: this counts as a new folder, because it is not as this home left the one last \
+             used at {missed}. If this is a copy, all is well: keep both. If it is the same one, \
+             moved or with its list lost, run: rikurid backup --drop {missed}"
+        ));
     }
     if pages_changed(&kernel) {
         said.push_str(
@@ -250,13 +258,16 @@ fn restore(home: &Path, r: &Restore) -> Result<String, String> {
         )
     };
     match &known.trusted {
-        Some(record) => said.push_str(&format!(
-            "\n{} thing(s) forgotten after that backup stayed forgotten.\n\
+        Some(record) => {
+            said.push_str(&format!(
+                "\n{} thing(s) forgotten after that backup stayed forgotten.\n\
              The backup folder was last told what was forgotten at {}. If you forgot anything \
              later, forget it again.",
-            done.forgotten,
-            shown(record.as_of)
-        )),
+                done.forgotten,
+                shown(record.as_of)
+            ));
+            said.push_str(&unheard(record));
+        }
         None => said.push_str(
             "\nWARNING: without a trustworthy record, things forgotten after that backup may be \
              back. Forget them again.",
@@ -267,6 +278,19 @@ fn restore(home: &Path, r: &Restore) -> Result<String, String> {
         said.push_str("\nThe generated pages are not in a backup: rikuri projection build");
     }
     Ok(said)
+}
+
+/// What the list cannot hold, because the home that wrote it did not know it.
+fn unheard(record: &Forgotten) -> String {
+    let line = |(from, to): &(Timestamp, Timestamp)| {
+        format!(
+            "\nIt was written since by a home that was itself restored. What was forgotten between \
+             {} and {} may be missing from it, and be back now: forget it again.",
+            shown(*from),
+            shown(*to)
+        )
+    };
+    record.unheard.iter().map(line).collect()
 }
 
 /// Says which backups there are when the folder itself was given.
@@ -335,6 +359,10 @@ fn fill(
                         BackupId::generate(&SystemIdSource::new()).map_err(ContentError::from)?,
                     ),
                 };
+                if let Some(r) = trusted {
+                    rikuri_backup::remember_unheard(tx, &r.unheard)?;
+                    rikuri_backup::remember_unheard(tx, [&(r.as_of, store.now())])?;
+                }
                 rikuri_backup::set_origin(
                     tx,
                     &Origin {
@@ -368,20 +396,25 @@ fn fill(
 
     // From its first start on, the home tells its folders again. The record
     // knows them better than a backup does, which may be older than one.
-    let folders = match trusted {
-        None => folders,
+    let folders: Vec<KnownFolder> = match trusted {
+        None => {
+            let unmarked = |f| KnownFolder { mark: None, ..f };
+            folders.into_iter().map(unmarked).collect()
+        }
         Some(r) => {
             let known = |o: &OtherFolder| KnownFolder {
                 id: o.id,
                 path: o.path.clone(),
                 told: o.told,
                 saved_at: None,
+                mark: None,
             };
             let here = KnownFolder {
                 id: r.folder,
                 path: folder.to_string_lossy().into_owned(),
                 told: r.units.len() as u64,
                 saved_at: Some(backup.manifest().made_at),
+                mark: None,
             };
             std::iter::once(here)
                 .chain(r.others.iter().map(known))

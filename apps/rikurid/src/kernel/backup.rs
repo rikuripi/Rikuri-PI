@@ -55,6 +55,55 @@ pub(crate) struct Saved {
     pub(crate) damaged_record: Option<PathBuf>,
     /// The folder had backups and no usable record.
     pub(crate) begun_again: bool,
+    /// Where the folder is still missed that this one was, or was copied
+    /// from.
+    pub(crate) missed: Option<String>,
+}
+
+/// What this home knows of what was forgotten, and what it cannot know.
+struct Knowledge {
+    folders: Vec<KnownFolder>,
+    units: BTreeSet<DeletionUnitId>,
+    gap: Option<BackupId>,
+    unheard: BTreeSet<(Timestamp, Timestamp)>,
+}
+
+impl Knowledge {
+    fn read(tx: &Tx<'_>, content: &ContentStore) -> Result<Knowledge, BackupError> {
+        Ok(Knowledge {
+            folders: rikuri_backup::folders(tx)?,
+            units: known(tx, content)?,
+            gap: rikuri_backup::origin(tx)?.and_then(|o| o.gap),
+            unheard: rikuri_backup::unheard(tx)?,
+        })
+    }
+
+    /// The record of the folder `id`, with all of it.
+    fn record(&self, id: BackupFolderId, as_of: Timestamp) -> Forgotten {
+        // told as they were before: one that is told now says so next time
+        let other = |f: &KnownFolder| OtherFolder {
+            id: f.id,
+            path: f.path.clone(),
+            told: f.told,
+        };
+        let others = self.folders.iter().filter(|f| f.id != id);
+        Forgotten {
+            folder: id,
+            as_of,
+            units: self.units.clone(),
+            gap: self.gap,
+            unheard: self.unheard.clone(),
+            others: others.map(other).collect(),
+        }
+    }
+}
+
+/// Whether what is connected where `f` belongs, with this record, is `f` as
+/// this home left it, and not a copy.
+fn is_it(f: &KnownFolder, record: &Forgotten, there: &BackupFolder<'_>) -> bool {
+    record.folder == f.id
+        && f.mark
+            .is_none_or(|m| there.mark().is_ok_and(|now| now == m))
 }
 
 /// Every unit this home knows to be forgotten.
@@ -73,11 +122,6 @@ fn behind(tx: &Tx<'_>, content: &ContentStore) -> Result<Vec<KnownFolder>, Backu
     let known = known(tx, content)?.len() as u64;
     folders.retain(|f| f.told < known);
     Ok(folders)
-}
-
-/// The name of what this home cannot know, if a restore left it with a gap.
-fn gap(tx: &Tx<'_>) -> Result<Option<BackupId>, BackupError> {
-    Ok(rikuri_backup::origin(tx)?.and_then(|o| o.gap))
 }
 
 /// What is known to be forgotten elsewhere, and was not here.
@@ -120,29 +164,6 @@ impl Kernel {
         }
     }
 
-    /// The record of the folder `id`, with all that this home knows.
-    fn record_of(
-        &self,
-        id: BackupFolderId,
-        units: &BTreeSet<DeletionUnitId>,
-        gap: Option<BackupId>,
-        folders: &[KnownFolder],
-    ) -> Forgotten {
-        // told as they were before: one that is told now says so next time
-        let other = |f: &KnownFolder| OtherFolder {
-            id: f.id,
-            path: f.path.clone(),
-            told: f.told,
-        };
-        Forgotten {
-            folder: id,
-            as_of: self.store.now(),
-            units: units.clone(),
-            gap,
-            others: folders.iter().filter(|f| f.id != id).map(other).collect(),
-        }
-    }
-
     /// Joins the records of all reachable folders with what this home knows,
     /// and writes the result to each. The folders that failed, with why.
     fn tell(
@@ -151,37 +172,39 @@ impl Kernel {
         key: &BackupKey,
         step: Step<'_>,
     ) -> Result<Vec<(BackupFolderId, String)>, BackupError> {
-        let (folders, mut all, gap) = self.store.read(|tx| {
-            Ok::<_, BackupError>((rikuri_backup::folders(tx)?, known(tx, content)?, gap(tx)?))
-        })?;
-        let (mut reached, mut failed, mut news) = (vec![], vec![], BTreeSet::new());
-        for f in &folders {
+        let folders = self.store.read(rikuri_backup::folders)?;
+        let (mut reached, mut failed) = (vec![], vec![]);
+        for f in folders {
             // without its record it is not the folder, only a place where it
             // is usually connected
-            match BackupFolder::new(Path::new(&f.path), key, step).record() {
-                Ok(record) if record.folder == f.id => {
-                    news.extend(record.units.difference(&all));
-                    reached.push(f);
-                }
-                Ok(_) => failed.push((f.id, "another backup folder is connected there".into())),
+            let there = BackupFolder::new(Path::new(&f.path), key, step);
+            match there.record() {
+                Ok(record) if is_it(&f, &record, &there) => reached.push((f, record)),
+                Ok(_) => failed.push((
+                    f.id,
+                    "another backup folder, or a copy of it, is connected there".into(),
+                )),
                 Err(e) => failed.push((f.id, e.to_string())),
             }
         }
-        if !news.is_empty() {
-            self.store
-                .write(|tx| rikuri_backup::remember_forgotten(tx, &news))?;
-            all.extend(news);
-        }
-        let told = all.len() as u64;
-        for f in reached {
-            let record = self.record_of(f.id, &all, gap, &folders);
-            let written = BackupFolder::new(Path::new(&f.path), key, step)
-                .write_record(&record)
-                .and_then(|()| {
-                    self.store
-                        .write(|tx| rikuri_backup::set_told(tx, f.id, told))
-                });
-            if let Err(e) = written {
+        let known = self.store.write(|tx| {
+            for (_, record) in &reached {
+                rikuri_backup::remember_forgotten(tx, &record.units)?;
+                rikuri_backup::remember_unheard(tx, &record.unheard)?;
+            }
+            Knowledge::read(tx, content)
+        })?;
+        let told = known.units.len() as u64;
+        for (f, _) in reached {
+            let there = BackupFolder::new(Path::new(&f.path), key, step);
+            let write = || {
+                self.store.write(|tx| rikuri_backup::writing(tx, f.id))?;
+                there.write_record(&known.record(f.id, self.store.now()))?;
+                let mark = there.mark()?;
+                self.store
+                    .write(|tx| rikuri_backup::set_told(tx, f.id, told, mark))
+            };
+            if let Err(e) = write() {
                 failed.push((f.id, e.to_string()));
             }
         }
@@ -216,48 +239,62 @@ impl Kernel {
         // what the backups and the record there know, this home must know too
         let mut heard = backups.heard()?;
         let found = match backups.record() {
-            Ok(record) => {
-                heard.units.extend(record.units);
-                Some(record.folder)
-            }
+            Ok(record) => Some(record),
             Err(BackupError::Missing { .. } | BackupError::Damaged { .. }) => None,
             Err(e) => return Err(e),
         };
-        self.store
-            .write(|tx| rikuri_backup::remember_forgotten(tx, &heard.units))?;
-        let (folders, units, gap) = self.store.read(|tx| {
-            Ok::<_, BackupError>((rikuri_backup::folders(tx)?, known(tx, content)?, gap(tx)?))
+        let knows = self.store.write(|tx| {
+            if let Some(record) = &found {
+                heard.units.extend(&record.units);
+                rikuri_backup::remember_unheard(tx, &record.unheard)?;
+            }
+            rikuri_backup::remember_forgotten(tx, &heard.units)?;
+            Knowledge::read(tx, content)
         })?;
-        // two copies of one folder are two folders
-        let is_copy = |id: BackupFolderId| {
-            folders.iter().any(|f| {
-                f.id == id
-                    && f.path != path
-                    && BackupFolder::new(Path::new(&f.path), &key, step)
-                        .record()
-                        .is_ok_and(|r| r.folder == id)
-            })
+        // It is a folder this home knows only where, and as, this home left
+        // it. Anything else may be a copy, and then the other one has still
+        // to be told.
+        let before = |id| knows.folders.iter().find(|f| f.id == id);
+        let id = match &found {
+            Some(record) => match before(record.folder) {
+                Some(f) if f.path != path || !is_it(f, record, &backups) => None,
+                _ => Some(record.folder),
+            },
+            None => None,
         };
-        let id = match found.or(heard.folder).filter(|id| !is_copy(*id)) {
-            Some(id) => id,
-            None => BackupFolderId::generate(self.ids.as_ref()).map_err(ContentError::from)?,
+        let missed = match (&found, id) {
+            (_, Some(_)) => None,
+            (Some(record), None) => before(record.folder).map(|f| f.path.clone()),
+            (None, None) => knows
+                .folders
+                .iter()
+                .any(|f| f.path == path)
+                .then(|| path.into()),
         };
         let begun_again = found.is_none() && !backups.backups()?.is_empty();
         let mut damaged_record = None;
-        if found != Some(id) {
-            let record = self.record_of(id, &units, gap, &folders);
-            damaged_record = backups.begin_record(&record)?;
-        }
+        let id = match id {
+            Some(id) => id,
+            None => {
+                let new =
+                    BackupFolderId::generate(self.ids.as_ref()).map_err(ContentError::from)?;
+                damaged_record = backups.begin_record(&knows.record(new, at))?;
+                new
+            }
+        };
         // before the backup: a forget must reach the folder also if this is
         // cut short
-        let new = KnownFolder {
-            id,
-            path: path.to_owned(),
-            told: 0,
-            saved_at: None,
-        };
-        self.store
-            .write(|tx| rikuri_backup::know_folder(tx, &new))?;
+        if before(id).is_none() {
+            let new = KnownFolder {
+                id,
+                path: path.to_owned(),
+                told: 0,
+                saved_at: None,
+                mark: None,
+            };
+            self.store
+                .write(|tx| rikuri_backup::know_folder(tx, &new))?;
+        }
         self.tell(content, &key, step)?;
         self.forget_again(step)
             .map_err(|_| BackupError::StillHere { path: path.into() })?;
@@ -301,6 +338,7 @@ impl Kernel {
             texts: live.len(),
             damaged_record,
             begun_again,
+            missed,
         })
     }
 
@@ -312,9 +350,8 @@ impl Kernel {
         let mut there = self.store.read(rikuri_backup::folders)?;
         there.retain(|f| paths.contains(&Path::new(&f.path)));
         let away = |f: &KnownFolder| {
-            BackupFolder::new(Path::new(&f.path), &key, &|| Ok(()))
-                .record()
-                .map_or(true, |r| r.folder != f.id)
+            let there = BackupFolder::new(Path::new(&f.path), &key, &|| Ok(()));
+            there.record().map_or(true, |r| !is_it(f, &r, &there))
         };
         if there.iter().any(away) {
             there.retain(away);

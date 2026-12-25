@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rikuri_content::BackupKey;
-use rikuri_domain::{BackupFolderId, BackupId, ContentId, DeletionUnitId, Timestamp};
+use rikuri_domain::{BackupId, ContentId, DeletionUnitId, Timestamp};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -41,8 +41,6 @@ pub struct Manifest {
     pub program: String,
     /// Each component's schema version.
     pub schema: BTreeMap<String, u32>,
-    /// The folder it was made in.
-    pub folder: BackupFolderId,
     /// What the folder's record listed when this was made: one that lists
     /// less is an older copy, or was begun again.
     pub forgotten: BTreeSet<DeletionUnitId>,
@@ -174,7 +172,6 @@ pub(crate) fn write(
         made_at: new.at,
         program: env!("CARGO_PKG_VERSION").into(),
         schema: std::mem::take(&mut new.schema),
-        folder: record.folder,
         forgotten: record.units,
         gap: record.gap,
         database: vec![],

@@ -59,6 +59,7 @@ mod support {
                 units: std::iter::repeat_with(unit).take(n).collect(),
                 folder: BackupFolderId::generate(&self.ids).unwrap(),
                 gap: None,
+                unheard: BTreeSet::from([(Timestamp(1), T0_TIME)]),
                 others: vec![OtherFolder {
                     id: BackupFolderId::generate(&self.ids).unwrap(),
                     path: "/other".into(),
@@ -152,7 +153,6 @@ fn a_backup_gives_back_what_went_in() {
     let m = backup.manifest();
     assert_eq!((m.format, m.made_at), (1, T0_TIME));
     assert_eq!(m.forgotten, folder.record().unwrap().units);
-    assert_eq!(m.folder, folder.record().unwrap().folder);
     assert_eq!(m.schema["content"], 2);
     assert_eq!(folder.backups().unwrap(), std::slice::from_ref(&dir));
 
@@ -227,10 +227,7 @@ fn a_record_is_trusted_only_if_no_backup_knows_more() {
         assert_eq!((t.record, t.unread), (record.clone(), vec![]));
     }
     let heard = folder.heard().unwrap();
-    assert_eq!(
-        (heard.units, heard.folder),
-        (record.units.clone(), Some(record.folder))
-    );
+    assert_eq!(heard.units, record.units.clone());
 
     let refused = |dir: &Path| {
         let e = trusted(dir).unwrap_err();
@@ -491,6 +488,7 @@ fn a_home_remembers_its_folders_and_what_was_forgotten() {
         path: path.into(),
         told,
         saved_at: at.map(Timestamp),
+        mark: None,
     };
     let units = w.forgotten(2).units;
     let id = BackupId::generate(&w.ids).unwrap();
@@ -505,11 +503,13 @@ fn a_home_remembers_its_folders_and_what_was_forgotten() {
             use rikuri_backup as b;
             b::know_folder(tx, &folder(0, "/a", 1, None))?;
             b::know_folder(tx, &folder(1, "/a", 2, Some(9)))?;
-            // known already: only the place changes
-            b::know_folder(tx, &folder(1, "/b", 7, None))?;
-            b::set_told(tx, ids[0], 5)?;
+            b::set_told(tx, ids[0], 5, 77)?;
             b::set_saved(tx, ids[0], Timestamp(6))?;
-            let (first, second) = (folder(0, "/a", 5, Some(6)), folder(1, "/b", 2, Some(9)));
+            let (mut first, second) = (folder(0, "/a", 5, Some(6)), folder(1, "/a", 2, Some(9)));
+            first.mark = Some(77);
+            assert_eq!(b::folders(tx)?, [first.clone(), second.clone()]);
+            b::writing(tx, ids[0])?;
+            first.mark = None;
             assert_eq!(b::folders(tx)?, [first, second.clone()]);
             b::drop_folder(tx, ids[0])?;
             assert_eq!(b::folders(tx)?, [second]);
@@ -518,6 +518,13 @@ fn a_home_remembers_its_folders_and_what_was_forgotten() {
             b::remember_forgotten(tx, &units)?;
             b::remember_forgotten(tx, &units)?;
             assert_eq!(b::forgotten_elsewhere(tx)?, units);
+
+            assert_eq!(b::unheard(tx)?, BTreeSet::new());
+            let times =
+                BTreeSet::from([(Timestamp(1), Timestamp(5)), (Timestamp(1), Timestamp(7))]);
+            b::remember_unheard(tx, &times)?;
+            b::remember_unheard(tx, &times)?;
+            assert_eq!(b::unheard(tx)?, times);
 
             assert_eq!(b::origin(tx)?, None);
             for as_of in [Some(3), None] {

@@ -880,9 +880,9 @@ fn a_home_in_doubt_is_not_backed_up() {
     );
 }
 
-/// A copy of a backup folder that is used as one is a folder of its own.
+/// A folder that is not where it was may be a copy: the owner says which.
 #[test]
-fn a_copy_of_a_folder_is_told_apart_and_a_moved_one_is_not() {
+fn a_moved_folder_is_missed_until_the_owner_says_so() {
     let w = world();
     let k = open(&w.home());
     let x = w.put(&k, "x");
@@ -900,15 +900,17 @@ fn a_copy_of_a_folder_is_told_apart_and_a_moved_one_is_not() {
         "{said}"
     );
     drop(k);
-    // used at its new place, it is the same folder, and is told there
-    w.good(&["backup", away.to_str().unwrap()]);
-    assert_eq!(component(&open(&w.home()))["state"], "healthy");
-    let said = w.good(&["backup", "--drop", away.to_str().unwrap()]);
+    // moved, it is told in its new place, and missed in the old one
+    let said = w.good(&["backup", away.to_str().unwrap()]);
+    let stick = w.folder().canonicalize().unwrap_or(w.folder());
+    let drop_it = format!("rikurid backup --drop {}", stick.display());
+    assert!(said.contains(&drop_it), "{said}");
+    assert_eq!(component(&open(&w.home()))["state"], "degraded");
+    let said = w.good(&["backup", "--drop", stick.to_str().unwrap()]);
     assert!(said.starts_with("1 folder(s)"), "{said}");
-    w.refused(
-        &["backup", "--drop", w.folder().to_str().unwrap()],
-        "is not a folder this",
-    );
+    assert_eq!(component(&open(&w.home()))["state"], "healthy");
+    let said = w.good(&["backup", away.to_str().unwrap()]);
+    assert!(!said.contains("NOTE"), "{said}");
 }
 
 #[test]
@@ -1113,7 +1115,7 @@ fn what_a_restored_home_cannot_know_is_said_at_every_later_restore() {
     fs::create_dir(&second).unwrap();
     w.good(&["backup", second.to_str().unwrap()]);
     let dir = fs::read_dir(&second).unwrap().map(|e| e.unwrap().path());
-    let dir = dir.filter(|p| p.is_dir()).next().unwrap();
+    let dir = dir.into_iter().find(|p| p.is_dir()).unwrap();
     w.wipe();
     let said = w.restore(&dir);
     assert_eq!(said.matches("forgotten between").count(), 3, "{said}");
@@ -1187,7 +1189,8 @@ proptest! {
         let mut texts: Vec<Value> = vec![];
         let mut here: BTreeSet<usize> = BTreeSet::new();
         let mut gone: BTreeSet<usize> = BTreeSet::new();
-        let mut backups: Vec<(PathBuf, BTreeSet<usize>, BTreeSet<usize>)> = vec![];
+        let mut gap = 0;
+        let mut backups: Vec<(PathBuf, BTreeSet<usize>, BTreeSet<usize>, u32)> = vec![];
         for step in steps {
             let connected = w.folder().exists();
             let record = w.folder().join(RECORD).exists();
@@ -1204,17 +1207,27 @@ proptest! {
                     here.remove(&n);
                     gone.insert(n);
                 }
-                Step::Backup if connected => backups.push((w.backup(), here.clone(), gone.clone())),
+                Step::Backup if connected => {
+                    let again = !record && !backups.is_empty();
+                    backups.push((w.backup(), here.clone(), gone.clone(), gap));
+                    // it could be a copy; the owner says that it is not
+                    if again {
+                        let said = w.good(&["backup", "--drop", w.folder().to_str().unwrap()]);
+                        prop_assert!(said.starts_with("1 folder(s)"), "{}", said);
+                    }
+                }
                 Step::Restore(n) if connected && !backups.is_empty() => {
                     // the folder learns of anything forgotten while it was away
                     drop(open(&w.home()));
                     w.wipe();
-                    let (dir, had, _) = &backups[n % backups.len()];
+                    let (dir, had, _, its_gap) = &backups[n % backups.len()];
                     let args = w.restore_args(&[], dir, &w.spare()).join("\n");
                     let plain = w.run(&args.split('\n').collect::<Vec<_>>());
                     // the record holds all of `gone`, if there is one
-                    prop_assert!(record || !plain.status.success());
-                    if !plain.status.success() {
+                    let trusted = record && gap == *its_gap;
+                    prop_assert_eq!(plain.status.success(), trusted, "{:?}", plain);
+                    if !trusted {
+                        gap += 1;
                         w.good(&w.restore_args(&["--record-lost"], dir, &w.spare()));
                         if !record {
                             gone = backups.iter().flat_map(|b| b.2.clone()).collect();

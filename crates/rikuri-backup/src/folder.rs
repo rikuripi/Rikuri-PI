@@ -40,6 +40,10 @@ pub struct Forgotten {
     /// before it was restored: the name of that gap. A backup made with
     /// another one, or none, may hold something this does not list.
     pub gap: Option<BackupId>,
+    /// Times from and to which something may have been forgotten that this
+    /// does not list: a home restored from a record written at the first, at
+    /// the second, wrote it since.
+    pub unheard: BTreeSet<(Timestamp, Timestamp)>,
     /// The other folders with backups of the home. A home restored from a
     /// backup made before one of them was used learns of it here.
     pub others: Vec<OtherFolder>,
@@ -59,8 +63,6 @@ pub struct OtherFolder {
 pub struct Heard {
     /// Everything that was known to be forgotten when one of them was made.
     pub units: BTreeSet<DeletionUnitId>,
-    /// The folder they were made in, by the newest.
-    pub folder: Option<BackupFolderId>,
     /// Those that could not be read.
     pub unread: Vec<PathBuf>,
 }
@@ -114,6 +116,26 @@ impl<'a> BackupFolder<'a> {
             .map_err(|_| disk::damaged(&path, "its contents make no sense"))
     }
 
+    /// What changes in the record's file each time it is written, and with
+    /// every copy of it: a home that finds another mark than it left there
+    /// has another folder before it, though all else may be the same.
+    pub fn mark(&self) -> Result<i64, BackupError> {
+        let path = self.dir.join(RECORD);
+        let file = fs::metadata(&path).map_err(disk::io(&path))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let seconds = file.ctime().wrapping_mul(1_000_000_000);
+            Ok(seconds.wrapping_add(file.ctime_nsec()))
+        }
+        #[cfg(not(unix))]
+        {
+            let at = file.modified().map_err(disk::io(&path))?;
+            let since = at.duration_since(std::time::UNIX_EPOCH);
+            Ok(since.map_or(0, |d| d.as_nanos() as i64))
+        }
+    }
+
     /// The record, if it can be trusted to list everything that was forgotten
     /// up to its time and that `backup` may hold: it is authentic, it lists
     /// all that any backup beside it knew, and it was written by a home that
@@ -143,7 +165,6 @@ impl<'a> BackupFolder<'a> {
     /// Asks every backup in the folder what was forgotten when it was made.
     pub fn heard(&self) -> Result<Heard, BackupError> {
         let mut heard = Heard::default();
-        let mut newest = None;
         for dir in self.directories()? {
             let name = dir.file_name().unwrap_or_default().to_string_lossy();
             // the owner may have renamed one, or lost its manifest
@@ -151,14 +172,7 @@ impl<'a> BackupFolder<'a> {
                 continue;
             }
             match Backup::open(&dir, self.key) {
-                Ok(backup) => {
-                    let m = backup.manifest();
-                    heard.units.extend(&m.forgotten);
-                    if newest <= Some(m.made_at) {
-                        newest = Some(m.made_at);
-                        heard.folder = Some(m.folder);
-                    }
-                }
+                Ok(backup) => heard.units.extend(&backup.manifest().forgotten),
                 Err(_) if unfinished(&dir) => {}
                 Err(_) => heard.unread.push(dir),
             }
