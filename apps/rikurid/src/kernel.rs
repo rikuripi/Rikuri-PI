@@ -359,10 +359,8 @@ impl Kernel {
         kernel.check_consistency();
         // finishes a forget that a crash or a full disk interrupted
         kernel.purge_content();
-        // and leaves no kept edit lying about in the clear
-        if kernel.quarantined().is_none() {
-            kernel.projection.clear(kernel.store.now());
-        }
+        // and leaves nothing forgotten, and no kept edit, in the clear
+        kernel.clear_projection();
         Ok(kernel)
     }
 
@@ -581,20 +579,21 @@ impl Kernel {
             .content
             .for_write(matches!(write, content::Write::Put { .. }))?;
         // read before: afterwards nobody can say what to look for
-        let kept = match write {
-            content::Write::Forget { unit } => self.kept_in(unit, content)?,
+        let held = match write {
+            content::Write::Forget { unit } => Some((unit, self.held_in(unit, content)?)),
             content::Write::Put { .. } => None,
         };
-        if let Some(kept) = &kept {
-            self.forget_page_first(kept);
+        if let Some((_, held)) = &held {
+            self.forget_pages_first(held);
         }
         let asked = Asked::Content(content, &write);
         let mut applied = self.consequential(req, &key, asked, |tx, now| {
             self.plan_content(tx, now, &key, content, &write)
         })?;
-        if let content::Write::Forget { unit } = write {
-            let elsewhere = kept.is_some_and(|kept| self.forget_page(&kept));
-            applied.result = self.with_erased(unit, elsewhere, applied.result);
+        if let Some((unit, held)) = held {
+            let rest = self.forget_pages(&held);
+            let units = std::iter::once(unit).chain(held.units());
+            applied.result = self.with_erased(units.collect(), &rest, applied.result);
         }
         Ok(applied)
     }

@@ -1385,6 +1385,87 @@ fn s01_08_kill_9_at_every_point_of_keeping_an_edit_then_one_edit() -> TestResult
     Ok(())
 }
 
+/// S01.08, step 2 (T01.09): SIGKILL at every crash point of forgetting a chat
+/// whose page was written out and changed by its owner. After the restart it
+/// is there with all its words, or nowhere.
+#[test]
+fn s01_08_kill_9_at_every_point_of_forgetting_a_chat_with_a_page() -> TestResult {
+    for &point in CrashPoint::ALL {
+        forgotten_page_cell(point)?;
+    }
+    Ok(())
+}
+
+fn forgotten_page_cell(point: CrashPoint) -> TestResult {
+    let at = format!("{point}@{}", command::CONTENT_FORGET);
+    let dir = scratch()?;
+    let home = dir.path().join("home");
+    let mut d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
+    ok(
+        &d.send(&Request::new(command::SYSTEM_INIT, json!({}))),
+        "init",
+    )?;
+    let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+        .with_idempotency_key("page-space");
+    ok(&d.send(&space), "space")?;
+    let chat = Request::new(
+        command::SOURCE_CAPTURE,
+        json!({"kind": "chatgpt_conversation", "text": "{}", "title": TITLE}),
+    )
+    .with_idempotency_key("page-chat");
+    let chat = ok(&d.send(&chat), "chat")?;
+    let message = Request::new(
+        command::MESSAGE_ADD,
+        json!({"conversation_id": chat["conversation_id"], "role": "user",
+               "source_version_id": chat["source_version_id"], "text": TITLE}),
+    )
+    .with_idempotency_key("page-message");
+    ok(&d.send(&message), "message")?;
+    let build = Request::new(command::PROJECTION_BUILD, json!({}));
+    ok(&d.send(&build), "first build")?;
+    let mut pages = std::fs::read_dir(home.join("knowledge/projection/chats"))?;
+    let page = pages.next().ok_or("no page")??.path();
+    let generated = std::fs::read_to_string(&page)?;
+    std::fs::write(&page, format!("mine: {TITLE}"))?;
+    let kept = ok(&d.send(&build), "second build")?;
+    assert_eq!(kept["edits_kept"], 1, "{kept}");
+    let forget = Request::new(
+        command::CONTENT_FORGET,
+        json!({"deletion_unit_id": chat["deletion_unit_id"]}),
+    )
+    .with_idempotency_key("page-forget");
+    let lost = send_and_kill(&mut d, &forget, point, true)?;
+    assert_eq!(code(&lost), "daemon_unavailable", "{at}: {lost:?}");
+
+    d = Daemon::start(&home, &[])?;
+    assert_clean(&d, &format!("{at} after restart"))?;
+    let there = std::fs::read_to_string(&page).ok();
+    let expected = (!after_commit(point)).then_some(generated);
+    assert_eq!(there, expected, "{at}");
+    let edits = Request::new(command::PROJECTION_EDITS, json!({}));
+    let edits = ok(&d.send(&edits), &at)?;
+    assert_eq!(edits["edits"][0]["forgotten"], after_commit(point), "{at}");
+
+    let done = ok(&d.send(&forget), &format!("{at} retry"))?;
+    assert_eq!(
+        (&done["erased"], &done["edits_forgotten"]),
+        (&json!(true), &json!(1)),
+        "{at}: {done}"
+    );
+    let built = ok(&d.send(&build), &at)?;
+    assert_eq!(built["edits_kept"], 0, "{at}: {built}");
+    assert_clean(&d, &format!("{at} at the end"))?;
+    d.kill9()?;
+    let mut found = files_under(&home)?;
+    let log = d.lines.iter().collect::<Vec<_>>().join("\n");
+    found.push(("the log".into(), log.into_bytes()));
+    for (path, bytes) in found {
+        let held = bytes.windows(TITLE.len()).any(|w| w == TITLE.as_bytes());
+        assert!(!held, "{at}: the words are in {}", path.display());
+    }
+    Ok(())
+}
+
 fn projection_cell(point: CrashPoint) -> TestResult {
     let at = format!("{point}@{}", command::PROJECTION_BUILD);
     let dir = scratch()?;

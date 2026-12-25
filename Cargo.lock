@@ -724,8 +724,10 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "proptest",
+ "rikuri-content",
  "rikuri-domain",
  "rikuri-knowledge",
+ "rikuri-sources",
  "rikuri-storage",
  "rikuri-testkit",
  "serde",
