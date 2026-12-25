@@ -364,7 +364,9 @@ fn a_forget_that_cannot_clear_the_folder_says_so() {
     assert_eq!(ok(w.k().handle(&forget))["erased"], false);
     let c = w.component();
     assert_eq!(c["state"], "degraded", "{c}");
-    assert!(!c["detail"].as_str().unwrap().contains(WORDS), "{c}");
+    let why = c["detail"].as_str().unwrap();
+    assert!(why.contains("Not a directory"), "{why}");
+    assert!(!why.contains(WORDS) && !why.contains("knowledge"), "{why}");
     fs::remove_file(&work).unwrap();
     fs::rename(&away, &work).unwrap();
     assert_eq!(w.holding(WORDS).len(), 1);

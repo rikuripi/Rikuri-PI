@@ -80,8 +80,10 @@ Run in this cloud container, which has no live node.
 No finding lost an edit of the owner's.
 
 - **I1, fixed.** A forget answered `erased: true` while the forgotten words were still in the folder: in a page moved aside that an editor wrote to since, or in the page itself when the build that kept the edit was stopped before replacing it. The next build then kept them again. Red run first: `a_forgotten_edit_is_not_kept_again_from_its_page`, `a_forget_says_when_a_changed_file_may_hold_the_words`.
-- **I2, fixed.** After a stopped build and a restart, an edit was kept with an older page as its base, because the start cleared the pages moved aside that told which one was there. Now that is written to the manifest before they go, and a page seen in place narrows it too. Red run first: `an_edit_after_a_stop_has_the_page_it_was_made_on`, which stops at every step, twice, with and without a restart.
+- **I2, fixed.** After a stopped build and a restart, an edit was kept with an older page as its base, because the start cleared the pages moved aside that told which one was there. Now that is written to the manifest before they go. Red run first: `an_edit_after_a_stop_has_the_page_it_was_made_on`, which stops at every step, twice, with and without a restart.
 - **I3, fixed.** The comparison after reading an edit back was not tested, and could be: `an_edit_that_reads_back_as_something_else_is_not_kept`.
 - **Found while fixing:** health repeated the disk's error with the page's path, and so its name. It now says neither.
 - **Nits, corrected in the README:** a record that becomes `secret` stays in the work folder for one more build; what `history_lost` means; a crate's name.
+- **Mutants of the repair:** 55, of which 6 did not compile, 45 were caught and 4 missed. Two were on the reason that health gives, now tested; one was in a rule that turned out to be unnecessary, now removed; the last only writes the same manifest once more.
+- **Full gate** after the repair: `RESULT: PASS (15 steps)`.
 - This was repair cycle 1 of 2.

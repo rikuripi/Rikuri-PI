@@ -592,11 +592,6 @@ impl Folder {
                     }
                 }
             };
-            // what is there now is the only one of them that still can be
-            let accepted = match &found {
-                Found::Ours(base) | Found::Edited { base, .. } => vec![base.clone()],
-                _ => accepted,
-            };
             places.push(Place {
                 path: (*path).to_owned(),
                 wanted: page,
