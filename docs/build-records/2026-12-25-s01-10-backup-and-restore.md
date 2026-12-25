@@ -79,6 +79,7 @@ Run in this cloud container, which has no live node.
   - The order in which a half-made home is removed. The crash matrix catches it (tried by hand).
   - Removing the trial copy: it is removed a second way when that is skipped.
   - One in health, "still here"; `what_is_known_to_be_forgotten_and_still_here_shows_in_health` was added for it.
+- **Full gate, first run** (`3866137`): stopped at `test`, one failure. `failing_reads_turn_the_store_unhealthy_then_critical` showed that the new backup check, a read of its own that succeeds, hid a failing store in health. It is now part of the consistency check's one read.
 
 Not yet proven:
 

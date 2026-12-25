@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use rikuri_api::{Request, command};
 use rikuri_backup::{
-    Backup, BackupError, BackupFolder, Forgotten, KnownFolder, NewBackup, PART_BYTES, Step,
+    Backup, BackupError, BackupFolder, Forgotten, KnownFolder, NewBackup, Origin, PART_BYTES, Step,
 };
 use rikuri_content::{BackupKey, ContentError, ContentStore};
 use rikuri_domain::{BackupId, ContentId, DeletionUnitId, Timestamp};
@@ -36,6 +36,14 @@ impl Default for Service {
             health: Mutex::new(ComponentHealth::new("backup")),
         }
     }
+}
+
+/// What the store says about backups.
+pub(super) struct Checked {
+    folders: Vec<KnownFolder>,
+    behind: Vec<KnownFolder>,
+    origin: Option<Origin>,
+    still_here: usize,
 }
 
 /// A finished backup.
@@ -322,28 +330,36 @@ impl Kernel {
         }
     }
 
+    /// What health needs to know, or why it cannot. Read in the consistency
+    /// check's transaction: one of its own would succeed while others fail,
+    /// and so hide a failing store.
+    pub(super) fn check_backups(&self, tx: &Tx<'_>) -> Result<Checked, String> {
+        let content = self
+            .content
+            .get()
+            .map_err(|_| "stored content is unavailable, so no backup can be made".to_owned())?;
+        let look = || {
+            Ok::<_, BackupError>(Checked {
+                folders: rikuri_backup::folders(tx)?,
+                behind: behind(tx, content)?,
+                origin: rikuri_backup::origin(tx)?,
+                still_here: still_here(tx)?.len(),
+            })
+        };
+        look().map_err(|e| e.to_string())
+    }
+
     /// The backup component's health: whether something forgotten can still
     /// come back from a backup, and when the last one was made.
-    pub(super) fn backup_health(&self) -> ComponentHealth {
-        let at = self.store.now();
-        let looked = self.content.get().ok().map(|content| {
-            self.store.read(|tx| {
-                Ok::<_, BackupError>((
-                    rikuri_backup::folders(tx)?,
-                    behind(tx, content)?,
-                    rikuri_backup::origin(tx)?,
-                    still_here(tx)?.len(),
-                ))
-            })
-        });
-        let (state, detail, folders) = match looked {
-            None => (
-                HealthState::Degraded,
-                "stored content is unavailable, so no backup can be made".to_owned(),
-                0,
-            ),
-            Some(Err(e)) => (HealthState::Degraded, e.to_string(), 0),
-            Some(Ok((folders, behind, origin, still_here))) => {
+    pub(super) fn record_backups(&self, at: Timestamp, checked: Result<Checked, String>) {
+        let (state, detail, folders) = match checked {
+            Err(why) => (HealthState::Degraded, why, 0),
+            Ok(Checked {
+                folders,
+                behind,
+                origin,
+                still_here,
+            }) => {
                 let mut detail = match folders.iter().filter_map(|f| f.saved_at).max() {
                     Some(last) => format!("last backup {}", rikuri_projection::time(last)),
                     None => "no backup was ever made (rikurid backup FOLDER)".into(),
@@ -380,13 +396,14 @@ impl Kernel {
                 (state, detail, folders.len())
             }
         };
-        match self.backup.health.lock() {
-            Ok(mut h) => {
-                h.record_state(at, state, detail, folders);
-                h.clone()
-            }
-            Err(_) => ComponentHealth::new("backup"),
+        if let Ok(mut h) = self.backup.health.lock() {
+            h.record_state(at, state, detail, folders);
         }
+    }
+
+    pub(super) fn backup_health(&self) -> ComponentHealth {
+        let health = self.backup.health.lock();
+        health.map_or_else(|_| ComponentHealth::new("backup"), |h| h.clone())
     }
 
     fn why_behind(&self, path: &str) -> String {

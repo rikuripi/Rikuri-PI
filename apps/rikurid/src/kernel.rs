@@ -1211,19 +1211,27 @@ impl Kernel {
     }
 
     /// Replays the ledger and compares it with current state. Updates the
-    /// `ledger_consistency` and `content` health components and returns the
+    /// `ledger_consistency`, `content` and `backup` health components and returns the
     /// report.
     pub fn check_consistency(&self) -> ConsistencyReport {
         let now = self.store.now();
-        let (report, content) = self
+        let (report, content, backups) = self
             .store
-            .read(|tx| Ok((health::consistency(tx)?, self.content.check(tx))))
+            .read(|tx| {
+                Ok((
+                    health::consistency(tx)?,
+                    self.content.check(tx),
+                    self.check_backups(tx),
+                ))
+            })
             .unwrap_or_else(|e: StorageError| {
                 let why = e.to_string();
                 let content = content::Checked::critical(format!("not checked: {why}"), 0);
-                (ConsistencyReport::failed(why), content)
+                let backups = Err(format!("not checked: {why}"));
+                (ConsistencyReport::failed(why), content, backups)
             });
         self.content.record(now, content);
+        self.record_backups(now, backups);
         if let Ok(mut c) = self.consistency.lock() {
             c.record(
                 now,
