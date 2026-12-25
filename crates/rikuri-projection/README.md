@@ -67,7 +67,7 @@ Architecture §20.3, §20.3.1; PRD KNOW-005, KNOW-011, SEC-023; [ADR 0017](../..
 ## Threat / control links
 
 - Threat: the owner's edit is overwritten. Control: kept, read back, and checked again at the moment of replacing. Tests: `an_edit_is_kept_with_its_base_and_only_then_replaced`, `an_editor_that_saves_at_any_step_is_not_overwritten`, `a_stop_at_any_step_loses_nothing_and_warns_of_nothing`.
-- Threat: a file that is not Rikuri's is deleted. Control: only a file whose bytes the manifest names is replaced or removed. Tests: `what_is_not_ours_is_never_touched`, `a_lost_or_damaged_manifest_makes_conflicts_not_losses`.
+- Threat: a file that is not Rikuri's is deleted. Control: only a file whose bytes the manifest names is replaced or removed, or in the work folder one whose bytes match the hash in its name. Tests: `what_is_not_ours_is_never_touched`, `a_lost_or_damaged_manifest_makes_conflicts_not_losses`.
 - Threat: a link in the folder makes Rikuri write elsewhere. Control: links are not followed. Tests: `a_page_that_became_something_else_is_left`, `everything_is_the_owners_alone_and_in_the_folder`.
 - Threat: stored text acts as markup, a tracking picture or a property. Control: escaping. Tests: `stored_words_do_nothing_on_a_page`, `any_words_give_sound_pages`.
 - Threat: something secret is written out, or its name shows through a merge or a link. Control: left out with all it is merged with, and said without its name. Test: `what_is_secret_is_left_out_and_the_page_says_so`.
@@ -92,7 +92,7 @@ This file; rustdoc; the Build Records of [step 1](../../docs/build-records/2026-
 - The words of a chat or note are shown as captured: its bold type or headings are not formatted.
 - Chats and notes are not linked to concepts or to each other, and the index does not list them.
 - A chat or note whose page would be over 32 MiB is not written out; its page says so.
-- A forgotten chat's or note's changed page is told by its `id` or by the end of its file's name. One without either, words the owner copied to another page or file, hidden files and links are not found. A file of the owner's in the folder that cannot be read, or has over 32 MiB, counts as one that may hold the words, and so does a file in the work folder that was changed and that no manifest explains.
+- A forgotten chat's or note's changed page is told by its `id` or by the end of its file's name. One without either, words the owner copied to another page or file, hidden files and links are not found. A file of the owner's in the folder that cannot be read, has over 32 MiB or has a name that is not UTF-8 counts as one that may hold the words, and so does any file in the work folder that no manifest explains. So what is left of one forgotten chat there makes the forget of the next say that it is not erased, until that file is gone.
 - With a damaged or missing manifest a page of a forgotten chat or note cannot be told from a changed one, so it stays and is named.
 - Every build and status decrypts all chats and notes and holds them in memory. 3000 chats of 20 messages, 90 MB of text, took 4 to 5 seconds and 600 MB on the build machine.
 - Pages are written when asked, not after each change. When forgetting a concept or claim exists (S01.10), it must rebuild the pages.
