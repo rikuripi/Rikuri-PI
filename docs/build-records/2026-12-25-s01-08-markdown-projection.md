@@ -1,0 +1,75 @@
+# Build Record — S01.08 Markdown projection, step 1: knowledge
+
+| Field | Value |
+| --- | --- |
+| Change | The owner can browse their concepts and claims as linked Markdown pages, and nothing they change in a page is ever lost |
+| Date | 2026-12-25 |
+| Author / agent session | Claude Code project session "Build Rikuri's Stage 01 projection" |
+| Branch | `claude/project-thread-mcr0c4` |
+| Base | `b055cf4` (main at start) |
+| Stage Gate | Foundation-0 Stage 01, S01.08. Nothing here closes or claims a gate |
+| Related ADR / requirement | Architecture §20.3.1, §21; PRD KNOW-005, KNOW-011, SEC-023; ADR 0017; ADR 0020; Test Strategy §6.3, T01.16 |
+| Risk tier | **High-risk**: private data in plain files, and preserving the owner's edits |
+| Status | In progress |
+
+## 1. Plan — Task Contract
+
+1. **Outcome:** The owner opens a folder in Obsidian (or any editor) and browses what Rikuri knows as linked pages; whatever they change there is kept before the page is written again.
+2. **Scope:** Stage Plan S01.08, step 1 of 2. High-risk.
+   - `rikuri-projection` (new crate): the pages of concepts and claims, the manifest, and replacing a page without losing an edit.
+   - `rikuri-domain`: the ID of a kept edit. `rikuri-sources`: kept edits are not loose texts for search.
+   - `rikuri-api`, `rikurid`, `rikuri-cli`: `projection.build`, `projection.status`, `projection.edits`, `projection.edit`, and the health component `projection`.
+   - Not included: **chats and notes as pages** (step 2, a task of its own: the owner chose on 2026-12-25 to have them written out too); the way in, which exists (S01.05); comparing and adopting edits (product Stage 2); forgetting a concept or claim (S01.10); backup and restore (S01.10, S01.11).
+3. **Done when:**
+   - Every concept and claim not marked `secret` has a page with its properties and links; what is left out is said, not hidden.
+   - An unchanged page is written again without an edit being reported; a changed one is stored encrypted with its base, read back, listed, and only then replaced. No canonical row but the kept edit changes.
+   - If the edit cannot be kept, if the base is unknown, or if the file changes meanwhile, the owner's bytes stay and the answer says so (T01.16).
+   - A stop at any step, followed by another build, loses no edit, keeps none twice, and reports none that was not made.
+   - A kept edit has the page's class or stricter, is not found by search, and can be forgotten.
+   - Stored text cannot act as Markdown, HTML, a link or a property in a page; Chinese, Japanese and Korean arrive intact.
+   - The CLI and the in-process adapter give the same answers.
+   - Targeted tests, `scripts/quality/full-gate.sh`, no surviving mutant in a refusal, validation, recovery or integrity check on the changed lines, one independent verifier pass with no Important finding.
+4. **Authority:** Stage Plan S01.08 under AGENTS.md §6, "Continuing work". Rust toolchain in this cloud container (no live node), GitHub through the task's own PR. No new third-party package. One independent check. **The owner merges.**
+5. **Limits:** One task; at most two repair cycles and two review rounds. No time or cost budget is configured.
+
+I will know this works when a page edited by hand is replaced at the next build and the edit can be read back with the page it was made on.
+
+## 2. Design
+
+- **The manifest holds the text of each page, not only its hash.** An edit is kept with the page it was made on, so the two can be compared later (Architecture §20.3.1). A hash would only say that something changed.
+- **An edit is any file that is not a text Rikuri wrote at that place.** The manifest is written before the pages, naming the old text and the new one, so a build stopped half way never takes its own page for an edit.
+- **Replacing a page** is: keep the edit, move the page aside, look at it again there, put the new page where nothing is (a hard link, which cannot replace a file). If an editor saved in between, its version goes back, or stays and the new page waits.
+- **A page moved aside is looked at once more** at the next build, because an editor may still have it open. It is cleared at the next build or start, and at once after any forget.
+- **A kept edit is an object of its own** (`pedit_…`) with a deletion unit of its own; its text, its path and its base are encrypted content (ADR 0020). It goes through the same transaction, candidate check and replay as every write. It needs no migration. Its class is the page's, or `local_only` if that is stricter: nobody has classified what the owner typed.
+- **A build takes no idempotency key.** Repeating it is harmless; each edit kept has a key of its own, and the same edit of the same page is not kept twice.
+- **What is `secret` is not written out.** A concept merged with a secret one goes with it. A page that would have named it says that something is left out.
+- **Not built under quarantine**: pages of a state in doubt would look like the truth.
+
+Module Contracts: new `rikuri-projection`; changed `rikuri-domain`, `rikuri-sources`, `rikuri-api`, `rikurid`, `rikuri-cli`.
+
+## 3. Implement
+
+- The pages in `crates/rikuri-projection/src/pages.rs` and `markdown.rs`; the folder in `folder.rs`; keeping edits in `apps/rikurid/src/kernel/projection.rs`, its candidate check and replay in `candidate/projection.rs` and `health/projection.rs`.
+- The client waits ten minutes for `projection.build` and `projection.status`.
+- **Test code changed besides new tests:** the unit test of the client's waiting times covers the new ones and has a new name; the list of consequential commands in another gained one. No assertion was removed.
+
+## 4. Verify
+
+Run in this cloud container, which has no live node.
+
+| Done when | Result | Evidence |
+| --- | --- | --- |
+| A linked page for every concept and claim that is not `secret`; what is left out is said | Pass | `a_concept_and_its_claims_are_linked_pages`, `a_merged_concept_is_one_page_with_every_name`, `what_is_secret_is_left_out_and_the_page_says_so` |
+| Unchanged: written again without a warning. Changed: kept with its base, read back, listed, only then replaced; no other row changes | Pass | `an_unchanged_folder_is_written_again_without_a_warning`, `an_edit_is_kept_with_its_base_and_only_then_replaced`; through `rikurid`: `an_edit_is_kept_before_its_page_is_replaced`, `what_is_known_becomes_pages_and_nothing_else_changes`, `an_edit_that_does_not_read_back_is_not_kept` |
+| Preservation failure, unknown base, racing edit: the owner's bytes stay, and the answer says so | Pass | `an_edit_that_cannot_be_kept_stays_where_it_is`, `a_lost_or_damaged_manifest_makes_conflicts_not_losses`, `what_is_not_ours_is_never_touched`, `an_editor_that_saves_at_any_step_is_not_overwritten` (two ways of saving, at every step) |
+| A stop at any step loses nothing, keeps nothing twice, warns of nothing | Pass | `a_stop_at_any_step_loses_nothing_and_warns_of_nothing`, `a_stop_before_yet_another_version_warns_of_nothing`; SIGKILL at the four crash points: `s01_08_kill_9_at_every_point_of_keeping_an_edit_then_one_edit` |
+| A kept edit: class of the page or stricter, not found by search, can be forgotten | Pass | `a_kept_edit_is_at_least_as_private_as_its_page`, `a_forgotten_edit_is_gone_everywhere`, `a_forget_cut_short_is_finished_at_the_next_start`, `a_forget_that_cannot_clear_the_folder_says_so` |
+| Stored text does nothing on a page; every script arrives intact | Pass | `stored_words_do_nothing_on_a_page`, `any_words_give_sound_pages` (random text), `every_script_arrives_as_it_is` |
+| CLI and in-process agree | Pass | `the_projection_is_the_same_through_both_adapters` |
+
+- **By hand** with the built `rikurid` and `rikuri`: a concept named `東京 & <b>Tea</b>` became a page with its name escaped; a line added to `Index.md` was reported by `projection status`, kept by `projection build` and listed by `projection edits`; all files were the owner's alone; the daemon's log named the commands and never a word or path.
+- **Mutants** on the changed lines, before the review: 419, of which 48 did not compile, 335 were caught, one ran without end (caught) and 35 were missed. Tests were added, among them for a stop followed by yet another version, an old page put back by hand, and a disk that fails at each place. What is still missed, with the reason:
+  - The guard on the comparison after reading an edit back (`kernel/projection.rs`, `keep_edit`): stored content is authenticated, so a text that reads back is the one that was stored; losing it is tested (`an_edit_that_does_not_read_back_is_not_kept`).
+  - The three on a file that may not be read: `root`, as here, may read everything. The test for it was run as another user, where it passes, and fails when the guard never holds.
+  - The flush of a folder to disk, which only a power loss shows, and two on how an error of making or removing a file is told apart, where the next step fails in the same way.
+- The daemon's mutants ran in the production configuration, without the crash matrix: several existing tests require health to be healthy, which a `crash-injection` build never says.

@@ -206,6 +206,8 @@ define_ids! {
     ClaimId => "claim",
     /// A typed relation between two knowledge objects of one space (ADR 0017).
     RelationId => "rel",
+    /// An edit of a generated page, kept before the page was replaced.
+    ProjectionEditId => "pedit",
 }
 
 /// An ID of any registered kind, for fields such as an event's subject list

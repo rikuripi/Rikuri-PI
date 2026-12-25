@@ -250,7 +250,7 @@ fn effect(
 
 /// The stored row must be `expected`, one version after `old` or new, and
 /// written at the event's time.
-fn row<T: Entity + PartialEq + Clone>(
+pub(super) fn row<T: Entity + PartialEq + Clone>(
     tx: &Tx<'_>,
     id: T::Id,
     expected: &T,

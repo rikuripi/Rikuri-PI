@@ -1,6 +1,7 @@
 //! The kernel's commands and their parameters: Stage 00, then knowledge
 //! (Stage Plan S01.14), encrypted content (S01.01), sources (S01.02),
-//! imports (S01.03), projects (S01.06) and search (S01.07). Every parameter struct refuses unknown fields, so a
+//! imports (S01.03), projects (S01.06), search (S01.07) and the Markdown
+//! projection (S01.08). Every parameter struct refuses unknown fields, so a
 //! misspelled or injected field is an error rather than silently ignored.
 //!
 //! | Command | Consequential | Parameters |
@@ -54,13 +55,17 @@
 //! | `location.choose` | yes | [`LocationRef`] |
 //! | `location.retire` | yes | [`LocationRef`] |
 //! | `search.run` | no | [`SearchRun`] |
+//! | `projection.build` | yes (its own keys) | none |
+//! | `projection.status` | no | none |
+//! | `projection.edits` | no | [`ListLimit`] |
+//! | `projection.edit` | no | [`ProjectionEditRef`] |
 
 use std::collections::BTreeSet;
 
 use rikuri_domain::{
     AnyId, ClaimId, ConceptId, ContentId, ConversationId, DeletionUnitId, LocationId, MessageId,
-    PrivacyClass, ProjectId, RelationId, RunId, SourceId, SourceSpanId, SourceVersionId, TaskId,
-    Timestamp, wire_enum,
+    PrivacyClass, ProjectId, ProjectionEditId, RelationId, RunId, SourceId, SourceSpanId,
+    SourceVersionId, TaskId, Timestamp, wire_enum,
 };
 use serde::{Deserialize, Serialize};
 
@@ -113,6 +118,10 @@ pub const LOCATION_ADD: &str = "location.add";
 pub const LOCATION_CHOOSE: &str = "location.choose";
 pub const LOCATION_RETIRE: &str = "location.retire";
 pub const SEARCH_RUN: &str = "search.run";
+pub const PROJECTION_BUILD: &str = "projection.build";
+pub const PROJECTION_STATUS: &str = "projection.status";
+pub const PROJECTION_EDITS: &str = "projection.edits";
+pub const PROJECTION_EDIT: &str = "projection.edit";
 
 /// Every command, in the order above.
 pub const ALL: &[&str] = &[
@@ -165,10 +174,15 @@ pub const ALL: &[&str] = &[
     LOCATION_CHOOSE,
     LOCATION_RETIRE,
     SEARCH_RUN,
+    PROJECTION_BUILD,
+    PROJECTION_STATUS,
+    PROJECTION_EDITS,
+    PROJECTION_EDIT,
 ];
 
 /// Commands that change canonical state and therefore need an idempotency
 /// key. `system.init` uses a fixed built-in key: initialization happens once.
+/// `projection.build` gives each edit it keeps a key of its own.
 pub fn is_consequential(command: &str) -> bool {
     matches!(
         command,
@@ -199,6 +213,7 @@ pub fn is_consequential(command: &str) -> bool {
             | LOCATION_ADD
             | LOCATION_CHOOSE
             | LOCATION_RETIRE
+            | PROJECTION_BUILD
     )
 }
 
@@ -748,6 +763,16 @@ pub struct LocationRef {
     pub location_id: LocationId,
 }
 
+// ----------------------------------------------------------- projection
+
+/// `projection.edit`: one kept edit of a generated page, with the page it
+/// was made on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectionEditRef {
+    pub projection_edit_id: ProjectionEditId,
+}
+
 /// Never shows the text or the title.
 impl std::fmt::Debug for SourceCapture {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -833,7 +858,8 @@ mod tests {
                 &PROJECT_CREATE,
                 &LOCATION_ADD,
                 &LOCATION_CHOOSE,
-                &LOCATION_RETIRE
+                &LOCATION_RETIRE,
+                &PROJECTION_BUILD
             ]
         );
     }

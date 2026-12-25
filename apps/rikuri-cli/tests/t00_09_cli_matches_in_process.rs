@@ -1422,3 +1422,66 @@ fn a_search_is_the_same_through_both_adapters() {
     let refused = search(&["?"], "?", 20);
     assert_eq!(refused["error"]["code"], "invalid_request");
 }
+
+/// S01.08: the projection's commands answer alike through the command line
+/// and in-process. The folder is each home's own.
+#[test]
+fn the_projection_is_the_same_through_both_adapters() {
+    let dir = tempfile::tempdir().unwrap();
+    let homes = [dir.path().join("cli-home"), dir.path().join("inproc-home")];
+    let socket = server::socket_path(&homes[0]);
+    start_daemon(homes[0].clone(), socket.clone()).unwrap();
+    let inproc = Kernel::open(&homes[1], deterministic()).unwrap();
+    let both = |args: &[&str], request: Request| {
+        let s = step(args, request);
+        let r = same(&socket, &inproc, &s).unwrap();
+        assert!(r["error"].is_null(), "{r}");
+        r["result"].clone()
+    };
+    both(&["init"], Request::new(command::SYSTEM_INIT, json!({})));
+    both(
+        &[
+            "space",
+            "create",
+            "--name",
+            "P",
+            "--idempotency-key",
+            "pages-space-1",
+        ],
+        Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+            .with_idempotency_key("pages-space-1"),
+    );
+    // these two name the folder, which differs
+    let own = |word: &str, cmd: &str| {
+        let s = step(&["projection", word], Request::new(cmd, json!({})));
+        let (line, _) = run_cli(&socket, &s).unwrap();
+        let line: Value = serde_json::from_str(&line).unwrap();
+        let direct = serde_json::to_value(inproc.handle(&s.request)).unwrap();
+        let mut answers = [line, direct].map(|a| a["result"].clone());
+        for (a, home) in answers.iter_mut().zip(&homes) {
+            assert_eq!(a["folder"], json!(home.join("knowledge/projection")), "{a}");
+            a["folder"] = json!("");
+        }
+        assert_eq!(answers[0], answers[1]);
+        answers[0].clone()
+    };
+    assert_eq!(own("status", command::PROJECTION_STATUS)["built"], false);
+    assert_eq!(own("build", command::PROJECTION_BUILD)["written"], 1);
+    for home in &homes {
+        std::fs::write(home.join("knowledge/projection/Index.md"), "mine").unwrap();
+    }
+    assert_eq!(own("build", command::PROJECTION_BUILD)["edits_kept"], 1);
+    let edits = both(
+        &["projection", "edits", "--limit", "5"],
+        Request::new(command::PROJECTION_EDITS, json!({"limit": 5})),
+    );
+    let id = edits["edits"][0]["projection_edit_id"].as_str().unwrap();
+    let edit = both(
+        &["projection", "edit", id],
+        Request::new(command::PROJECTION_EDIT, json!({"projection_edit_id": id})),
+    );
+    assert_eq!(
+        (&edit["text"], &edit["path"]),
+        (&json!("mine"), &json!("Index.md"))
+    );
+}
