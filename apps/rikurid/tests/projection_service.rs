@@ -1,0 +1,834 @@
+//! The Markdown projection through the kernel (Stage Plan S01.08, T01.16):
+//! what the pages say, that the owner's edits are kept before a page is
+//! replaced, that no answer, log or event holds their words, that forgetting
+//! an edit takes it off the disk, and what health says.
+#![cfg(unix)]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use rikuri_api::{Request, Response, command};
+use rikuri_domain::{SystemClock, SystemIdSource};
+use rikurid::crash::{CrashHook, CrashPoint, Crashed, NoCrash, Progress};
+use rikurid::{Idempotency, Kernel, KernelConfig, kernel};
+use serde_json::{Value, json};
+
+#[cfg(test)]
+mod support {
+    use super::*;
+
+    pub fn open_with(home: &Path, crash: Box<dyn CrashHook>) -> Kernel {
+        Kernel::open(
+            home,
+            KernelConfig {
+                ids: Box::new(SystemIdSource::new()),
+                clock: Box::new(SystemClock),
+                crash,
+                idempotency: Idempotency::Enforced,
+            },
+        )
+        .expect("kernel opens")
+    }
+
+    pub fn ok(r: Response) -> Value {
+        assert!(r.error.is_none(), "refused: {r:?}");
+        r.result.unwrap_or(Value::Null)
+    }
+
+    pub fn code(r: &Response) -> &'static str {
+        r.error.as_ref().map_or("ok", |e| e.code.as_str())
+    }
+
+    pub struct World {
+        pub dir: tempfile::TempDir,
+        pub k: Option<Kernel>,
+        n: std::cell::Cell<u32>,
+    }
+
+    /// An initialized home with the owner's space.
+    pub fn world() -> World {
+        let dir = tempfile::tempdir().unwrap();
+        let w = World {
+            k: Some(open_with(&dir.path().join("home"), Box::new(NoCrash))),
+            dir,
+            n: 0.into(),
+        };
+        ok(w.read(command::SYSTEM_INIT, json!({})));
+        ok(w.write(command::SPACE_CREATE, json!({"name": "Personal"})));
+        w
+    }
+
+    impl World {
+        pub fn home(&self) -> PathBuf {
+            self.dir.path().join("home")
+        }
+        pub fn k(&self) -> &Kernel {
+            self.k.as_ref().unwrap()
+        }
+        pub fn restart(&mut self, crash: Box<dyn CrashHook>, change: impl FnOnce(&World)) {
+            self.k = None;
+            change(self);
+            self.k = Some(open_with(&self.home(), crash));
+        }
+        pub fn write(&self, cmd: &str, params: Value) -> Response {
+            self.n.set(self.n.get() + 1);
+            let key = format!("projection-{:06}", self.n.get());
+            self.k()
+                .handle(&Request::new(cmd, params).with_idempotency_key(&key))
+        }
+        pub fn read(&self, cmd: &str, params: Value) -> Response {
+            self.k().handle(&Request::new(cmd, params))
+        }
+        pub fn concept(&self, label: &str, class: &str) -> Value {
+            let params = json!({"label": label, "privacy_class": class});
+            ok(self.write(command::CONCEPT_CREATE, params))["concept_id"].clone()
+        }
+        pub fn build(&self) -> Value {
+            ok(self.read(command::PROJECTION_BUILD, json!({})))
+        }
+        pub fn status(&self) -> Value {
+            ok(self.read(command::PROJECTION_STATUS, json!({})))
+        }
+        pub fn edits(&self) -> Vec<Value> {
+            let all = ok(self.read(command::PROJECTION_EDITS, json!({})));
+            all["edits"].as_array().unwrap().clone()
+        }
+        pub fn edit(&self, id: &Value) -> Value {
+            ok(self.read(command::PROJECTION_EDIT, json!({"projection_edit_id": id})))
+        }
+        pub fn events(&self) -> Vec<Value> {
+            let all = ok(self.read(command::LEDGER_TAIL, json!({"limit": 1000})));
+            all["events"].as_array().unwrap().clone()
+        }
+        pub fn pages(&self) -> PathBuf {
+            self.home().join("knowledge/projection")
+        }
+        /// The page whose name starts with `name`.
+        pub fn page(&self, name: &str) -> PathBuf {
+            let concepts = fs::read_dir(self.pages().join("concepts")).unwrap();
+            let mut all = concepts.map(|e| e.unwrap().path());
+            all.find(|p| p.file_name().unwrap().to_str().unwrap().starts_with(name))
+                .unwrap()
+        }
+        pub fn component(&self) -> Value {
+            let h = ok(self.read(command::SYSTEM_HEALTH, json!({})));
+            let all = h["components"].as_array().unwrap().clone();
+            all.into_iter()
+                .find(|c| c["component"] == "projection")
+                .unwrap()
+        }
+        pub fn assert_consistent(&self) {
+            let problems = self.k().check_consistency().problems;
+            assert!(problems.is_empty(), "{problems:?}");
+        }
+        /// The files under the home that hold `words`.
+        pub fn holding(&self, words: &str) -> Vec<PathBuf> {
+            let (mut found, mut dirs) = (vec![], vec![self.home()]);
+            while let Some(dir) = dirs.pop() {
+                for entry in fs::read_dir(dir).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        dirs.push(path);
+                    } else if fs::read(&path)
+                        .unwrap()
+                        .windows(words.len())
+                        .any(|w| w == words.as_bytes())
+                    {
+                        found.push(path);
+                    }
+                }
+            }
+            found
+        }
+    }
+
+    /// Stops once, at `point`, while armed.
+    pub struct Once(pub CrashPoint, pub Arc<AtomicBool>);
+
+    impl CrashHook for Once {
+        fn at(&self, point: CrashPoint, command: &str, _: Progress) -> Result<(), Crashed> {
+            match point == self.0
+                && command == command::PROJECTION_BUILD
+                && self.1.swap(false, Ordering::SeqCst)
+            {
+                true => Err(Crashed { point }),
+                false => Ok(()),
+            }
+        }
+        fn is_armed(&self) -> bool {
+            true
+        }
+    }
+
+    /// Stops each forget after its commit.
+    pub struct AtForget;
+    impl CrashHook for AtForget {
+        fn at(&self, point: CrashPoint, command: &str, _: Progress) -> Result<(), Crashed> {
+            match point == CrashPoint::AfterCommit && command == command::CONTENT_FORGET {
+                true => Err(Crashed { point }),
+                false => Ok(()),
+            }
+        }
+        fn is_armed(&self) -> bool {
+            true
+        }
+    }
+}
+use support::*;
+
+const MINE: &str = "# Tea\n\nMine: oolong at the harbour, 烏龍茶.\n";
+const WORDS: &str = "oolong at the harbour";
+
+#[test]
+fn what_is_known_becomes_pages_and_nothing_else_changes() {
+    let w = world();
+    assert_eq!(w.status()["built"], false);
+    let tea = w.concept("Tea 茶", "normal");
+    w.concept("The treasure", "secret");
+    ok(w.write(
+        command::CLAIM_CREATE,
+        json!({"text": "It keeps me awake.", "claim_type": "fact", "subjects": [tea]}),
+    ));
+    let events = w.events();
+    let r = w.build();
+    let expected = json!({
+        "folder": w.pages(), "written": 3, "unchanged": 0, "removed": 0, "edits_kept": 0,
+        "blocked": {"count": 0, "first": []}, "unknown": {"count": 0, "first": []},
+        "history_lost": false, "withheld_as_secret": 1,
+    });
+    assert_eq!(r, expected);
+    let page = fs::read_to_string(w.page("Tea 茶")).unwrap();
+    assert!(
+        page.contains("# Tea 茶") && page.contains("It keeps me awake"),
+        "{page}"
+    );
+    assert!(
+        w.holding("treasure")
+            .iter()
+            .all(|p| !p.starts_with(w.pages()))
+    );
+
+    let again = w.build();
+    assert_eq!(
+        (&again["written"], &again["unchanged"]),
+        (&json!(0), &json!(3))
+    );
+    let status = w.status();
+    assert_eq!(status["current"], 3, "{status}");
+    assert_eq!(
+        (&status["outdated"], &status["kept_edits"]),
+        (&json!(0), &json!(0))
+    );
+    assert_eq!(status["built"], true);
+    assert_eq!(w.events(), events, "building pages changed the ledger");
+    w.assert_consistent();
+}
+
+/// T01.16: an edited page is kept, read back and listed, and only then
+/// replaced; the records it came from do not change.
+#[test]
+fn an_edit_is_kept_before_its_page_is_replaced() {
+    let w = world();
+    let tea = w.concept("Tea", "normal");
+    w.build();
+    let page = w.page("Tea");
+    let before = fs::read_to_string(&page).unwrap();
+    fs::write(&page, MINE).unwrap();
+    let status = w.status();
+    let path = format!("concepts/{}", page.file_name().unwrap().to_str().unwrap());
+    assert_eq!(status["edited"], json!({"count": 1, "first": [path]}));
+    let known = ok(w.read(command::CONCEPT_SHOW, json!({"concept_id": tea})));
+    let events = w.events().len();
+
+    let r = w.build();
+    assert_eq!(
+        (&r["edits_kept"], &r["written"]),
+        (&json!(1), &json!(1)),
+        "{r}"
+    );
+    assert_eq!(fs::read_to_string(&page).unwrap(), before);
+    assert_eq!(
+        ok(w.read(command::CONCEPT_SHOW, json!({"concept_id": tea}))),
+        known
+    );
+    let [edit] = &w.edits()[..] else {
+        panic!("one edit")
+    };
+    assert_eq!((&edit["path"], &edit["page"]), (&json!(path), &tea));
+    // nobody has said what the owner's words are
+    assert_eq!(edit["privacy_class"], "local_only");
+    assert_eq!(edit["forgotten"], false);
+    let shown = w.edit(&edit["projection_edit_id"]);
+    assert_eq!(shown["text"], MINE);
+    assert_eq!(shown["base"]["text"], json!(before));
+    assert_eq!(shown["base"]["sources"], json!([tea]));
+    assert_eq!(shown["base"]["generator"], "rikuri-projection/1");
+    let kept = w.events();
+    assert_eq!(kept.len(), events + 1);
+    let event = kept.last().unwrap();
+    assert_eq!(event["event_type"], "projection.edit_kept");
+    assert_eq!(event["input_refs"], json!([tea]));
+    w.assert_consistent();
+    // nothing is kept twice, and it is no text of its own to a search
+    assert_eq!(w.build()["edits_kept"], 0);
+    assert_eq!(w.status()["kept_edits"], 1);
+    let found = ok(w.read(command::SEARCH_RUN, json!({"query": "harbour"})));
+    assert_eq!(found["hits"], json!([]), "{found}");
+    // the words are encrypted where they are kept: the page moved aside goes
+    // at the next build, and nothing else holds them
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+
+    // the same words on the same page again are kept already
+    fs::write(&page, MINE).unwrap();
+    assert_eq!(w.build()["edits_kept"], 1);
+    assert_eq!(w.edits().len(), 1);
+    // other words are another, and the newest comes first
+    fs::write(&page, "else\n").unwrap();
+    w.build();
+    let all = w.edits();
+    assert_eq!(all.len(), 2);
+    assert_eq!(w.edit(&all[0]["projection_edit_id"])["text"], "else\n");
+    let first = ok(w.read(command::PROJECTION_EDITS, json!({"limit": 1})));
+    assert_eq!(first["edits"], json!([all[0]]));
+    assert_eq!(first["truncated"], true);
+    w.assert_consistent();
+}
+
+#[test]
+fn a_kept_edit_is_at_least_as_private_as_its_page() {
+    let w = world();
+    w.build();
+    // the index is about no one record
+    fs::write(w.pages().join("Index.md"), MINE).unwrap();
+    assert_eq!(w.build()["edits_kept"], 1);
+    let edit = &w.edits()[0];
+    assert_eq!(
+        (&edit["path"], &edit["page"]),
+        (&json!("Index.md"), &Value::Null)
+    );
+    assert_eq!(edit["privacy_class"], "local_only");
+    w.assert_consistent();
+}
+
+/// Forgetting an edit takes its words off the disk at once, the page that
+/// was moved aside included.
+#[test]
+fn a_forgotten_edit_is_gone_everywhere() {
+    let mut w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    fs::write(w.page("Tea"), MINE).unwrap();
+    w.build();
+    assert_eq!(w.holding(WORDS).len(), 1, "the page moved aside");
+    let edit = w.edits()[0].clone();
+    let forget = json!({"deletion_unit_id": edit["deletion_unit_id"]});
+    let forgotten = ok(w.write(command::CONTENT_FORGET, forget));
+    assert_eq!(forgotten["erased"], true);
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    let row = &w.edits()[0];
+    assert_eq!(
+        (&row["forgotten"], &row["path"]),
+        (&json!(true), &Value::Null)
+    );
+    let shown = w.edit(&edit["projection_edit_id"]);
+    assert!(
+        shown.get("text").is_none() && shown.get("base").is_none(),
+        "{shown}"
+    );
+    w.assert_consistent();
+    w.restart(Box::new(NoCrash), |_| ());
+    assert_eq!(w.build()["edits_kept"], 0);
+    assert_eq!(w.component()["state"], "healthy");
+    w.assert_consistent();
+}
+
+/// When the page moved aside cannot be removed, the answer says it is not
+/// erased and health says why; forgetting again finishes it.
+#[test]
+fn a_forget_that_cannot_clear_the_folder_says_so() {
+    let w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    fs::write(w.page("Tea"), MINE).unwrap();
+    w.build();
+    let unit = w.edits()[0]["deletion_unit_id"].clone();
+    let work = w.home().join("knowledge/projection-work");
+    let away = w.home().join("knowledge/away");
+    fs::rename(&work, &away).unwrap();
+    fs::write(&work, "in the way").unwrap();
+    let forget = Request::new(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}))
+        .with_idempotency_key("forget-an-edit");
+    assert_eq!(ok(w.k().handle(&forget))["erased"], false);
+    let c = w.component();
+    assert_eq!(c["state"], "degraded", "{c}");
+    let why = c["detail"].as_str().unwrap();
+    assert!(why.contains("Not a directory"), "{why}");
+    assert!(!why.contains(WORDS) && !why.contains("knowledge"), "{why}");
+    fs::remove_file(&work).unwrap();
+    fs::rename(&away, &work).unwrap();
+    assert_eq!(w.holding(WORDS).len(), 1);
+    assert_eq!(ok(w.k().handle(&forget))["erased"], true);
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+}
+
+/// A kept edit does not lie about in the clear: the page moved aside goes at
+/// the next build or start.
+#[test]
+fn a_start_clears_the_pages_moved_aside() {
+    let mut w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    fs::write(w.page("Tea"), MINE).unwrap();
+    w.build();
+    assert_eq!(w.holding(WORDS).len(), 1);
+    w.restart(Box::new(NoCrash), |_| ());
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    assert_eq!(w.edit(&w.edits()[0]["projection_edit_id"])["text"], MINE);
+    let r = w.build();
+    assert_eq!((&r["written"], &r["unchanged"]), (&json!(0), &json!(2)));
+}
+
+/// A forget cut short after it committed is finished at the next start.
+#[test]
+fn a_forget_cut_short_is_finished_at_the_next_start() {
+    let mut w = world();
+    w.restart(Box::new(AtForget), |_| ());
+    w.concept("Tea", "normal");
+    w.build();
+    fs::write(w.page("Tea"), MINE).unwrap();
+    w.build();
+    let unit = w.edits()[0]["deletion_unit_id"].clone();
+    let lost = w.write(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}));
+    assert!(lost.error.is_some());
+    assert_eq!(w.holding(WORDS).len(), 1);
+    w.restart(Box::new(NoCrash), |_| ());
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    assert_eq!(w.edits()[0]["forgotten"], true);
+    w.assert_consistent();
+}
+
+/// T01.16, preservation failure: while an edit cannot be kept, its page
+/// stays; the others are still written.
+#[test]
+fn an_edit_that_cannot_be_kept_stays_where_it_is() {
+    let w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    let page = w.page("Tea");
+    fs::write(&page, MINE).unwrap();
+    w.concept("Water", "normal");
+    // content cannot be written while its key file is away
+    let (key, away) = (
+        kernel::master_key_path(&w.home()),
+        w.dir.path().join("away"),
+    );
+    fs::rename(&key, &away).unwrap();
+    for _ in 0..2 {
+        let r = w.build();
+        assert_eq!(
+            (&r["edits_kept"], &r["blocked"]["count"]),
+            (&json!(0), &json!(1))
+        );
+        assert_eq!(fs::read_to_string(&page).unwrap(), MINE);
+    }
+    assert!(w.page("Water").exists());
+    assert!(w.edits().is_empty());
+    let c = w.component();
+    assert_eq!(c["state"], "degraded", "{c}");
+    assert!(!c.to_string().contains("Tea"), "{c}");
+    fs::rename(&away, &key).unwrap();
+    let r = w.build();
+    assert_eq!(
+        (&r["edits_kept"], &r["blocked"]["count"]),
+        (&json!(1), &json!(0))
+    );
+    let c = w.component();
+    assert_eq!(
+        (&c["state"], &c["detail"]),
+        (&json!("healthy"), &json!("3 page(s)"))
+    );
+    w.assert_consistent();
+}
+
+/// An edit whose file is lost right after it was stored does not read back,
+/// so the page is not replaced.
+#[test]
+fn an_edit_that_does_not_read_back_is_not_kept() {
+    struct LoseTheFile(PathBuf);
+    impl CrashHook for LoseTheFile {
+        fn at(&self, point: CrashPoint, command: &str, _: Progress) -> Result<(), Crashed> {
+            if point == CrashPoint::AfterCommit && command == command::PROJECTION_BUILD {
+                for blob in fs::read_dir(&self.0).unwrap() {
+                    fs::remove_file(blob.unwrap().path()).unwrap();
+                }
+            }
+            Ok(())
+        }
+        fn is_armed(&self) -> bool {
+            true
+        }
+    }
+    let mut w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    let page = w.page("Tea");
+    fs::write(&page, MINE).unwrap();
+    let blobs = kernel::blob_dir(&w.home());
+    w.restart(Box::new(LoseTheFile(blobs)), |_| ());
+    let r = w.build();
+    assert_eq!(
+        (&r["edits_kept"], &r["blocked"]["count"]),
+        (&json!(0), &json!(1)),
+        "{r}"
+    );
+    assert_eq!(fs::read_to_string(&page).unwrap(), MINE);
+}
+
+/// Nor does one whose row was turned to another text, sound in itself.
+#[test]
+fn an_edit_that_reads_back_as_something_else_is_not_kept() {
+    struct TurnTheRow(PathBuf);
+    impl CrashHook for TurnTheRow {
+        fn at(&self, point: CrashPoint, command: &str, _: Progress) -> Result<(), Crashed> {
+            if point == CrashPoint::AfterCommit && command == command::PROJECTION_BUILD {
+                rikuri_storage::rusqlite::Connection::open(&self.0)
+                    .unwrap()
+                    .execute_batch(
+                        "UPDATE objects SET body = json_set(body, '$.edited',
+                         json_extract(body, '$.base')) WHERE kind = 'pedit'",
+                    )
+                    .unwrap();
+            }
+            Ok(())
+        }
+        fn is_armed(&self) -> bool {
+            true
+        }
+    }
+    let mut w = world();
+    w.build();
+    let page = w.pages().join("Index.md");
+    fs::write(&page, MINE).unwrap();
+    let db = kernel::database_path(&w.home());
+    w.restart(Box::new(TurnTheRow(db)), |_| ());
+    let r = w.build();
+    assert_eq!(r["edits_kept"], 0, "{r}");
+    let why = r["blocked"]["first"][0]["reason"].as_str().unwrap();
+    assert!(why.contains("does not read back"), "{why}");
+    assert_eq!(fs::read_to_string(&page).unwrap(), MINE);
+}
+
+/// A build the disk refuses is a failure of the projection, not a refusal
+/// of the request, which says nothing about the pages.
+#[test]
+fn health_tells_a_failed_build_from_a_refused_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = world();
+    let k = open_with(&dir.path().join("home"), Box::new(NoCrash));
+    let build = Request::new(command::PROJECTION_BUILD, json!({}));
+    assert_eq!(code(&k.handle(&build)), "not_initialized");
+    let fresh = w.k.replace(k);
+    assert_eq!(w.component()["state"], "healthy");
+    w.k = fresh;
+    fs::create_dir_all(w.home().join("knowledge")).unwrap();
+    fs::write(w.pages(), "a file").unwrap();
+    assert_eq!(code(&w.k().handle(&build)), "storage_failure");
+    let c = w.component();
+    assert!(!c.to_string().contains("projection/"), "names a path: {c}");
+    assert_eq!(
+        (&c["state"], &c["last_success"]),
+        (&json!("degraded"), &Value::Null)
+    );
+    fs::remove_file(w.pages()).unwrap();
+    w.build();
+    assert_eq!(w.component()["state"], "healthy");
+}
+
+/// T01.16, crash and retry: stopped at any point of keeping an edit, the
+/// page is still the owner's, and the next build keeps the edit once.
+#[test]
+fn a_build_stopped_while_keeping_an_edit_keeps_it_once() {
+    for &point in CrashPoint::ALL {
+        let mut w = world();
+        w.concept("Tea", "normal");
+        w.build();
+        let page = w.page("Tea");
+        fs::write(&page, MINE).unwrap();
+        let armed = Arc::new(AtomicBool::new(true));
+        w.restart(Box::new(Once(point, armed.clone())), |_| ());
+        let lost = w.read(command::PROJECTION_BUILD, json!({}));
+        assert!(
+            lost.error.is_some() && !armed.load(Ordering::SeqCst),
+            "{point}"
+        );
+        assert_eq!(fs::read_to_string(&page).unwrap(), MINE, "{point}");
+        w.restart(Box::new(NoCrash), |_| ());
+        let r = w.build();
+        assert_eq!(
+            (&r["edits_kept"], &r["written"]),
+            (&json!(1), &json!(1)),
+            "{point}"
+        );
+        assert_eq!(w.edits().len(), 1, "{point}");
+        assert_eq!(w.edit(&w.edits()[0]["projection_edit_id"])["text"], MINE);
+        w.assert_consistent();
+    }
+}
+
+#[test]
+fn what_is_not_a_page_request_is_refused() {
+    let w = world();
+    for cmd in [command::PROJECTION_BUILD, command::PROJECTION_STATUS] {
+        assert_eq!(code(&w.write(cmd, json!({}))), "invalid_request", "{cmd}");
+        assert_eq!(code(&w.read(cmd, json!({"to": "/tmp"}))), "invalid_request");
+    }
+    let limit = |n: u32| w.read(command::PROJECTION_EDITS, json!({"limit": n}));
+    assert_eq!(
+        (code(&limit(0)), code(&limit(201))),
+        ("invalid_request", "invalid_request")
+    );
+    let none = json!({"projection_edit_id": "pedit_01M3250V000000000000000004"});
+    assert_eq!(code(&w.read(command::PROJECTION_EDIT, none)), "not_found");
+    // before there is a space
+    let dir = tempfile::tempdir().unwrap();
+    let k = open_with(&dir.path().join("home"), Box::new(NoCrash));
+    for cmd in [
+        command::PROJECTION_BUILD,
+        command::PROJECTION_STATUS,
+        command::PROJECTION_EDITS,
+    ] {
+        assert_eq!(
+            code(&k.handle(&Request::new(cmd, json!({})))),
+            "not_initialized",
+            "{cmd}"
+        );
+    }
+}
+
+/// Pages of a state that is in doubt would look like the truth.
+#[test]
+fn nothing_is_built_while_the_ledger_disagrees() {
+    let mut w = world();
+    let c = w.component();
+    assert_eq!(c["detail"], "not used since the start");
+    assert_eq!(c["state"], "healthy");
+    w.concept("Tea", "normal");
+    w.build();
+    w.restart(Box::new(NoCrash), |w| {
+        let db = rikuri_storage::rusqlite::Connection::open(kernel::database_path(&w.home()));
+        db.unwrap()
+            .execute_batch("UPDATE objects SET version = 9 WHERE kind = 'project'")
+            .unwrap();
+    });
+    assert_eq!(
+        code(&w.read(command::PROJECTION_BUILD, json!({}))),
+        "quarantined"
+    );
+}
+
+/// A stored edit that no event explains, or that differs from its event, is
+/// found by the replay.
+#[test]
+fn a_kept_edit_that_history_does_not_explain_is_found() {
+    for (sql, problem) in [
+        (
+            "UPDATE objects SET body = json_set(body, '$.privacy_class', 'normal'),
+                                privacy_class = 'normal' WHERE kind = 'pedit'",
+            "privacy_class",
+        ),
+        (
+            "UPDATE objects SET updated_at_ms = 7 WHERE kind = 'pedit'",
+            "updated_at",
+        ),
+        ("DELETE FROM objects WHERE kind = 'pedit'", "does not exist"),
+    ] {
+        let mut w = world();
+        w.build();
+        fs::write(w.pages().join("Index.md"), MINE).unwrap();
+        w.build();
+        w.restart(Box::new(NoCrash), |w| {
+            let db = rikuri_storage::rusqlite::Connection::open(kernel::database_path(&w.home()));
+            db.unwrap().execute_batch(sql).unwrap();
+        });
+        let problems = w.k().check_consistency().problems;
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains(problem) && p.contains("pedit_")),
+            "{problem}: {problems:?}"
+        );
+    }
+}
+
+/// The pages are the owner's alone.
+#[test]
+fn other_accounts_cannot_read_the_pages() {
+    let w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&w.pages()), 0o700);
+    assert_eq!(mode(&w.page("Tea")), 0o600);
+}
+
+/// Forgetting an edit that a stopped build kept but did not replace yet: the
+/// page goes with it, and no later build keeps the words again.
+#[test]
+fn a_forgotten_edit_is_not_kept_again_from_its_page() {
+    let mut w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    let page = w.page("Tea");
+    let generated = fs::read_to_string(&page).unwrap();
+    fs::write(&page, MINE).unwrap();
+    let armed = Arc::new(AtomicBool::new(true));
+    w.restart(Box::new(Once(CrashPoint::AfterCommit, armed)), |_| ());
+    assert!(w.read(command::PROJECTION_BUILD, json!({})).error.is_some());
+    w.restart(Box::new(NoCrash), |_| ());
+    let unit = w.edits()[0]["deletion_unit_id"].clone();
+    let forget = json!({"deletion_unit_id": unit});
+    assert_eq!(ok(w.write(command::CONTENT_FORGET, forget))["erased"], true);
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    let r = w.build();
+    assert_eq!((&r["edits_kept"], &r["written"]), (&json!(0), &json!(1)));
+    assert_eq!(fs::read_to_string(&page).unwrap(), generated);
+    w.assert_consistent();
+}
+
+/// The same when that forget is itself cut short: afterwards nobody could
+/// tell the page.
+#[test]
+fn a_forget_cut_short_leaves_no_page_with_the_words() {
+    let mut w = world();
+    w.build();
+    let page = w.pages().join("Index.md");
+    fs::write(&page, MINE).unwrap();
+    let armed = Arc::new(AtomicBool::new(true));
+    w.restart(Box::new(Once(CrashPoint::AfterCommit, armed)), |_| ());
+    let stopped = w.read(command::PROJECTION_BUILD, json!({}));
+    assert!(stopped.error.is_some());
+    w.restart(Box::new(AtForget), |_| ());
+    let unit = w.edits()[0]["deletion_unit_id"].clone();
+    let lost = w.write(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}));
+    assert!(lost.error.is_some());
+    w.restart(Box::new(NoCrash), |_| ());
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    assert_eq!(w.build()["edits_kept"], 0);
+}
+
+/// What was typed on top of a forgotten edit was not forgotten: it stays, and
+/// the answer and health say that the words may still be in a file.
+#[test]
+fn a_forget_says_when_a_changed_file_may_hold_the_words() {
+    use std::io::Write;
+    let more = "And one more line.\n";
+    // in the page moved aside, by an editor that still had it open
+    let w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    let page = w.page("Tea");
+    fs::write(&page, MINE).unwrap();
+    let mut open = fs::OpenOptions::new().append(true).open(&page).unwrap();
+    w.build();
+    open.write_all(more.as_bytes()).unwrap();
+    let unit = w.edits()[0]["deletion_unit_id"].clone();
+    let forget = Request::new(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}))
+        .with_idempotency_key("forget-an-edit");
+    let says_so = |w: &World| {
+        assert_eq!(ok(w.k().handle(&forget))["erased"], false);
+        assert_eq!(w.holding(WORDS).len(), 1);
+        let c = w.component();
+        assert_eq!(c["state"], "degraded", "{c}");
+        assert!(!c.to_string().contains("Tea"), "{c}");
+    };
+    says_so(&w);
+    // another build keeps it as what it is, a new edit, and says so
+    assert_eq!(w.build()["edits_kept"], 1);
+    let newest = w.edit(&w.edits()[0]["projection_edit_id"]);
+    assert_eq!(newest["text"], json!(format!("{MINE}{more}")));
+    assert_eq!(w.component()["state"], "healthy");
+    assert_eq!(ok(w.k().handle(&forget))["erased"], true);
+
+    // in the page itself, changed again before it was replaced
+    let mut w = world();
+    w.concept("Tea", "normal");
+    w.build();
+    let page = w.page("Tea");
+    fs::write(&page, MINE).unwrap();
+    let armed = Arc::new(AtomicBool::new(true));
+    w.restart(Box::new(Once(CrashPoint::AfterCommit, armed)), |_| ());
+    assert!(w.read(command::PROJECTION_BUILD, json!({})).error.is_some());
+    fs::write(&page, format!("{MINE}{more}")).unwrap();
+    let unit = w.edits()[0]["deletion_unit_id"].clone();
+    let forget = Request::new(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}))
+        .with_idempotency_key("forget-an-edit");
+    assert_eq!(ok(w.k().handle(&forget))["erased"], false);
+    assert_eq!(w.component()["state"], "degraded");
+    assert_eq!(fs::read_to_string(&page).unwrap(), format!("{MINE}{more}"));
+    fs::remove_file(&page).unwrap();
+    assert_eq!(ok(w.k().handle(&forget))["erased"], true);
+    assert_eq!(w.component()["state"], "healthy");
+    // now that nobody knows the words any more, a strange file may hold them
+    fs::write(w.pages().join("strange.md"), "?").unwrap();
+    assert_eq!(ok(w.k().handle(&forget))["erased"], false);
+}
+
+/// The words of a forgotten edit, byte for byte at the edit's own place, go
+/// whatever the manifest knows; elsewhere in the folder they are not touched,
+/// and the answer says that they are there.
+#[test]
+fn a_forgotten_edit_is_looked_for_whatever_the_manifest_says() {
+    type Change = fn(&World, &Path);
+    let gone: Change = |w, page| {
+        // the page is no longer one: the concept was merged
+        let other = w.concept("Other", "normal");
+        let tea = ok(w.read(command::CONCEPT_FIND, json!({"text": "Tea"})));
+        let tea = tea["concepts"][0]["id"].clone();
+        ok(w.write(command::CONCEPT_MERGE, json!({"from": tea, "into": other})));
+        w.build();
+        fs::write(page, MINE).unwrap();
+    };
+    let lost: Change = |w, page| {
+        fs::write(page, MINE).unwrap();
+        fs::remove_file(w.home().join("knowledge/projection.json")).unwrap();
+    };
+    let damaged: Change = |w, page| {
+        fs::write(page, MINE).unwrap();
+        fs::write(w.home().join("knowledge/projection.json"), "{").unwrap();
+    };
+    let copied: Change = |w, _| {
+        let words = format!("My notes\n{MINE}and so on");
+        fs::write(w.pages().join("claims/copy.md"), words).unwrap();
+    };
+    let on_top: Change = |w, page| {
+        fs::write(page, format!("{MINE} and more")).unwrap();
+        fs::write(w.home().join("knowledge/projection.json"), "{").unwrap();
+    };
+    for (name, change, erased) in [
+        ("gone", gone, true),
+        ("lost", lost, true),
+        ("damaged", damaged, true),
+        ("copied", copied, false),
+        ("on top", on_top, false),
+    ] {
+        let w = world();
+        w.concept("Tea", "normal");
+        w.build();
+        let page = w.page("Tea");
+        fs::write(&page, MINE).unwrap();
+        w.build();
+        // somebody's own file there is no reason to doubt
+        fs::write(w.pages().join("shopping.md"), "Milk").unwrap();
+        change(&w, &page);
+        let unit = w.edits()[0]["deletion_unit_id"].clone();
+        let r = ok(w.write(command::CONTENT_FORGET, json!({"deletion_unit_id": unit})));
+        assert_eq!(r["erased"], erased, "{name}");
+        assert_eq!(w.holding(WORDS).len(), usize::from(!erased), "{name}");
+        let state = if erased { "healthy" } else { "degraded" };
+        assert_eq!(w.component()["state"], state, "{name}");
+        assert!(w.pages().join("shopping.md").exists());
+    }
+}

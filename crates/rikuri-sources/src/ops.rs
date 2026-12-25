@@ -408,7 +408,11 @@ pub fn current_texts(
          FROM content_item i JOIN content_unit u USING (deletion_unit_id)
          WHERE i.space_id = ?1 AND u.forgotten_at_ms IS NULL
            AND NOT EXISTS (SELECT 1 FROM source s
-                           WHERE s.deletion_unit_id = i.deletion_unit_id)",
+                           WHERE s.deletion_unit_id = i.deletion_unit_id)
+           -- what belongs to an object, such as a kept edit of a page, is
+           -- not a text of its own
+           AND NOT EXISTS (SELECT 1 FROM objects o
+                           WHERE o.deletion_unit_id = i.deletion_unit_id)",
     )?;
     let mut rows = stmt.query(params![space.to_string()])?;
     while let Some(r) = rows.next()? {

@@ -19,6 +19,8 @@
 //!   chat, a new version of a known one, and one brought back after a forget.
 //! - **S01.06**: the same for each registry write (`project.create` to
 //!   `location.retire`: 16 cells).
+//! - **S01.08**: the same for keeping an edit in `projection.build`; the
+//!   page stays the owner's until the edit is kept, and it is kept once.
 //! - **T00.08**: with idempotency off, the same kill and retry apply the
 //!   create twice, and the W1 oracle (the consistency replay) reports it.
 //! - **T00.12**: across the crashes and replays, task, run and event IDs in
@@ -1369,5 +1371,77 @@ fn project_cell(point: CrashPoint, target: usize) -> TestResult {
         !log.contains(TITLE),
         "{at}: owner content was logged: {log}"
     );
+    Ok(())
+}
+
+/// S01.08: SIGKILL at every crash point of keeping an edit of a generated
+/// page. After the restart the page is still as the owner left it, and the
+/// next build, which takes no key, keeps the edit once and replaces the page.
+#[test]
+fn s01_08_kill_9_at_every_point_of_keeping_an_edit_then_one_edit() -> TestResult {
+    for &point in CrashPoint::ALL {
+        projection_cell(point)?;
+    }
+    Ok(())
+}
+
+fn projection_cell(point: CrashPoint) -> TestResult {
+    let at = format!("{point}@{}", command::PROJECTION_BUILD);
+    let dir = scratch()?;
+    let home = dir.path().join("home");
+    let mut d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
+    ok(
+        &d.send(&Request::new(command::SYSTEM_INIT, json!({}))),
+        "init",
+    )?;
+    let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+        .with_idempotency_key("projection-space");
+    ok(&d.send(&space), "space")?;
+    let build = Request::new(command::PROJECTION_BUILD, json!({}));
+    ok(&d.send(&build), "first build")?;
+    let page = home.join("knowledge/projection/Index.md");
+    let generated = std::fs::read_to_string(&page)?;
+    std::fs::write(&page, TITLE)?;
+    let before = ledger(&d)?;
+    let lost = send_and_kill(&mut d, &build, point, true)?;
+    assert_eq!(code(&lost), "daemon_unavailable", "{at}: {lost:?}");
+
+    d = Daemon::start(&home, &[])?;
+    assert_clean(&d, &format!("{at} after restart"))?;
+    assert_eq!(std::fs::read_to_string(&page)?, TITLE, "{at}");
+    let found = ledger(&d)?;
+    assert_eq!(found != before, after_commit(point), "{at}: {found:?}");
+    let retried = ok(&d.send(&build), &format!("{at} retry"))?;
+    assert_eq!(
+        (&retried["edits_kept"], &retried["written"]),
+        (&json!(1), &json!(1)),
+        "{at}: {retried}"
+    );
+    assert_eq!(std::fs::read_to_string(&page)?, generated, "{at}");
+    let after = ledger(&d)?;
+    assert_eq!(after.len(), before.len() + 1, "{at}");
+    if after_commit(point) {
+        assert_eq!(after, found, "{at}: the retry kept it again");
+    }
+    let edits = Request::new(command::PROJECTION_EDITS, json!({}));
+    let edits = ok(&d.send(&edits), &at)?;
+    let edit = &edits["edits"][0]["projection_edit_id"];
+    let show = Request::new(
+        command::PROJECTION_EDIT,
+        json!({ "projection_edit_id": edit }),
+    );
+    assert_eq!(ok(&d.send(&show), &at)?["text"], TITLE, "{at}");
+    // a build with nothing to keep clears the page moved aside
+    ok(&d.send(&build), &at)?;
+    assert_clean(&d, &format!("{at} at the end"))?;
+
+    d.kill9()?;
+    let mut found = files_under(&home)?;
+    let log = d.lines.iter().collect::<Vec<_>>().join("\n");
+    found.push(("the log".into(), log.into_bytes()));
+    for (path, bytes) in found {
+        let held = bytes.windows(TITLE.len()).any(|w| w == TITLE.as_bytes());
+        assert!(!held, "{at}: the words are in {}", path.display());
+    }
     Ok(())
 }

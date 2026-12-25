@@ -30,6 +30,7 @@ rikuri-ledger = { path = "crates/rikuri-ledger" }
 rikuri-knowledge = { path = "crates/rikuri-knowledge" }
 rikuri-content = { path = "crates/rikuri-content" }
 rikuri-import = { path = "crates/rikuri-import" }
+rikuri-projection = { path = "crates/rikuri-projection" }
 rikuri-projects = { path = "crates/rikuri-projects" }
 rikuri-sources = { path = "crates/rikuri-sources" }
 rikuri-search = { path = "crates/rikuri-search" }
