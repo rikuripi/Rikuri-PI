@@ -41,12 +41,15 @@ A Rikuri home is everything Rikuri holds for you: `~/.local/share/rikuri`, unles
 
 What you forget stays forgotten, in old backups too:
 
-- The file `forgotten.rikuri` in the backup folder lists what was forgotten, and a restore follows it. Keep it beside the backups. Copy the whole folder, not one backup out of it.
+- The file `forgotten.rikuri` in the backup folder lists what was forgotten, and a restore follows it. Keep it beside the backups. If you copy them elsewhere, copy the whole folder; a copy knows only what was forgotten until then.
 - If the folder was not connected when you forgot something, `rikuri health` says so. Connect it and start `rikurid` again.
 - If that file is missing, damaged or too old, a restore stops and says why. `--record-lost` goes on all the same, and may bring back what you forgot after the backup.
+- Two USB sticks are fine, also in the same port: Rikuri tells them apart.
 - If the folder itself is gone for good: `rikurid backup --drop FOLDER`.
 
 Rikuri cannot reach copies it does not manage. If you copied the home by hand, or exported a chat, or someone else has an old backup and your spare key, then what was forgotten since can still be read there. Rikuri does not claim to erase it; destroy those copies yourself. The same goes for the original export of a chat you imported.
+
+If a restore is cut off, a directory named like the home with `.restoring` (or `.verifying`) can stay beside it, with the key in it. The next restore of that kind removes it.
 
 Generated pages (`rikuri projection build`) are not in a backup, since they can be made again. Your edits to them are, once a build has kept them.
 

@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 
 use rikuri_backup::{
     Backup, BackupError, BackupFolder, Forgotten, KnownFolder, MANIFEST, Manifest, NewBackup,
-    Origin, RECORD,
+    Origin, OtherFolder, RECORD,
 };
 use rikuri_content::{BackupKey, ContentError, ContentStore, SecretKey};
-use rikuri_domain::{BackupId, ContentId, DeletionUnitId, Timestamp};
+use rikuri_domain::{BackupFolderId, BackupId, ContentId, DeletionUnitId, Timestamp};
 use rikuri_storage::{Store, StoreFailure};
 use rikuri_testkit::{FixtureClock, FixtureIds, T0, T0_TIME};
 
@@ -57,7 +57,13 @@ mod support {
             Forgotten {
                 as_of: T0_TIME,
                 units: std::iter::repeat_with(unit).take(n).collect(),
-                folders: BTreeMap::from([("/other".to_owned(), 3)]),
+                folder: BackupFolderId::generate(&self.ids).unwrap(),
+                gap: None,
+                others: vec![OtherFolder {
+                    id: BackupFolderId::generate(&self.ids).unwrap(),
+                    path: "/other".into(),
+                    told: 3,
+                }],
             }
         }
         pub fn save_in(
@@ -125,7 +131,7 @@ use support::*;
 fn a_backup_gives_back_what_went_in() {
     let w = world();
     let folder = w.folder();
-    assert!(folder.prepare(T0_TIME).unwrap().is_none());
+    assert!(folder.begin_record(&w.forgotten(0)).unwrap().is_none());
     folder.write_record(&w.forgotten(2)).unwrap();
     let database: Vec<u8> = (0..PART + 5).map(|n| (n % 251) as u8).collect();
     // the second passes the size of a part, so the third starts another
@@ -144,7 +150,9 @@ fn a_backup_gives_back_what_went_in() {
     let backup = w.open(&dir).unwrap();
     assert!(read_all(&backup) == (database, content));
     let m = backup.manifest();
-    assert_eq!((m.format, m.made_at, m.forgotten), (1, T0_TIME, 2));
+    assert_eq!((m.format, m.made_at), (1, T0_TIME));
+    assert_eq!(m.forgotten, folder.record().unwrap().units);
+    assert_eq!(m.folder, folder.record().unwrap().folder);
     assert_eq!(m.schema["content"], 2);
     assert_eq!(folder.backups().unwrap(), std::slice::from_ref(&dir));
 
@@ -167,7 +175,7 @@ fn a_backup_gives_back_what_went_in() {
 fn parts_of_two_backups_do_not_mix() {
     let w = world();
     let folder = w.folder();
-    folder.prepare(T0_TIME).unwrap();
+    folder.begin_record(&w.forgotten(0)).unwrap();
     let content = w.content(&[]);
     let a = w.save_in(&folder, b"one", &content).unwrap();
     let b = w.save_in(&folder, b"two", &content).unwrap();
@@ -184,13 +192,13 @@ fn parts_of_two_backups_do_not_mix() {
 fn a_newer_format_and_another_key_are_named_as_that() {
     let w = world();
     let folder = w.folder();
-    folder.prepare(T0_TIME).unwrap();
+    folder.begin_record(&w.forgotten(0)).unwrap();
     let dir = w.save_in(&folder, b"db", &w.content(&[1])).unwrap();
     let e = Backup::open(&dir, &key(8)).unwrap_err();
     assert!(matches!(e, BackupError::OtherKey { .. }), "{e}");
     let other = key(8);
     let e = BackupFolder::new(w.dir.path(), &other, &never_fails)
-        .prepare(T0_TIME)
+        .begin_record(&w.forgotten(0))
         .unwrap_err();
     assert!(matches!(e, BackupError::OtherKey { .. }), "{e}");
     // whatever else a newer one says
@@ -207,37 +215,80 @@ fn a_newer_format_and_another_key_are_named_as_that() {
 fn a_record_is_trusted_only_if_no_backup_knows_more() {
     let w = world();
     let folder = w.folder();
-    let e = folder.trusted_record().unwrap_err();
-    assert!(matches!(e, BackupError::Missing { .. }), "{e}");
-    folder.prepare(T0_TIME).unwrap();
+    let trusted = |dir: &Path| folder.trusted_record(w.open(dir).unwrap().manifest());
+    folder.begin_record(&w.forgotten(0)).unwrap();
     let old = fs::read(w.dir.path().join(RECORD)).unwrap();
     let before = w.save_in(&folder, b"1", &w.content(&[])).unwrap();
     let record = w.forgotten(1);
     folder.write_record(&record).unwrap();
-    // prepared again, it is left as it is
-    assert!(folder.prepare(T0_TIME).unwrap().is_none());
-    assert_eq!(folder.record().unwrap(), record);
     let after = w.save_in(&folder, b"2", &w.content(&[])).unwrap();
-    let trusted = folder.trusted_record().unwrap();
-    assert_eq!((trusted.record, trusted.unread), (record, vec![]));
-
-    fs::write(w.dir.path().join(RECORD), &old).unwrap();
-    match folder.trusted_record().unwrap_err() {
-        BackupError::RecordTooOld { backup, .. } => {
-            assert_eq!(backup, after.display().to_string());
-        }
-        e => panic!("{e}"),
+    for dir in [&before, &after] {
+        let t = trusted(dir).unwrap();
+        assert_eq!((t.record, t.unread), (record.clone(), vec![]));
     }
+    let heard = folder.heard().unwrap();
+    assert_eq!(
+        (heard.units, heard.folder),
+        (record.units.clone(), Some(record.folder))
+    );
+
+    let refused = |dir: &Path| {
+        let e = trusted(dir).unwrap_err();
+        assert!(matches!(e, BackupError::RecordTooOld { .. }), "{e}");
+    };
+    // as many, or more, but not the same
+    folder.write_record(&w.forgotten(3)).unwrap();
+    refused(&before);
+    fs::write(w.dir.path().join(RECORD), &old).unwrap();
+    refused(&before);
     // also if the owner gave it another name
     let named = w.dir.path().join("before moving.house");
     fs::rename(&after, &named).unwrap();
-    let e = folder.trusted_record().unwrap_err();
-    assert!(e.to_string().contains("before moving.house"), "{e}");
-    fs::rename(&named, &after).unwrap();
+    refused(&before);
+    // or moved it out: it still knows what it knows
+    let out = tempfile::tempdir().unwrap();
+    let gone = out.path().join("b");
+    fs::rename(&named, &gone).unwrap();
+    refused(&gone);
+    trusted(&before).unwrap();
+    fs::rename(&gone, &after).unwrap();
     // a backup that cannot be read vouches for nothing, and is named
     fs::write(after.join(MANIFEST), "x").unwrap();
-    assert_eq!(folder.trusted_record().unwrap().unread, [after]);
-    assert!(before.exists());
+    assert_eq!(
+        trusted(&before).unwrap().unread,
+        std::slice::from_ref(&after)
+    );
+    fs::remove_file(after.join(MANIFEST)).unwrap();
+    assert_eq!(trusted(&before).unwrap().unread, [after]);
+    // what is not a backup at all is not, nor is an unfinished one
+    for other in ["photos", "rikuri-x.unfinished"] {
+        fs::create_dir(w.dir.path().join(other)).unwrap();
+    }
+    assert_eq!(trusted(&before).unwrap().unread.len(), 1);
+}
+
+/// A home with a gap in what it knows vouches only for its own backups.
+#[test]
+fn a_record_with_a_gap_vouches_only_for_backups_with_the_same() {
+    let w = world();
+    let folder = w.folder();
+    let mut record = w.forgotten(1);
+    let mut made = vec![];
+    for gap in [None, Some(0), Some(1)] {
+        record.gap = gap.map(|_| BackupId::generate(&w.ids).unwrap());
+        folder.write_record(&record).unwrap();
+        made.push(w.save_in(&folder, b"db", &w.content(&[])).unwrap());
+        for (n, dir) in made.iter().enumerate() {
+            let backup = w.open(dir).unwrap();
+            let trusted = folder.trusted_record(backup.manifest());
+            if n + 1 == made.len() {
+                trusted.unwrap();
+            } else {
+                let e = trusted.unwrap_err();
+                assert!(matches!(e, BackupError::RecordBegunAgain { .. }), "{e}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -247,7 +298,7 @@ fn a_damaged_record_is_kept_aside() {
     let path = w.dir.path().join(RECORD);
     for n in 1..=2 {
         fs::write(&path, format!("junk {n}")).unwrap();
-        let aside = folder.prepare(T0_TIME).unwrap().unwrap();
+        let aside = folder.begin_record(&w.forgotten(0)).unwrap().unwrap();
         assert!(aside.ends_with(format!("{RECORD}.damaged-{n}")));
         assert_eq!(fs::read_to_string(aside).unwrap(), format!("junk {n}"));
         assert!(folder.record().unwrap().units.is_empty());
@@ -264,13 +315,13 @@ fn a_record_that_cannot_be_looked_for_is_not_missing() {
     let folder = BackupFolder::new(&file, &w.key, &never_fails);
     for e in [
         folder.record().unwrap_err(),
-        folder.prepare(T0_TIME).unwrap_err(),
+        folder.begin_record(&w.forgotten(0)).unwrap_err(),
     ] {
         assert!(matches!(e, BackupError::Io { .. }), "{e}");
     }
     // in the way of the next write, and not a leftover of the last
     let folder = w.folder();
-    folder.prepare(T0_TIME).unwrap();
+    folder.begin_record(&w.forgotten(0)).unwrap();
     fs::create_dir(w.dir.path().join("forgotten.tmp")).unwrap();
     assert!(folder.write_record(&w.forgotten(1)).is_err());
     assert!(folder.record().unwrap().units.is_empty());
@@ -285,6 +336,13 @@ fn errors_say_whose_they_are() {
         reason: "r",
     };
     assert!(BackupError::from(content).store_failure().is_some());
+    let id = "content_01ARZ3NDEKTSV4RRFFQ69G5FAV".parse().unwrap();
+    let e = BackupError::Unreadable {
+        id,
+        unit: "dunit_01ARZ3NDEKTSV4RRFFQ69G5FAV".parse().unwrap(),
+        why: "w".into(),
+    };
+    assert!(e.store_failure().is_some());
     let missing = BackupError::Missing { path: "x".into() };
     assert_eq!(missing.store_failure(), None);
 }
@@ -299,7 +357,7 @@ fn a_part_is_sixteen_mebibytes() {
 fn only_finished_backups_count_and_only_unfinished_ones_are_cleared() {
     let w = world();
     let folder = w.folder();
-    folder.prepare(T0_TIME).unwrap();
+    folder.begin_record(&w.forgotten(0)).unwrap();
     let at = |name: &str| w.dir.path().join(name);
     for dir in [
         "rikuri-x.unfinished",
@@ -329,7 +387,7 @@ fn only_finished_backups_count_and_only_unfinished_ones_are_cleared() {
 #[test]
 fn a_write_that_fails_at_any_step_harms_nothing() {
     let w = world();
-    w.folder().prepare(T0_TIME).unwrap();
+    w.folder().begin_record(&w.forgotten(0)).unwrap();
     let old = w.forgotten(1);
     w.folder().write_record(&old).unwrap();
     let good = w.save_in(&w.folder(), b"good", &w.content(&[1])).unwrap();
@@ -375,7 +433,7 @@ fn a_write_that_fails_at_any_step_harms_nothing() {
 fn a_source_that_cannot_be_read_ends_the_backup() {
     let w = world();
     let folder = w.folder();
-    folder.prepare(T0_TIME).unwrap();
+    folder.begin_record(&w.forgotten(0)).unwrap();
     let id = ContentId::generate(&w.ids).unwrap();
     let e = folder
         .save(&mut NewBackup {
@@ -398,7 +456,7 @@ fn a_source_that_cannot_be_read_ends_the_backup() {
 fn a_changed_manifest_entry_is_found() {
     let w = world();
     let folder = w.folder();
-    folder.prepare(T0_TIME).unwrap();
+    folder.begin_record(&w.forgotten(0)).unwrap();
     let dir = w.save_in(&folder, b"db", &w.content(&[4, 4])).unwrap();
     let good: Manifest = w.open(&dir).unwrap().manifest().clone();
     let check = |m: &Manifest| {
@@ -426,7 +484,9 @@ fn a_home_remembers_its_folders_and_what_was_forgotten() {
         &[&rikuri_backup::MIGRATIONS],
     )
     .unwrap();
-    let folder = |path: &str, told, at: Option<i64>| KnownFolder {
+    let ids = [0, 1].map(|_| BackupFolderId::generate(&w.ids).unwrap());
+    let folder = |n: usize, path: &str, told, at: Option<i64>| KnownFolder {
+        id: ids[n],
         path: path.into(),
         told,
         saved_at: at.map(Timestamp),
@@ -434,6 +494,7 @@ fn a_home_remembers_its_folders_and_what_was_forgotten() {
     let units = w.forgotten(2).units;
     let id = BackupId::generate(&w.ids).unwrap();
     let origin = |as_of: Option<i64>| Origin {
+        gap: as_of.is_none().then_some(id),
         backup_id: id,
         restored_at: T0_TIME,
         forgotten_as_of: as_of.map(Timestamp),
@@ -441,19 +502,16 @@ fn a_home_remembers_its_folders_and_what_was_forgotten() {
     store
         .write(|tx| {
             use rikuri_backup as b;
-            b::know_folder(tx, &folder("/a", 1, None))?;
-            b::know_folder(tx, &folder("/b", 2, Some(9)))?;
-            // known already: nothing changes
-            b::know_folder(tx, &folder("/b", 7, None))?;
-            b::set_told(tx, "/a", 5)?;
-            b::set_saved(tx, "/a", Timestamp(6))?;
-            assert_eq!(
-                b::folders(tx)?,
-                [folder("/a", 5, Some(6)), folder("/b", 2, Some(9))]
-            );
-            assert!(b::drop_folder(tx, "/a")?);
-            assert!(!b::drop_folder(tx, "/a")?);
-            assert_eq!(b::folders(tx)?, [folder("/b", 2, Some(9))]);
+            b::know_folder(tx, &folder(0, "/a", 1, None))?;
+            b::know_folder(tx, &folder(1, "/a", 2, Some(9)))?;
+            // known already: only the place changes
+            b::know_folder(tx, &folder(1, "/b", 7, None))?;
+            b::set_told(tx, ids[0], 5)?;
+            b::set_saved(tx, ids[0], Timestamp(6))?;
+            let (first, second) = (folder(0, "/a", 5, Some(6)), folder(1, "/b", 2, Some(9)));
+            assert_eq!(b::folders(tx)?, [first, second.clone()]);
+            b::drop_folder(tx, ids[0])?;
+            assert_eq!(b::folders(tx)?, [second]);
 
             assert_eq!(b::forgotten_elsewhere(tx)?, BTreeSet::new());
             b::remember_forgotten(tx, &units)?;

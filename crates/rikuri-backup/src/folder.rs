@@ -5,12 +5,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rikuri_content::BackupKey;
-use rikuri_domain::{BackupId, ContentId, DeletionUnitId, Timestamp};
+use rikuri_domain::{BackupFolderId, BackupId, ContentId, DeletionUnitId, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::disk::{self, Step};
 use crate::error::BackupError;
-use crate::saved::{self, Backup, MANIFEST};
+use crate::saved::{self, Backup, MANIFEST, Manifest};
 
 /// The record's file name.
 pub const RECORD: &str = "forgotten.rikuri";
@@ -31,13 +31,38 @@ fn unfinished(dir: &Path) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Forgotten {
+    /// Which folder this is: two sticks are often connected at one place.
+    pub folder: BackupFolderId,
     /// When a home last wrote it. What was forgotten later is not in it.
     pub as_of: Timestamp,
     pub units: BTreeSet<DeletionUnitId>,
-    /// The other folders with backups of the home, and how many units their
-    /// record was known to list. A home restored from a backup made before
-    /// one of them was used learns of it here.
-    pub folders: BTreeMap<String, u64>,
+    /// Set if the home that wrote it does not know everything forgotten
+    /// before it was restored: the name of that gap. A backup made with
+    /// another one, or none, may hold something this does not list.
+    pub gap: Option<BackupId>,
+    /// The other folders with backups of the home. A home restored from a
+    /// backup made before one of them was used learns of it here.
+    pub others: Vec<OtherFolder>,
+}
+
+/// A folder, as the record of another one names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OtherFolder {
+    pub id: BackupFolderId,
+    pub path: String,
+    /// How many units its record was known to list.
+    pub told: u64,
+}
+
+/// What the readable backups in a folder say.
+#[derive(Debug, Default)]
+pub struct Heard {
+    /// Everything that was known to be forgotten when one of them was made.
+    pub units: BTreeSet<DeletionUnitId>,
+    /// The folder they were made in, by the newest.
+    pub folder: Option<BackupFolderId>,
+    /// Those that could not be read.
+    pub unread: Vec<PathBuf>,
 }
 
 /// A record that can be followed.
@@ -90,25 +115,55 @@ impl<'a> BackupFolder<'a> {
     }
 
     /// The record, if it can be trusted to list everything that was forgotten
-    /// up to its time: it is authentic, and no backup beside it was made when
-    /// it already listed more. A copy that is older than the last forget but
-    /// newer than every backup cannot be told: hence `as_of`.
-    pub fn trusted_record(&self) -> Result<Trusted, BackupError> {
+    /// up to its time and that `backup` may hold: it is authentic, it lists
+    /// all that any backup beside it knew, and it was written by a home that
+    /// knows no less than the one that made `backup`. A copy that is older
+    /// than the last forget but newer than every backup cannot be told: hence
+    /// `as_of`.
+    pub fn trusted_record(&self, backup: &Manifest) -> Result<Trusted, BackupError> {
         let record = self.record()?;
-        let mut unread = vec![];
-        for dir in self.with_manifest()? {
-            let Ok(backup) = Backup::open(&dir, self.key) else {
-                unread.push(dir);
+        let heard = self.heard()?;
+        let mut listed = heard.units.iter().chain(&backup.forgotten);
+        if listed.any(|u| !record.units.contains(u)) {
+            return Err(BackupError::RecordTooOld {
+                path: self.dir.join(RECORD).display().to_string(),
+            });
+        }
+        if record.gap != backup.gap {
+            return Err(BackupError::RecordBegunAgain {
+                path: self.dir.join(RECORD).display().to_string(),
+            });
+        }
+        Ok(Trusted {
+            record,
+            unread: heard.unread,
+        })
+    }
+
+    /// Asks every backup in the folder what was forgotten when it was made.
+    pub fn heard(&self) -> Result<Heard, BackupError> {
+        let mut heard = Heard::default();
+        let mut newest = None;
+        for dir in self.directories()? {
+            let name = dir.file_name().unwrap_or_default().to_string_lossy();
+            // the owner may have renamed one, or lost its manifest
+            if !dir.join(MANIFEST).exists() && (!name.starts_with(PREFIX) || unfinished(&dir)) {
                 continue;
-            };
-            if backup.manifest().forgotten > record.units.len() as u64 {
-                return Err(BackupError::RecordTooOld {
-                    path: self.dir.join(RECORD).display().to_string(),
-                    backup: dir.display().to_string(),
-                });
+            }
+            match Backup::open(&dir, self.key) {
+                Ok(backup) => {
+                    let m = backup.manifest();
+                    heard.units.extend(&m.forgotten);
+                    if newest <= Some(m.made_at) {
+                        newest = Some(m.made_at);
+                        heard.folder = Some(m.folder);
+                    }
+                }
+                Err(_) if unfinished(&dir) => {}
+                Err(_) => heard.unread.push(dir),
             }
         }
-        Ok(Trusted { record, unread })
+        Ok(heard)
     }
 
     /// Writes the record and reads it back.
@@ -123,21 +178,18 @@ impl<'a> BackupFolder<'a> {
         Ok(())
     }
 
-    /// Makes sure the folder has a record this home can write to. One that is
-    /// damaged is moved aside, and its new name is returned: this home knows
-    /// everything it forgot. Another home's is refused.
-    pub fn prepare(&self, now: Timestamp) -> Result<Option<PathBuf>, BackupError> {
+    /// Begins the record in a folder that has none, or a damaged one, which
+    /// is moved aside and its new name returned. It begins with all that the
+    /// home knows: an empty one, however short-lived, would vouch for
+    /// backups that hold something forgotten.
+    pub fn begin_record(&self, record: &Forgotten) -> Result<Option<PathBuf>, BackupError> {
         let aside = match self.record() {
-            Ok(_) => return Ok(None),
             Err(BackupError::Missing { .. }) => None,
             Err(BackupError::Damaged { .. }) => Some(self.move_aside()?),
             Err(e) => return Err(e),
+            Ok(_) => None,
         };
-        self.write_record(&Forgotten {
-            as_of: now,
-            units: BTreeSet::new(),
-            folders: BTreeMap::new(),
-        })?;
+        self.write_record(record)?;
         Ok(aside)
     }
 
@@ -152,15 +204,8 @@ impl<'a> BackupFolder<'a> {
 
     /// The directories of the finished backups, oldest first.
     pub fn backups(&self) -> Result<Vec<PathBuf>, BackupError> {
-        let mut found = self.with_manifest()?;
-        found.retain(|d| !unfinished(d));
-        Ok(found)
-    }
-
-    /// Every directory that has a manifest, whatever the owner calls it now.
-    fn with_manifest(&self) -> Result<Vec<PathBuf>, BackupError> {
         let mut found = self.directories()?;
-        found.retain(|d| d.join(MANIFEST).is_file());
+        found.retain(|d| !unfinished(d) && d.join(MANIFEST).is_file());
         Ok(found)
     }
 
@@ -189,8 +234,8 @@ impl<'a> BackupFolder<'a> {
         }
         let name = format!("{PREFIX}{}-{}", new.day, new.id.ulid());
         let unfinished = self.dir.join(format!("{name}{UNFINISHED}"));
-        let listed = self.record()?.units.len() as u64;
-        saved::write(&unfinished, self.key, self.step, listed, new)?;
+        let record = self.record()?;
+        saved::write(&unfinished, self.key, self.step, record, new)?;
         let dir = self.dir.join(name);
         disk::rename(&unfinished, &dir, self.step)?;
         Ok(dir)

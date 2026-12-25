@@ -2,18 +2,18 @@
 //! the encrypted content files, joined into parts so that a stick with a
 //! simple file system can hold them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use rikuri_content::BackupKey;
-use rikuri_domain::{BackupId, ContentId, Timestamp};
+use rikuri_domain::{BackupFolderId, BackupId, ContentId, DeletionUnitId, Timestamp};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::disk::{self, Step};
 use crate::error::BackupError;
-use crate::folder::NewBackup;
+use crate::folder::{Forgotten, NewBackup};
 
 /// The file that makes a directory a backup. Written last.
 pub const MANIFEST: &str = "manifest.rikuri";
@@ -41,9 +41,13 @@ pub struct Manifest {
     pub program: String,
     /// Each component's schema version.
     pub schema: BTreeMap<String, u32>,
-    /// How many units the folder's record listed when this was made. The
-    /// record only grows, so one that lists fewer is an older copy.
-    pub forgotten: u64,
+    /// The folder it was made in.
+    pub folder: BackupFolderId,
+    /// What the folder's record listed when this was made: one that lists
+    /// less is an older copy, or was begun again.
+    pub forgotten: BTreeSet<DeletionUnitId>,
+    /// The record's gap ([`crate::Forgotten::gap`]).
+    pub gap: Option<BackupId>,
     /// The length of each part of the database.
     pub database: Vec<u64>,
     /// The content files, in the order they are in the parts.
@@ -158,7 +162,7 @@ pub(crate) fn write(
     dir: &Path,
     key: &BackupKey,
     step: Step<'_>,
-    forgotten: u64,
+    record: Forgotten,
     new: &mut NewBackup<'_>,
 ) -> Result<(), BackupError> {
     step()
@@ -170,7 +174,9 @@ pub(crate) fn write(
         made_at: new.at,
         program: env!("CARGO_PKG_VERSION").into(),
         schema: std::mem::take(&mut new.schema),
-        forgotten,
+        folder: record.folder,
+        forgotten: record.units,
+        gap: record.gap,
         database: vec![],
         content: vec![],
     };

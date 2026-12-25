@@ -15,7 +15,7 @@ mod saved;
 
 pub use disk::Step;
 pub use error::BackupError;
-pub use folder::{BackupFolder, Forgotten, NewBackup, RECORD, Trusted};
+pub use folder::{BackupFolder, Forgotten, Heard, NewBackup, OtherFolder, RECORD, Trusted};
 pub use known::{
     KnownFolder, MIGRATIONS, Origin, drop_folder, folders, forgotten_elsewhere, know_folder,
     origin, remember_forgotten, set_origin, set_saved, set_told,

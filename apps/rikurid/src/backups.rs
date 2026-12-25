@@ -7,14 +7,17 @@
 //! there what was forgotten since the backup, reads every text, and only then
 //! gives it its name. So there is either no home or a whole one.
 
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
 use rikuri_api::{Request, command};
-use rikuri_backup::{Backup, BackupError, BackupFolder, Forgotten, KnownFolder, Origin, RECORD};
-use rikuri_content::{BackupKey, place_spare};
-use rikuri_domain::{SystemClock, SystemIdSource};
+use rikuri_backup::{
+    Backup, BackupError, BackupFolder, Forgotten, KnownFolder, Origin, OtherFolder, RECORD,
+};
+use rikuri_content::{BackupKey, ContentError, place_spare};
+use rikuri_domain::{BackupId, DeletionUnitId, SystemClock, SystemIdSource};
 use rikuri_storage::{StorageError, Store};
 use serde_json::json;
 
@@ -94,9 +97,16 @@ fn save(home: &Path, folder: &Path) -> Result<String, String> {
     keys::outside(home, &folder.join(RECORD), "a backup")?;
     let kernel = open(home)?;
     sound(&kernel)?;
-    let saved = kernel
-        .save_backup(&folder, &step)
-        .map_err(|e| format!("no backup was made: {e}"))?;
+    let saved = kernel.save_backup(&folder, &step).map_err(|e| {
+        let hint = match e {
+            BackupError::Unreadable { .. } => {
+                "\nNo restore would accept it. Put its file back if you can, or start rikurid, \
+                     forget it (rikuri content forget with that deletion unit), and back up again."
+            }
+            _ => "",
+        };
+        format!("no backup was made: {e}{hint}")
+    })?;
     let mut said = format!(
         "saved a backup with {} text(s) to {}\n\
          It is encrypted, and only the spare key opens it. Keep the two apart.",
@@ -115,6 +125,11 @@ fn save(home: &Path, folder: &Path) -> Result<String, String> {
              damaged one is {}",
             aside.display()
         ));
+    } else if saved.begun_again {
+        said.push_str(
+            "\nNOTE: the list of what was forgotten was missing there, beside older backups. It \
+             is written anew from all that this home knows.",
+        );
     }
     if pages_changed(&kernel) {
         said.push_str(
@@ -134,56 +149,61 @@ fn pages_changed(kernel: &Kernel) -> bool {
 }
 
 fn drop_folder(home: &Path, folder: &Path) -> Result<String, String> {
-    let store = keys::open_stopped(home)?;
+    drop(keys::open_stopped(home)?);
     // gone, it has no other name than the one that was given
     let real = folder.canonicalize().unwrap_or_else(|_| folder.into());
-    let known = store
-        .write(|tx| {
-            let real = rikuri_backup::drop_folder(tx, &real.to_string_lossy())?;
-            Ok::<_, BackupError>(rikuri_backup::drop_folder(tx, &folder.to_string_lossy())? || real)
-        })
+    let dropped = open(home)?
+        .drop_backups(&[folder, &real])
         .map_err(|e| e.to_string())?;
-    if !known {
+    if dropped == 0 {
         return Err(format!(
             "{} is not a folder this Rikuri home has backups in",
             folder.display()
         ));
     }
     Ok(format!(
-        "{} is no longer told what is forgotten. Nothing in it was changed: a backup there can \
-         still bring back what you forget from now on, so destroy it if you still have it.",
+        "{dropped} folder(s) last used at {} are no longer told what is forgotten. Nothing in them \
+         was changed: a backup there can still bring back what you forget from now on, so destroy \
+         it if you still have it.",
         folder.display()
     ))
 }
 
 /// What is known to be forgotten, for a restore.
 struct Known {
-    record: Option<Forgotten>,
-    /// Whether it lists everything forgotten up to its time.
-    trusted: bool,
+    /// Lists everything forgotten up to its time.
+    trusted: Option<Forgotten>,
+    /// All there is to go by, trusted or not.
+    units: BTreeSet<DeletionUnitId>,
     note: Option<String>,
 }
 
 /// The record a restore may follow, or why there is none.
-fn known(folder: &BackupFolder<'_>, r: &Restore) -> Result<Known, String> {
-    match folder.trusted_record() {
+fn known(folder: &BackupFolder<'_>, backup: &Backup<'_>, r: &Restore) -> Result<Known, String> {
+    match folder.trusted_record(backup.manifest()) {
         Ok(t) => Ok(Known {
-            record: Some(t.record),
-            trusted: true,
+            units: t.record.units.clone(),
+            trusted: Some(t.record),
             note: t.unread.first().map(|dir| {
                 format!(
-                    "\nNOTE: {} other backup(s) in that folder cannot be read, first {}",
+                    "\nNOTE: {} other backup(s) in that folder cannot be read, so they could not \
+                     confirm that the list of what was forgotten is complete; first {}",
                     t.unread.len(),
                     dir.display()
                 )
             }),
         }),
-        // an old one still names some of what must not come back
-        Err(_) if r.record_lost => Ok(Known {
-            record: folder.record().ok(),
-            trusted: false,
-            note: None,
-        }),
+        // an old one, and the other backups, still name some of what must not
+        // come back
+        Err(_) if r.record_lost => {
+            let mut units = folder.record().map(|r| r.units).unwrap_or_default();
+            units.extend(folder.heard().map(|h| h.units).unwrap_or_default());
+            Ok(Known {
+                trusted: None,
+                units,
+                note: None,
+            })
+        }
         Err(e) => Err(format!(
             "nothing was restored, because it is not known what was forgotten since this backup \
              was made: {e}\n\
@@ -207,7 +227,7 @@ fn restore(home: &Path, r: &Restore) -> Result<String, String> {
     let step: rikuri_backup::Step<'_> = &step;
     let backup = Backup::open(&dir, &key).map_err(|e| not_a_backup(e, &dir, &key))?;
     let folder = BackupFolder::new(&folder_path, &key, step);
-    let known = known(&folder, r)?;
+    let known = known(&folder, &backup, r)?;
 
     let building = Building::start(home, r.verify)?;
     let new = building.dir.as_path();
@@ -229,15 +249,15 @@ fn restore(home: &Path, r: &Restore) -> Result<String, String> {
             done.texts
         )
     };
-    match &known.record {
-        Some(record) if known.trusted => said.push_str(&format!(
+    match &known.trusted {
+        Some(record) => said.push_str(&format!(
             "\n{} thing(s) forgotten after that backup stayed forgotten.\n\
              The backup folder was last told what was forgotten at {}. If you forgot anything \
              later, forget it again.",
             done.forgotten,
             shown(record.as_of)
         )),
-        _ => said.push_str(
+        None => said.push_str(
             "\nWARNING: without a trustworthy record, things forgotten after that backup may be \
              back. Forget them again.",
         ),
@@ -293,8 +313,7 @@ fn fill(
     known: &Known,
     folder: &Path,
 ) -> Result<Filled, String> {
-    let (db, record) = (database_path(new), known.record.as_ref());
-    let trusted = record.filter(|_| known.trusted);
+    let (db, trusted) = (database_path(new), known.trusted.as_ref());
     let text = |e: BackupError| e.to_string();
     write_database(&db, &backup.database().map_err(text)?).map_err(|e| e.to_string())?;
     let folders = {
@@ -307,11 +326,19 @@ fn fill(
             .write(|tx| {
                 let folders = rikuri_backup::folders(tx)?;
                 for f in &folders {
-                    rikuri_backup::drop_folder(tx, &f.path)?;
+                    rikuri_backup::drop_folder(tx, f.id)?;
                 }
+                // a gap stays, and a restore without a record makes a new one
+                let gap = match trusted {
+                    Some(_) => rikuri_backup::origin(tx)?.and_then(|o| o.gap),
+                    None => Some(
+                        BackupId::generate(&SystemIdSource::new()).map_err(ContentError::from)?,
+                    ),
+                };
                 rikuri_backup::set_origin(
                     tx,
                     &Origin {
+                        gap,
                         backup_id: backup.manifest().backup_id,
                         restored_at: store.now(),
                         forgotten_as_of: trusted.map(|r| r.as_of),
@@ -327,7 +354,7 @@ fn fill(
     // before any content file is there, so what was forgotten never is
     kernel
         .store()
-        .write(|tx| rikuri_backup::remember_forgotten(tx, record.iter().flat_map(|r| &r.units)))
+        .write(|tx| rikuri_backup::remember_forgotten(tx, &known.units))
         .map_err(text)?;
     let forgotten = kernel
         .forget_again(&step)
@@ -344,19 +371,20 @@ fn fill(
     let folders = match trusted {
         None => folders,
         Some(r) => {
-            let known = |(path, told): (&String, &u64)| KnownFolder {
-                path: path.clone(),
-                told: *told,
+            let known = |o: &OtherFolder| KnownFolder {
+                id: o.id,
+                path: o.path.clone(),
+                told: o.told,
                 saved_at: None,
             };
             let here = KnownFolder {
+                id: r.folder,
                 path: folder.to_string_lossy().into_owned(),
                 told: r.units.len() as u64,
                 saved_at: Some(backup.manifest().made_at),
             };
-            // first, since what is known already is not replaced
             std::iter::once(here)
-                .chain(r.folders.iter().map(known))
+                .chain(r.others.iter().map(known))
                 .collect()
         }
     };

@@ -1,7 +1,7 @@
 //! Errors for backups.
 
 use rikuri_content::ContentError;
-use rikuri_domain::{ContentId, bounded};
+use rikuri_domain::{ContentId, DeletionUnitId, bounded};
 use rikuri_storage::rusqlite;
 use rikuri_storage::{StorageError, StoreFailure};
 use thiserror::Error;
@@ -32,10 +32,22 @@ pub enum BackupError {
     TooNew { path: String, found: u32 },
     /// The record knows less than a backup beside it did when it was made.
     #[error(
-        "{path} is older than the backup {backup} beside it, so it does not list everything \
-         that was forgotten"
+        "{path} does not list everything that a backup beside it knew to be forgotten: it is an \
+         older copy, or was begun again"
     )]
-    RecordTooOld { path: String, backup: String },
+    RecordTooOld { path: String },
+    /// The record's writer does not know what the backup's maker forgot.
+    #[error(
+        "{path} was begun again by a Rikuri home that was itself restored without a \
+         trustworthy list, and so may not name everything forgotten since this backup"
+    )]
+    RecordBegunAgain { path: String },
+    #[error("the text {id} (deletion unit {unit}) cannot be read: {why}")]
+    Unreadable {
+        id: ContentId,
+        unit: DeletionUnitId,
+        why: String,
+    },
     #[error("{id} is in the database but not in the backup")]
     NotInBackup { id: ContentId },
     #[error("something that {path} lists as forgotten could not be forgotten here")]
@@ -58,7 +70,9 @@ impl StoreFailure for BackupError {
         match self {
             BackupError::Storage(e) => e.store_failure(),
             BackupError::Content(e) => e.store_failure(),
-            BackupError::NotInBackup { .. } => Some(bounded(&self.to_string())),
+            BackupError::NotInBackup { .. } | BackupError::Unreadable { .. } => {
+                Some(bounded(&self.to_string()))
+            }
             _ => None,
         }
     }

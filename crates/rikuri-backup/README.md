@@ -10,7 +10,8 @@ Keeps encrypted backups of a Rikuri home in a folder, and beside them one record
 
 - The format of a backup folder: `forgotten.rikuri`, and one directory for each backup with `manifest.rikuri`, `database-NNNN` and `content-NNNN`.
 - When a backup is finished: written under `.unfinished`, read back, renamed. What an interrupted one left is removed by the next.
-- When a record can be trusted (`trusted_record`): authentic, and listing at least as much as each backup beside it knew.
+- When a record can be trusted for a backup (`trusted_record`): authentic, listing all that each readable backup beside it knew, and with the same gap.
+- What a folder is: the ID in its record, wherever it is connected.
 - The tables of the `backup` component: the folders a home knows and how much each was told, what was forgotten that this database never held, and the backup the home came from.
 
 ## Must not own
@@ -29,7 +30,7 @@ Trusted kernel code over an untrusted folder. Nothing read there is used before 
 
 ## Public contracts / interfaces
 
-- `BackupFolder::new(dir, key, step)` with `prepare`, `record`, `trusted_record`, `write_record`, `backups`, `save`; `Forgotten`, `Trusted`, `NewBackup`, `RECORD`.
+- `BackupFolder::new(dir, key, step)` with `begin_record`, `record`, `trusted_record`, `heard`, `write_record`, `backups`, `save`; `Forgotten`, `OtherFolder`, `Heard`, `Trusted`, `NewBackup`, `RECORD`.
 - `Backup::open(dir, key)` with `manifest`, `database`, `content`, `check`; `Manifest`, `ContentFile`, `Each`, `MANIFEST`, `PART_BYTES`.
 - `Step`: called before each change to the disk, so that tests can stop or fail there.
 - `MIGRATIONS`; `folders`, `know_folder`, `drop_folder`, `set_told`, `set_saved`, `forgotten_elsewhere`, `remember_forgotten`, `origin`, `set_origin`; `KnownFolder`, `Origin`.
@@ -45,7 +46,7 @@ Trusted kernel code over an untrusted folder. Nothing read there is used before 
 ## Failure and degraded behavior
 
 - A write that fails leaves the record as it was, or whole and new, and no backup that looks finished.
-- `Missing`, `Damaged`, `OtherKey`, `TooNew` and `RecordTooOld` say apart what is wrong, with the path.
+- `Missing`, `Damaged`, `OtherKey`, `TooNew`, `RecordTooOld` and `RecordBegunAgain` say apart what is wrong, with the path.
 - A damaged record is moved aside, never deleted, and only when a home that knows everything it forgot writes a new one.
 
 ## Health / last-success signal
@@ -58,7 +59,7 @@ Architecture §39; ADR 0014; [ADR 0020](../../docs/architecture/adr/0020-content
 
 ## Threat / control links
 
-- Threat: an old copy of the record, or none, brings something forgotten back. Control: each backup knows how much the record listed when it was made. Test: `a_record_is_trusted_only_if_no_backup_knows_more`.
+- Threat: an old copy of the record, or none, brings something forgotten back. Control: each backup holds what the record listed when it was made, and a record begun by a home with a gap says so. Tests: `a_record_is_trusted_only_if_no_backup_knows_more`, `a_record_with_a_gap_vouches_only_for_backups_with_the_same`.
 - Threat: a backup is changed, or put together from two. Control: each part is bound to its place and its backup. Tests: `a_backup_gives_back_what_went_in`, `parts_of_two_backups_do_not_mix`, `a_changed_manifest_entry_is_found`.
 - Threat: a full disk or a power cut leaves a backup that only looks good. Control: read back before it gets its name. Test: `a_write_that_fails_at_any_step_harms_nothing`.
 - Threat: clearing up deletes something of the owner's. Control: only directories named `rikuri-….unfinished`. Test: `only_finished_backups_count_and_only_unfinished_ones_are_cleared`.

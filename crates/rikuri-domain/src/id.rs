@@ -210,6 +210,8 @@ define_ids! {
     ProjectionEditId => "pedit",
     /// One backup of a Rikuri home (ADR 0014).
     BackupId => "backup",
+    /// A folder that holds backups, wherever it is connected.
+    BackupFolderId => "bfolder",
 }
 
 /// An ID of any registered kind, for fields such as an event's subject list

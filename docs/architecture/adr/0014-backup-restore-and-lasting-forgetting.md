@@ -50,6 +50,7 @@ FOLDER/
 - **Consistent.** The daemon is stopped, and the database is copied by SQLite in memory, so no readable copy ever touches the disk.
 - **Sealed.** The database, the manifest and the record are encrypted with a key derived from the master key (XChaCha20-Poly1305, each file bound to what it is and to its backup). Names, titles and labels in the database are as private as the texts. The texts are encrypted already.
 - **Without the master key.** The spare key opens a backup. Kept together, a thief has both the safe and its key; the command says so.
+- **Restorable.** Every text is decrypted once before the backup is made. One that cannot be read is named and stops the backup, since a restore would refuse it. The owner puts its file back or forgets it.
 - **Whole or absent.** It is written under a name ending in `.unfinished`, read back entirely, and only then given its name. The next backup removes what an interrupted one left.
 
 ### 2. The record
@@ -57,8 +58,11 @@ FOLDER/
 The record lists the ID of everything ever forgotten, and when it was last written. IDs say nothing about what a thing was, and even so it is sealed.
 
 - The daemon writes it to every folder it knows, after each forget and at each start. What one folder's record lists reaches the others, and this home: if it still has something that a folder lists as forgotten, because it was restored without a record or because another home with the same key forgot it, it forgets it too.
+- **A folder has a name of its own**, in its record. Two sticks used at the same place are two folders, one stick used at two places is one, and a copy that is used beside the original becomes a folder of its own.
 - A folder that is not connected is **behind**: the answer to the forget lists it, and health stays Degraded and names it until it is told. A place counts as the folder only if its record is there, so an empty mount point is never written to.
 - `rikurid backup --drop FOLDER` stops telling a folder that is gone for good. It deletes nothing.
+- **Each backup lists what was known to be forgotten when it was made.** If the record is lost, the next backup begins it again with all that the home and those backups know, never empty.
+- **A home can have a gap.** If it was restored without a trustworthy record, it cannot know what was forgotten before that. Its records and backups carry the name of that gap, and vouch only for each other.
 - Each record names the other folders, so a home restored from an old backup still knows them.
 
 ### 3. Restoring
@@ -66,25 +70,28 @@ The record lists the ID of everything ever forgotten, and when it was last writt
 `rikurid restore BACKUP SPARE` builds the home beside its place, and gives it its name at the end.
 
 1. It refuses if a home, or anything else, is already there. It never merges and never overwrites.
-2. It reads the record beside the backup. If that is missing, damaged, made with another key, or lists fewer things than any backup beside it knew, **it stops**.
+2. It reads the record beside the backup. If that is missing, damaged, made with another key, does not list all that every readable backup beside it knew, or carries another gap than the backup, **it stops**. A backup beside it that cannot be read cannot vouch for the record; the restore goes on and says so.
 3. It opens the database and forgets everything the record lists, through the same command, checks and history as the owner's own forget, before a single text file is copied.
 4. It copies the texts that remain, checks each against its hash, decrypts each once, and compares the state with the history.
 5. It moves the finished home into place, in one step.
 
 `--verify` does all of this in a second place and then throws the result away. It works while a home exists.
 
-`--record-lost` is the owner's explicit way on when the record is gone. What was forgotten after the backup may then be back. The restore says so, and health says so for as long as that home lives. Whatever a record that is readable but too old does list still stays forgotten.
+`--record-lost` is the owner's explicit way on when the record is gone. What was forgotten after the backup may then be back. The restore says so, and health says so for as long as that home lives. Whatever an old record, or any backup beside it, does list still stays forgotten.
 
 ### 4. What this does not promise
 
 - **A record that is only a little old cannot be told from a current one.** Suppose a folder was in a drawer when something was forgotten, and the computer is lost before it was connected again. Then nothing beside the backup knows. A restore therefore always says until when the folder was told, and to forget anything later again.
 - **Copies outside a managed restore are out of reach.** Someone with the spare key, an old backup and their own program can read what that backup holds (T01.15). So can someone who opens a hand-made copy of the home. To be rid of it for certain, destroy the old backups.
 - **An import can bring something back** if its chat was imported only after the backup was made: the restored home never knew that chat, so it does not recognise it as forgotten.
+- **A copy of a backup folder that is only stored is not told anything.** A restore from it says until when it was.
+- **After a restore without a record, older backups in every folder that home writes to need `--record-lost` too.** That is stricter than it has to be where a folder kept its own record.
 - **Another Rikuri home cannot share a folder**, unless it has the same master key, and then their records join.
 
 ## Consequences
 
 - Forgetting lasts as long as one folder's record does. Restoring an old backup without it needs a deliberate word.
+- A backup takes about as long as reading everything once more.
 - Each backup is a full copy. Ten backups take ten times the space. Sharing texts between backups can come later as a new format version.
 - The database is held in memory once while it is copied.
 - A backup needs the daemon stopped. Backups on a schedule need a way to run beside it.

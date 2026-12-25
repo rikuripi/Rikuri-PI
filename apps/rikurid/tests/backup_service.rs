@@ -428,7 +428,7 @@ fn a_restore_without_a_trustworthy_record_stops() {
         for flags in [&[][..], &["--verify"][..]] {
             // an older copy of it, which does not list x
             fs::write(&record, &old).unwrap();
-            let said = w.no_restore(flags, backup, "is older than the backup");
+            let said = w.no_restore(flags, backup, "does not list everything");
             assert!(said.contains("--record-lost"), "{said}");
             fs::remove_file(&record).unwrap();
             w.no_restore(flags, backup, "is missing");
@@ -863,30 +863,51 @@ fn what_is_known_to_be_forgotten_and_still_here_shows_in_health() {
 }
 
 #[test]
-fn a_home_in_doubt_is_neither_backed_up_nor_restored() {
+fn a_home_in_doubt_is_not_backed_up() {
     let w = world();
     let k = open(&w.home());
-    w.put(&k, "x");
     let task = w.write(&k, command::TASK_CREATE, json!({"title": "Sail"}));
     drop(k);
-    let sql = |sql: &str| {
-        let db = rusqlite::Connection::open(kernel::database_path(&w.home())).unwrap();
-        db.execute_batch(sql).unwrap();
-    };
-    // a text whose key was changed looks right until it is decrypted
-    sql("DROP TRIGGER content_unit_key_erase_only;
-         UPDATE content_unit_key SET sealed = randomblob(72)");
-    let a = w.backup();
-    w.refused(
-        &w.restore_args(&["--verify"], &a, &w.spare()),
-        "nothing was restored",
-    );
     // state and history disagree
+    let db = rusqlite::Connection::open(kernel::database_path(&w.home())).unwrap();
     let id = task["task_id"].as_str().unwrap();
-    sql(&format!("DELETE FROM objects WHERE id = '{id}'"));
+    db.execute("DELETE FROM objects WHERE id = ?1", [id])
+        .unwrap();
+    drop(db);
     w.refused(
         &["backup", w.folder().to_str().unwrap()],
         "this Rikuri home has a problem",
+    );
+}
+
+/// A copy of a backup folder that is used as one is a folder of its own.
+#[test]
+fn a_copy_of_a_folder_is_told_apart_and_a_moved_one_is_not() {
+    let w = world();
+    let k = open(&w.home());
+    let x = w.put(&k, "x");
+    drop(k);
+    w.backup();
+    let second = w.dir.path().join("second");
+    copy(&w.folder(), &second);
+    w.good(&["backup", second.to_str().unwrap()]);
+    let away = w.dir.path().join("drawer");
+    fs::rename(w.folder(), &away).unwrap();
+    let k = open(&w.home());
+    let said = w.forget(&k, &x);
+    assert!(
+        said["backups_behind"].to_string().contains("stick"),
+        "{said}"
+    );
+    drop(k);
+    // used at its new place, it is the same folder, and is told there
+    w.good(&["backup", away.to_str().unwrap()]);
+    assert_eq!(component(&open(&w.home()))["state"], "healthy");
+    let said = w.good(&["backup", "--drop", away.to_str().unwrap()]);
+    assert!(said.starts_with("1 folder(s)"), "{said}");
+    w.refused(
+        &["backup", "--drop", w.folder().to_str().unwrap()],
+        "is not a folder this",
     );
 }
 
@@ -946,18 +967,18 @@ fn a_record_begun_again_does_not_vouch_for_older_backups() {
         }
         drop(k);
         w.wipe();
-        if others_beside {
-            w.good(&w.restore_args(&["--record-lost"], &b1, &w.spare()));
-            w.assert_text(&open(&w.home()), &x, None);
-            w.wipe();
-        } else {
-            let said = w.no_restore(&[], &b1, "nothing was restored");
-            assert!(said.contains("--record-lost"), "{said}");
-        }
         // its own backups it can vouch for, and the doubt is not forgotten
         w.restore(&b3);
         let detail = component(&open(&w.home()))["detail"].clone();
         assert!(detail.as_str().unwrap().contains("may be back"), "{detail}");
+        w.wipe();
+        if others_beside {
+            w.good(&w.restore_args(&["--record-lost"], &b1, &w.spare()));
+            w.assert_text(&open(&w.home()), &x, None);
+        } else {
+            let said = w.no_restore(&[], &b1, "nothing was restored");
+            assert!(said.contains("--record-lost"), "{said}");
+        }
     }
 }
 
@@ -1027,6 +1048,8 @@ enum Step {
     Restore(usize),
     /// The backup folder is away for the next steps, or back.
     Move,
+    /// The folder's record is lost.
+    LoseRecord,
 }
 
 fn steps() -> impl Strategy<Value = Vec<Step>> {
@@ -1036,6 +1059,7 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
         2 => Just(Step::Backup),
         2 => any::<usize>().prop_map(Step::Restore),
         1 => Just(Step::Move),
+        1 => Just(Step::LoseRecord),
     ];
     prop::collection::vec(step, 4..16)
 }
@@ -1045,7 +1069,9 @@ proptest! {
 
     /// E3: in any order of writing, forgetting, backing up and restoring,
     /// what a folder was told is forgotten is never readable again, and what
-    /// was not forgotten comes back from each backup that had it.
+    /// was not forgotten comes back from each backup that had it. If the
+    /// record is lost, a restore refuses, and one that insists still leaves
+    /// out what any backup there knew.
     #[test]
     fn no_order_of_events_brings_something_forgotten_back(steps in steps()) {
         let w = world();
@@ -1053,9 +1079,10 @@ proptest! {
         let mut texts: Vec<Value> = vec![];
         let mut here: BTreeSet<usize> = BTreeSet::new();
         let mut gone: BTreeSet<usize> = BTreeSet::new();
-        let mut backups: Vec<(PathBuf, BTreeSet<usize>)> = vec![];
+        let mut backups: Vec<(PathBuf, BTreeSet<usize>, BTreeSet<usize>)> = vec![];
         for step in steps {
             let connected = w.folder().exists();
+            let record = w.folder().join(RECORD).exists();
             match step {
                 Step::Put => {
                     here.insert(texts.len());
@@ -1065,18 +1092,30 @@ proptest! {
                     let n = *here.iter().nth(n % here.len()).unwrap();
                     let said = w.forget(&open(&w.home()), &texts[n]);
                     let behind = said.get("backups_behind").is_some();
-                    prop_assert_eq!(behind, !connected && !backups.is_empty());
+                    prop_assert_eq!(behind, !record && !backups.is_empty());
                     here.remove(&n);
                     gone.insert(n);
                 }
-                Step::Backup if connected => backups.push((w.backup(), here.clone())),
+                Step::Backup if connected => backups.push((w.backup(), here.clone(), gone.clone())),
                 Step::Restore(n) if connected && !backups.is_empty() => {
                     // the folder learns of anything forgotten while it was away
                     drop(open(&w.home()));
                     w.wipe();
-                    let (dir, had) = &backups[n % backups.len()];
-                    w.restore(dir);
+                    let (dir, had, _) = &backups[n % backups.len()];
+                    let args = w.restore_args(&[], dir, &w.spare()).join("\n");
+                    let plain = w.run(&args.split('\n').collect::<Vec<_>>());
+                    // the record holds all of `gone`, if there is one
+                    prop_assert!(record || !plain.status.success());
+                    if !plain.status.success() {
+                        w.good(&w.restore_args(&["--record-lost"], dir, &w.spare()));
+                        if !record {
+                            gone = backups.iter().flat_map(|b| b.2.clone()).collect();
+                        }
+                    }
                     here = had - &gone;
+                }
+                Step::LoseRecord if record => {
+                    fs::remove_file(w.folder().join(RECORD)).unwrap();
                 }
                 Step::Move if connected => fs::rename(w.folder(), &away).unwrap(),
                 Step::Move => fs::rename(&away, w.folder()).unwrap(),

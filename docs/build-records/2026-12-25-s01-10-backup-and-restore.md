@@ -80,6 +80,22 @@ Run in this cloud container, which has no live node.
   - Removing the trial copy: it is removed a second way when that is skipped.
   - One in health, "still here"; `what_is_known_to_be_forgotten_and_still_here_shows_in_health` was added for it.
 - **Full gate, first run** (`3866137`): stopped at `test`, one failure. `failing_reads_turn_the_store_unhealthy_then_critical` showed that the new backup check, a read of its own that succeeds, hid a failing store in health. It is now part of the consistency check's one read.
+- **Full gate, second run** (`b217800`): PASS, 15 steps.
+
+### Independent verifier, round 1, at `b217800`: FAIL, four Important findings
+
+Each was repeated here by a test before it was corrected (`56f3e35`: four tests, four failures).
+
+| Finding | Correction | Test |
+| --- | --- | --- |
+| I1. A backup into a folder without a record first wrote an empty one. Killed there, an older backup's restore trusted it and brought back what was forgotten | A record begins with all that is known | `s01_10_kill_9_while_a_record_is_begun_again_brings_nothing_back` |
+| I2. Records were compared by how many things they list. A new one, begun by a home that did not know everything, passed once it was long enough | Each backup holds the list itself; a home restored without a record has a named gap, and vouches only for its own backups | `a_record_begun_again_does_not_vouch_for_older_backups`, `a_record_with_a_gap_vouches_only_for_backups_with_the_same` |
+| I3. Two sticks used at one place counted as one folder, so the one in the drawer looked up to date | A folder has an ID of its own | `two_sticks_at_one_place_are_told_apart`, `a_copy_of_a_folder_is_told_apart_and_a_moved_one_is_not` |
+| I4. A home with one unreadable text was backed up, and no restore accepted it | Every text is read before a backup is made, and the bad one is named | `a_text_that_cannot_be_read_is_named_and_not_backed_up` |
+
+- The random orders of E3 now also lose the record.
+- **Tests changed:** `a_home_in_doubt_is_neither_backed_up_nor_restored` expected the behaviour of I4 and is now `a_home_in_doubt_is_not_backed_up`; `a_record_is_trusted_only_if_no_backup_knows_more` compares lists instead of numbers; one expected message changed with its text.
+- **Nits:** an unreadable backup beside the record is now named also when its manifest is missing, and the ADR says what that means; the README says what a cut-off restore leaves. Not changed: health does not notice a record deleted from a folder that is up to date (the next backup says so); the snapshot in memory is not wiped (in the Module Contract's limitations).
 
 Not yet proven:
 
