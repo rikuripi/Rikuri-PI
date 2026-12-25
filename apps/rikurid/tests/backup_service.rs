@@ -322,6 +322,7 @@ fn everything_comes_back() {
     w.wipe();
     let said = w.restore(&dir);
     assert!(said.contains("6 text(s)"), "{said}");
+    assert!(!said.contains("other folder"), "{said}");
     assert!(
         said.contains("from the backup of 20") && said.contains(" UTC"),
         "{said}"
@@ -895,7 +896,8 @@ fn a_moved_folder_is_missed_until_the_owner_says_so() {
     let second = w.dir.path().join("second");
     copy(&w.folder(), &second);
     // the folder itself is there too, so this one is certainly a copy
-    w.refused(&["backup", "--same", second.to_str().unwrap()], "is a copy");
+    let said = w.refused(&["backup", "--same", second.to_str().unwrap()], "is a copy");
+    assert!(said.contains("backup --copy FOLDER"), "{said}");
     w.good(&["backup", "--copy", second.to_str().unwrap()]);
     let away = w.dir.path().join("drawer");
     fs::rename(w.folder(), &away).unwrap();
@@ -1152,6 +1154,8 @@ fn what_rikuri_says_to_do_loses_no_folder() {
         if restored {
             let a = fs::read_dir(&third).unwrap().map(|e| e.unwrap().path());
             let a = a.into_iter().find(|p| p.is_dir()).unwrap();
+            let said = w.good(&w.restore_args(&["--verify"], &a, &w.spare()));
+            assert!(!said.contains("other folder"), "{said}");
             w.wipe();
             let said = w.restore(&a);
             assert!(said.contains("in 2 other folder"), "{said}");

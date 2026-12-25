@@ -63,3 +63,4 @@ Repair cycle 1 of 2, each shown by a test first:
 | P1; a folder that lost its record | `a_restore_without_a_trusted_list_knows_the_folders_it_names` |
 
 - **Tests changed:** those that copied, moved or restored a folder now give the answer Rikuri asks for. The SIGKILL test answers `--same` where a kill fell between writing a record and noting its time.
+- **Mutants** on this correction: 53, of which 8 did not compile, 41 were caught and 4 missed: two about which hint is printed and when the note on other folders appears, which have a check now; the harmless one named above; and a hint that would also show for another missing file.
