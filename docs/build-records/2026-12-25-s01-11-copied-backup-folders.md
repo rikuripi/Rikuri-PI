@@ -40,3 +40,5 @@ Considered and not taken: a random mark inside the record, noted before the writ
 | A copy, or the original, first seen after a restore; and the way out | `after_a_restore_the_other_folders_are_asked_about` |
 | A restore, and `--verify`, after a restore without a record | `a_restore_names_an_earlier_one_without_a_list` |
 | SIGKILL at every step of a second backup | `s01_10_kill_9_at_every_step_of_a_backup_and_a_restore` |
+
+- **Mutants** on the changed lines: 19, of which 5 did not compile, 13 were caught and 1 missed: after `--record-lost`, keeping the times that the backup's database holds for other folders. It is harmless: such a time fits only the very file the lost home wrote, never a copy. Dropping them keeps one rule for every restore.
