@@ -198,7 +198,7 @@ pub(crate) fn excerpt(text: &str) -> String {
 }
 
 /// `2026-12-25T01:02:03Z`.
-pub(crate) fn time(t: Timestamp) -> String {
+pub fn time(t: Timestamp) -> String {
     const DAY: i64 = 24 * 60 * 60;
     let seconds = t.millis().div_euclid(1000);
     let (days, rest) = (seconds.div_euclid(DAY), seconds.rem_euclid(DAY));

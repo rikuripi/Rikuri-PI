@@ -1,0 +1,24 @@
+[package]
+name = "rikuri-backup"
+version = "0.1.0"
+description = "Rikuri Pi backups: the encrypted backup folder, and the record of what was forgotten that outlives every backup"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+blake3.workspace = true
+rikuri-content.workspace = true
+rikuri-domain.workspace = true
+rikuri-storage.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+rikuri-testkit.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

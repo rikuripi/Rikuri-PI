@@ -17,7 +17,7 @@ serde_json = "1.0.151"
 thiserror = "2.0.21"
 ulid = "3.0.0"
 proptest = "1.11.0"
-rusqlite = { version = "0.41.1", features = ["bundled"] }
+rusqlite = { version = "0.41.1", features = ["bundled", "serialize"] }
 tempfile = "3.27.0"
 blake3 = "1.8.7"
 # Content encryption (ADR 0020 §6, owner-approved 2026-12-23).
@@ -28,6 +28,7 @@ rikuri-domain = { path = "crates/rikuri-domain" }
 rikuri-storage = { path = "crates/rikuri-storage" }
 rikuri-ledger = { path = "crates/rikuri-ledger" }
 rikuri-knowledge = { path = "crates/rikuri-knowledge" }
+rikuri-backup = { path = "crates/rikuri-backup" }
 rikuri-content = { path = "crates/rikuri-content" }
 rikuri-import = { path = "crates/rikuri-import" }
 rikuri-projection = { path = "crates/rikuri-projection" }

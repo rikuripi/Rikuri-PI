@@ -1,0 +1,563 @@
+//! Backups in the kernel (Stage Plan S01.10, ADR 0014): telling every known
+//! backup folder what was forgotten, making a backup, and health.
+//!
+//! No command of the socket names a folder: the owner does, with `rikurid
+//! backup` (`crate::backups`), and the daemon then writes only the record
+//! there.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use rikuri_api::{Request, command};
+use rikuri_backup::{
+    Backup, BackupError, BackupFolder, Forgotten, KnownFolder, NewBackup, Origin, OtherFolder,
+    PART_BYTES, Step,
+};
+use rikuri_content::{BackupKey, ContentError, ContentStore};
+use rikuri_domain::{BackupFolderId, BackupId, ContentId, DeletionUnitId, Timestamp};
+use rikuri_storage::Tx;
+use serde_json::{Value, json};
+
+use super::{Kernel, migrations};
+use crate::health::{ComponentHealth, HealthState};
+
+const DAY_CHARS: usize = "2026-12-25".len();
+
+/// Why the folders could not be told, from the last time it was tried.
+pub(super) struct Service {
+    failed: Mutex<Vec<(BackupFolderId, String)>>,
+    health: Mutex<ComponentHealth>,
+}
+
+impl Default for Service {
+    fn default() -> Service {
+        Service {
+            failed: Mutex::new(vec![]),
+            health: Mutex::new(ComponentHealth::new("backup")),
+        }
+    }
+}
+
+/// What the store says about backups.
+pub(super) struct Checked {
+    folders: Vec<KnownFolder>,
+    behind: Vec<KnownFolder>,
+    origin: Option<Origin>,
+    still_here: usize,
+}
+
+/// A finished backup.
+pub(crate) struct Saved {
+    pub(crate) dir: PathBuf,
+    pub(crate) texts: usize,
+    /// Where the folder's damaged record was moved.
+    pub(crate) damaged_record: Option<PathBuf>,
+    /// The folder had backups and no usable record.
+    pub(crate) begun_again: bool,
+    /// Where the folder is still missed that this one was, or was copied
+    /// from.
+    pub(crate) missed: Option<String>,
+}
+
+/// What this home knows of what was forgotten, and what it cannot know.
+struct Knowledge {
+    folders: Vec<KnownFolder>,
+    units: BTreeSet<DeletionUnitId>,
+    gap: Option<BackupId>,
+    unheard: BTreeSet<(Timestamp, Timestamp)>,
+}
+
+impl Knowledge {
+    fn read(tx: &Tx<'_>, content: &ContentStore) -> Result<Knowledge, BackupError> {
+        Ok(Knowledge {
+            folders: rikuri_backup::folders(tx)?,
+            units: known(tx, content)?,
+            gap: rikuri_backup::origin(tx)?.and_then(|o| o.gap),
+            unheard: rikuri_backup::unheard(tx)?,
+        })
+    }
+
+    /// The record of the folder `id`, with all of it.
+    fn record(&self, id: BackupFolderId, as_of: Timestamp) -> Forgotten {
+        // told as they were before: one that is told now says so next time
+        let other = |f: &KnownFolder| OtherFolder {
+            id: f.id,
+            path: f.path.clone(),
+            told: f.told,
+        };
+        let others = self.folders.iter().filter(|f| f.id != id);
+        Forgotten {
+            folder: id,
+            as_of,
+            units: self.units.clone(),
+            gap: self.gap,
+            unheard: self.unheard.clone(),
+            others: others.map(other).collect(),
+        }
+    }
+}
+
+/// Whether what is connected where `f` belongs, with this record, is `f` as
+/// this home left it, and not a copy.
+fn is_it(f: &KnownFolder, record: &Forgotten, there: &BackupFolder<'_>) -> bool {
+    record.folder == f.id
+        && f.mark
+            .is_none_or(|m| there.mark().is_ok_and(|now| now == m))
+}
+
+/// Every unit this home knows to be forgotten.
+fn known(tx: &Tx<'_>, content: &ContentStore) -> Result<BTreeSet<DeletionUnitId>, BackupError> {
+    let mut all = rikuri_backup::forgotten_elsewhere(tx)?;
+    all.extend(content.forgotten(tx)?);
+    Ok(all)
+}
+
+/// The folders whose record may not list all that is known.
+fn behind(tx: &Tx<'_>, content: &ContentStore) -> Result<Vec<KnownFolder>, BackupError> {
+    let mut folders = rikuri_backup::folders(tx)?;
+    if folders.is_empty() {
+        return Ok(folders);
+    }
+    let known = known(tx, content)?.len() as u64;
+    folders.retain(|f| f.told < known);
+    Ok(folders)
+}
+
+/// What is known to be forgotten elsewhere, and was not here.
+fn still_here(tx: &Tx<'_>) -> Result<Vec<DeletionUnitId>, BackupError> {
+    let mut here = vec![];
+    for unit in rikuri_backup::forgotten_elsewhere(tx)? {
+        if rikuri_content::unit(tx, unit)?.is_some_and(|u| u.forgotten_at.is_none()) {
+            here.push(unit);
+        }
+    }
+    Ok(here)
+}
+
+impl Kernel {
+    /// Writes what was forgotten to the record of every known backup folder
+    /// that can be reached. Runs after each forget and at each start, so a
+    /// folder that was not connected is told later; until then health and
+    /// the forget's answer name it. What a folder knows to be forgotten and
+    /// this home still has (it was restored without a record, or another home
+    /// with its key forgot it) is forgotten here too. Does nothing under
+    /// quarantine.
+    pub(super) fn tell_backups(&self) {
+        let Ok(content) = self.content.get() else {
+            return;
+        };
+        if self.quarantined().is_some() {
+            return;
+        }
+        let failed = self
+            .tell(content, &content.backup_key(), &|| Ok(()))
+            .unwrap_or_else(|e| {
+                let why = e.to_string();
+                let all = self.store.read(rikuri_backup::folders).unwrap_or_default();
+                all.into_iter().map(|f| (f.id, why.clone())).collect()
+            });
+        // health counts what could not be forgotten
+        let _ = self.forget_again(&|| Ok(()));
+        if let Ok(mut last) = self.backup.failed.lock() {
+            *last = failed;
+        }
+    }
+
+    /// Joins the records of all reachable folders with what this home knows,
+    /// and writes the result to each. The folders that failed, with why.
+    fn tell(
+        &self,
+        content: &ContentStore,
+        key: &BackupKey,
+        step: Step<'_>,
+    ) -> Result<Vec<(BackupFolderId, String)>, BackupError> {
+        let folders = self.store.read(rikuri_backup::folders)?;
+        let (mut reached, mut failed) = (vec![], vec![]);
+        for f in folders {
+            // without its record it is not the folder, only a place where it
+            // is usually connected
+            let there = BackupFolder::new(Path::new(&f.path), key, step);
+            match there.record() {
+                Ok(record) if is_it(&f, &record, &there) => reached.push((f, record)),
+                Ok(_) => failed.push((
+                    f.id,
+                    "another backup folder, or a copy of it, is connected there".into(),
+                )),
+                Err(e) => failed.push((f.id, e.to_string())),
+            }
+        }
+        let known = self.store.write(|tx| {
+            for (_, record) in &reached {
+                rikuri_backup::remember_forgotten(tx, &record.units)?;
+                rikuri_backup::remember_unheard(tx, &record.unheard)?;
+            }
+            Knowledge::read(tx, content)
+        })?;
+        let told = known.units.len() as u64;
+        for (f, _) in reached {
+            let there = BackupFolder::new(Path::new(&f.path), key, step);
+            let write = || {
+                self.store.write(|tx| rikuri_backup::writing(tx, f.id))?;
+                there.write_record(&known.record(f.id, self.store.now()))?;
+                let mark = there.mark()?;
+                step().map_err(|source| BackupError::Io {
+                    path: f.path.clone(),
+                    source,
+                })?;
+                self.store
+                    .write(|tx| rikuri_backup::set_told(tx, f.id, told, mark))
+            };
+            if let Err(e) = write() {
+                failed.push((f.id, e.to_string()));
+            }
+        }
+        Ok(failed)
+    }
+
+    /// Adds to a forget's answer the folders whose backups can still bring it
+    /// back, because their record could not be written.
+    pub(super) fn with_backups_behind(&self, mut result: Value) -> Value {
+        let Ok(content) = self.content.get() else {
+            return result;
+        };
+        match self.store.read(|tx| behind(tx, content)) {
+            Ok(folders) if folders.is_empty() => {}
+            Ok(folders) => {
+                result["backups_behind"] = folders.into_iter().map(|f| f.path).collect();
+            }
+            Err(_) => result["backups_behind"] = json!("not known"),
+        }
+        result
+    }
+
+    /// Makes a backup in `folder`, which the home knows from then on.
+    pub(crate) fn save_backup(&self, folder: &Path, step: Step<'_>) -> Result<Saved, BackupError> {
+        let path = folder.to_str().ok_or_else(|| BackupError::Name {
+            path: folder.display().to_string(),
+        })?;
+        let content = self.content.get().map_err(|_| self.no_content())?;
+        let key = content.backup_key();
+        let at = self.store.now();
+        let backups = BackupFolder::new(folder, &key, step);
+        // what the backups and the record there know, this home must know too
+        let mut heard = backups.heard()?;
+        let found = match backups.record() {
+            Ok(record) => Some(record),
+            Err(BackupError::Missing { .. } | BackupError::Damaged { .. }) => None,
+            Err(e) => return Err(e),
+        };
+        let knows = self.store.write(|tx| {
+            if let Some(record) = &found {
+                heard.units.extend(&record.units);
+                rikuri_backup::remember_unheard(tx, &record.unheard)?;
+            }
+            rikuri_backup::remember_forgotten(tx, &heard.units)?;
+            Knowledge::read(tx, content)
+        })?;
+        // It is a folder this home knows only where, and as, this home left
+        // it. Anything else may be a copy, and then the other one has still
+        // to be told.
+        let before = |id| knows.folders.iter().find(|f| f.id == id);
+        let id = match &found {
+            Some(record) => match before(record.folder) {
+                Some(f) if f.path != path || !is_it(f, record, &backups) => None,
+                _ => Some(record.folder),
+            },
+            None => None,
+        };
+        let missed = match id.and_then(before) {
+            Some(_) => None,
+            None => found
+                .as_ref()
+                .and_then(|record| before(record.folder))
+                .or_else(|| knows.folders.iter().find(|f| f.path == path))
+                .map(|f| f.path.clone()),
+        };
+        let begun_again = found.is_none() && !backups.backups()?.is_empty();
+        let mut damaged_record = None;
+        let id = match id {
+            Some(id) => id,
+            None => {
+                let new =
+                    BackupFolderId::generate(self.ids.as_ref()).map_err(ContentError::from)?;
+                damaged_record = backups.begin_record(&knows.record(new, at))?;
+                new
+            }
+        };
+        // before the backup: a forget must reach the folder also if this is
+        // cut short
+        if before(id).is_none() {
+            let new = KnownFolder {
+                id,
+                path: path.to_owned(),
+                told: 0,
+                saved_at: None,
+                mark: None,
+            };
+            self.store
+                .write(|tx| rikuri_backup::know_folder(tx, &new))?;
+        }
+        self.tell(content, &key, step)?;
+        self.forget_again(step)
+            .map_err(|_| BackupError::StillHere { path: path.into() })?;
+        let units = self.store.read(|tx| known(tx, content))?;
+        if backups.record()?.units != units {
+            return Err(BackupError::Damaged {
+                path: path.to_owned(),
+                reason: "its record of what was forgotten could not be brought up to date",
+            });
+        }
+        // a restore reads everything too, and refuses what it cannot read
+        self.read_everything()?;
+        let (live, schema) = self.store.read(|tx| {
+            let mut schema = BTreeMap::new();
+            let names = migrations().iter().map(|m| m.component);
+            for name in std::iter::once("storage").chain(names) {
+                schema.insert(name.to_owned(), tx.schema_version(name)?.unwrap_or(0));
+            }
+            Ok::<_, BackupError>((content.live(tx)?, schema))
+        })?;
+        let database = self.store.snapshot()?;
+        let mut read = |id: ContentId| {
+            self.store
+                .read(|tx| content.sealed_file(tx, id))
+                .map_err(BackupError::from)
+        };
+        let dir = backups.save(&mut NewBackup {
+            id: BackupId::generate(self.ids.as_ref()).map_err(ContentError::from)?,
+            at,
+            day: &rikuri_projection::time(at)[..DAY_CHARS],
+            schema,
+            database: &database,
+            content: &live,
+            part_bytes: PART_BYTES,
+            read: &mut read,
+        })?;
+        self.store
+            .write(|tx| rikuri_backup::set_saved(tx, id, at))?;
+        Ok(Saved {
+            dir,
+            texts: live.len(),
+            damaged_record,
+            begun_again,
+            missed,
+        })
+    }
+
+    /// Stops telling the folders last used at `path` that are not connected
+    /// there now or, if there are none, the one that is. How many there were.
+    pub(crate) fn drop_backups(&self, paths: &[&Path]) -> Result<usize, BackupError> {
+        let content = self.content.get().map_err(|_| self.no_content())?;
+        let key = content.backup_key();
+        let mut there = self.store.read(rikuri_backup::folders)?;
+        there.retain(|f| paths.contains(&Path::new(&f.path)));
+        let away = |f: &KnownFolder| {
+            let there = BackupFolder::new(Path::new(&f.path), &key, &|| Ok(()));
+            there.record().map_or(true, |r| !is_it(f, &r, &there))
+        };
+        if there.iter().any(away) {
+            there.retain(away);
+        }
+        self.store.write(|tx| {
+            for f in &there {
+                rikuri_backup::drop_folder(tx, f.id)?;
+            }
+            Ok::<_, BackupError>(there.len())
+        })
+    }
+
+    /// Whether a spare of the key was ever seen.
+    pub(crate) fn has_spare_key(&self) -> bool {
+        self.content.spare_seen()
+    }
+
+    /// Forgets everything known to be forgotten elsewhere that this home still
+    /// holds, each by the same command as the owner's. How many there were.
+    pub(crate) fn forget_again(&self, step: Step<'_>) -> Result<usize, String> {
+        let content = self
+            .content
+            .get()
+            .map_err(|_| self.no_content().to_string())?;
+        let mut done = 0;
+        let here = self.store.read(still_here).map_err(|e| e.to_string())?;
+        for unit in here {
+            // asked again: forgetting a chat also forgets edits of its page
+            let row = self
+                .store
+                .read(|tx| rikuri_content::unit(tx, unit))
+                .map_err(|e| e.to_string())?;
+            if row.is_none_or(|u| u.forgotten_at.is_some()) {
+                continue;
+            }
+            step().map_err(|e| e.to_string())?;
+            let forget = Request::new(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}))
+                .with_idempotency_key(&format!("elsewhere-{unit}"));
+            if let Some(e) = self.handle(&forget).error {
+                return Err(e.message);
+            }
+            done += 1;
+        }
+        let waiting = self
+            .store
+            .read(|tx| content.pending_purge(tx))
+            .map_err(|e| e.to_string())?;
+        match waiting.first() {
+            Some(unit) => Err(format!("the key of {unit} could not be erased")),
+            None => Ok(done),
+        }
+    }
+
+    /// Puts the encrypted files of everything that should be readable in
+    /// their place. How many there were.
+    pub(crate) fn take_content(
+        &self,
+        backup: &Backup<'_>,
+        step: Step<'_>,
+    ) -> Result<usize, BackupError> {
+        let content = self.content.get().map_err(|_| self.no_content())?;
+        let mut wanted: BTreeSet<ContentId> = self
+            .store
+            .read(|tx| content.live(tx))?
+            .into_iter()
+            .collect();
+        let items = wanted.len();
+        backup.content(&mut |id, sealed| {
+            if wanted.remove(&id) {
+                step().map_err(|source| BackupError::Io {
+                    path: id.to_string(),
+                    source,
+                })?;
+                self.store.read(|tx| content.put_back(tx, id, sealed))?;
+            }
+            Ok(())
+        })?;
+        match wanted.first() {
+            Some(id) => Err(BackupError::NotInBackup { id: *id }),
+            None => Ok(items),
+        }
+    }
+
+    /// Decrypts everything that should be readable, one after the other.
+    pub(crate) fn read_everything(&self) -> Result<(), BackupError> {
+        let content = self.content.get().map_err(|_| self.no_content())?;
+        for id in self.store.read(|tx| content.live(tx))? {
+            self.store.read(|tx| {
+                let row = rikuri_content::item(tx, id)?
+                    .ok_or(ContentError::NotFound { kind: "content" })?;
+                let unreadable = |e: ContentError| BackupError::Unreadable {
+                    id,
+                    unit: row.deletion_unit_id,
+                    why: e.to_string(),
+                };
+                content
+                    .materialize(tx, row.space_id, id)
+                    .map_err(unreadable)
+            })?;
+        }
+        Ok(())
+    }
+
+    fn no_content(&self) -> BackupError {
+        BackupError::Damaged {
+            path: "stored content".into(),
+            reason: "it is unavailable; `rikuri health` says why",
+        }
+    }
+
+    /// What health needs to know, or why it cannot. Read in the consistency
+    /// check's transaction: one of its own would succeed while others fail,
+    /// and so hide a failing store.
+    pub(super) fn check_backups(&self, tx: &Tx<'_>) -> Result<Checked, String> {
+        let content = self
+            .content
+            .get()
+            .map_err(|_| "stored content is unavailable, so no backup can be made".to_owned())?;
+        let look = || {
+            Ok::<_, BackupError>(Checked {
+                folders: rikuri_backup::folders(tx)?,
+                behind: behind(tx, content)?,
+                origin: rikuri_backup::origin(tx)?,
+                still_here: still_here(tx)?.len(),
+            })
+        };
+        look().map_err(|e| e.to_string())
+    }
+
+    /// The backup component's health: whether something forgotten can still
+    /// come back from a backup, and when the last one was made.
+    pub(super) fn record_backups(&self, at: Timestamp, checked: Result<Checked, String>) {
+        let (state, detail, folders) = match checked {
+            Err(why) => (HealthState::Degraded, why, 0),
+            Ok(Checked {
+                folders,
+                behind,
+                origin,
+                still_here,
+            }) => {
+                let mut detail = match folders.iter().filter_map(|f| f.saved_at).max() {
+                    Some(last) => format!("last backup {}", rikuri_projection::time(last)),
+                    None => "no backup was ever made (rikurid backup FOLDER)".into(),
+                };
+                if let Some(o) = origin {
+                    let from = rikuri_projection::time(o.restored_at);
+                    detail.push_str(&format!("; restored from a backup on {from}"));
+                    if o.gap.is_some() {
+                        detail.push_str(
+                            "; that restore, or one before it, had no trustworthy record of \
+                             what was forgotten: something forgotten before it may be back",
+                        );
+                    }
+                }
+                let mut state = HealthState::Healthy;
+                if let Some(first) = behind.first() {
+                    state = HealthState::Degraded;
+                    detail = format!(
+                        "something forgotten could still come back from the backups in {} \
+                         folder(s), first {} (last backup there: {}): {}. Connect it and restart rikurid or, if it is \
+                         gone for good, run rikurid backup --drop FOLDER; {detail}",
+                        behind.len(),
+                        first.path,
+                        first
+                            .saved_at
+                            .map_or("not known".into(), rikuri_projection::time),
+                        self.why_behind(first.id)
+                    );
+                }
+                if still_here > 0 {
+                    state = HealthState::Degraded;
+                    detail = format!(
+                        "{still_here} thing(s) a backup folder lists as forgotten are still \
+                         here; restart rikurid to forget them; {detail}"
+                    );
+                }
+                (state, detail, folders.len())
+            }
+        };
+        if let Ok(mut h) = self.backup.health.lock() {
+            h.record_state(at, state, detail, folders);
+        }
+    }
+
+    pub(super) fn backup_health(&self) -> ComponentHealth {
+        let health = self.backup.health.lock();
+        health.map_or_else(|_| ComponentHealth::new("backup"), |h| h.clone())
+    }
+
+    fn why_behind(&self, id: BackupFolderId) -> String {
+        let failed = self.backup.failed.lock().ok();
+        failed
+            .and_then(|f| f.iter().find(|(f, _)| *f == id).map(|(_, why)| why.clone()))
+            .unwrap_or_else(|| "it was not tried since the start".into())
+    }
+}
+
+/// The time as people read it.
+pub(crate) fn shown(t: Timestamp) -> String {
+    let t = rikuri_projection::time(t);
+    format!(
+        "{} {} UTC",
+        &t[..DAY_CHARS],
+        &t[DAY_CHARS + 1..DAY_CHARS + 6]
+    )
+}

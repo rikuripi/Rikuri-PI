@@ -15,4 +15,5 @@ mod sources;
 
 pub use error::ProjectionError;
 pub use folder::{Base, Blocked, Edit, Folder, MAX_PAGE_BYTES, Report, Status, Step};
+pub use markdown::time;
 pub use pages::{GENERATOR, Page, Rendered, render};

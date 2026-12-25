@@ -7,6 +7,7 @@
 #[cfg(all(feature = "e2-fixture", not(target_os = "linux")))]
 compile_error!("the E2 fixture feature is a Linux-only experiment");
 
+pub mod backups;
 mod candidate;
 pub mod crash;
 #[cfg(all(feature = "e2-fixture", target_os = "linux"))]

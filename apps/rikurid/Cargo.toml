@@ -18,6 +18,7 @@ crash-injection = []
 
 [dependencies]
 rikuri-api.workspace = true
+rikuri-backup.workspace = true
 rikuri-content.workspace = true
 rikuri-domain.workspace = true
 rikuri-import.workspace = true
