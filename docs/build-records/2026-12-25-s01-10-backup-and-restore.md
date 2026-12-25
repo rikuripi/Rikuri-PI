@@ -93,6 +93,7 @@ Each was repeated here by a test before it was corrected (`56f3e35`: four tests,
 | I3. Two sticks used at one place counted as one folder, so the one in the drawer looked up to date | A folder has an ID of its own | `two_sticks_at_one_place_are_told_apart`, `a_copy_of_a_folder_is_told_apart_and_a_moved_one_is_not` |
 | I4. A home with one unreadable text was backed up, and no restore accepted it | Every text is read before a backup is made, and the bad one is named | `a_text_that_cannot_be_read_is_named_and_not_backed_up` |
 
+- **Mutants** on the corrected lines: 74, of which 10 did not compile, 61 were caught and 3 were missed: the name of an unfinished backup, the hint for an unreadable text, and which of two folders at one place is dropped. Each has a test now.
 - The random orders of E3 now also lose the record.
 - **Tests changed:** `a_home_in_doubt_is_neither_backed_up_nor_restored` expected the behaviour of I4 and is now `a_home_in_doubt_is_not_backed_up`; `a_record_is_trusted_only_if_no_backup_knows_more` compares lists instead of numbers; one expected message changed with its text.
 - **Nits:** an unreadable backup beside the record is now named also when its manifest is missing, and the ADR says what that means; the README says what a cut-off restore leaves. Not changed: health does not notice a record deleted from a folder that is up to date (the next backup says so); the snapshot in memory is not wiped (in the Module Contract's limitations).

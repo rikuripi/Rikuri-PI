@@ -264,6 +264,7 @@ fn a_record_is_trusted_only_if_no_backup_knows_more() {
     for other in ["photos", "rikuri-x.unfinished"] {
         fs::create_dir(w.dir.path().join(other)).unwrap();
     }
+    fs::write(w.dir.path().join("rikuri-x.unfinished").join(MANIFEST), "x").unwrap();
     assert_eq!(trusted(&before).unwrap().unread.len(), 1);
 }
 

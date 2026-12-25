@@ -1012,6 +1012,35 @@ fn two_sticks_at_one_place_are_told_apart() {
     w.assert_text(&open(&w.home()), &x, None);
 }
 
+/// Of two at one place, the one that is gone is dropped, not the one there.
+#[test]
+fn dropping_a_place_drops_what_is_not_there() {
+    let w = world();
+    let stick = w.folder().to_str().unwrap().to_owned();
+    w.backup();
+    fs::rename(w.folder(), w.dir.path().join("lost")).unwrap();
+    fs::create_dir(w.folder()).unwrap();
+    w.backup();
+    let k = open(&w.home());
+    let x = w.put(&k, "x");
+    drop(k);
+    let b = w.backup();
+    let said = w.good(&["backup", "--drop", &stick]);
+    assert!(said.starts_with("1 folder(s)"), "{said}");
+    let k = open(&w.home());
+    let said = w.forget(&k, &x);
+    assert_eq!(said.get("backups_behind"), None, "{said}");
+    drop(k);
+    w.wipe();
+    w.restore(&b);
+    w.assert_text(&open(&w.home()), &x, None);
+    assert!(
+        w.good(&["backup", "--drop", &stick])
+            .starts_with("1 folder(s)")
+    );
+    w.refused(&["backup", "--drop", &stick], "is not a folder this");
+}
+
 /// Review round 1, I4: what no restore would accept is not a backup.
 #[test]
 fn a_text_that_cannot_be_read_is_named_and_not_backed_up() {
@@ -1027,7 +1056,8 @@ fn a_text_that_cannot_be_read_is_named_and_not_backed_up() {
     .unwrap();
     drop(db);
     let unit = bad["deletion_unit_id"].as_str().unwrap();
-    w.refused(&["backup", w.folder().to_str().unwrap()], unit);
+    let said = w.refused(&["backup", w.folder().to_str().unwrap()], unit);
+    assert!(said.contains("rikuri content forget"), "{said}");
     assert!(w.backups().is_empty());
     // the way on that it names
     let k = open(&w.home());
