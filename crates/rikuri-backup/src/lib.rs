@@ -17,7 +17,8 @@ pub use disk::Step;
 pub use error::BackupError;
 pub use folder::{BackupFolder, Forgotten, Heard, NewBackup, OtherFolder, RECORD, Trusted};
 pub use known::{
-    KnownFolder, MIGRATIONS, Origin, drop_folder, folders, forgotten_elsewhere, know_folder,
-    origin, remember_forgotten, remember_unheard, set_origin, set_saved, set_told, unheard,
+    KnownFolder, MIGRATIONS, Origin, drop_folder, folders, forgotten_elsewhere, found_at,
+    know_folder, origin, remember_forgotten, remember_unheard, set_origin, set_saved, set_told,
+    unheard,
 };
 pub use saved::{Backup, ContentFile, Each, MANIFEST, Manifest, PART_BYTES};

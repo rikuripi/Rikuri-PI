@@ -1604,8 +1604,18 @@ fn s01_10_kill_9_at_every_step_of_a_backup_and_a_restore() -> TestResult {
         once(&home, &args, None)
     };
 
+    // Killed between writing the list and remembering its mark, the home does
+    // not recognise the folder, and asks. That never happens at the first step.
+    let save = |step| {
+        let (plain, same) = ([backup, stick.as_os_str()], OsStr::new("--same"));
+        once(&home, &plain, Some(step)).or_else(|e| {
+            assert!(step > 0 && e.to_string().contains("or a copy of it"), "{e}");
+            once(&home, &[backup, same, stick.as_os_str()], Some(step))
+        })
+    };
+
     let mut killed = 0;
-    while once(&home, &[backup, stick.as_os_str()], Some(killed))?.is_none() {
+    while save(killed)?.is_none() {
         killed += 1;
         assert!(killed < 200, "a backup never finishes");
         for dir in finished()? {
@@ -1620,19 +1630,11 @@ fn s01_10_kill_9_at_every_step_of_a_backup_and_a_restore() -> TestResult {
 
     // and once more, now that the home knows the folder
     let mut killed = 0;
-    while once(&home, &[backup, stick.as_os_str()], Some(killed))?.is_none() {
+    while save(killed)?.is_none() {
         killed += 1;
         assert!(killed < 200, "a second backup never finishes");
     }
     assert_eq!(finished()?.len(), 2);
-    // Killed between writing the list and remembering its mark, the home does
-    // not know the folder again, and asks. The answer drops the old entry; if
-    // there were none, it would drop the folder itself, and fail below.
-    once(
-        &home,
-        &[backup, OsStr::new("--drop"), stick.as_os_str()],
-        None,
-    )?;
 
     let mut d = Daemon::start(&home, &[])?;
     let forget = Request::new(

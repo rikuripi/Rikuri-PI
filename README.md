@@ -45,8 +45,8 @@ What you forget stays forgotten, in old backups too:
 - If the folder was not connected when you forgot something, `rikuri health` says so. Connect it and start `rikurid` again.
 - If that file is missing, damaged or too old, a restore stops and says why. `--record-lost` goes on all the same, and may bring back what you forgot after the backup.
 - For a second or a bigger USB stick, run `rikurid backup` on it too. That is better than copying the first one by hand: both are then told what you forget, also if they take turns in the same port. A copy that Rikuri never saw is not.
-- If you move the folder, or its list is lost, the next backup counts it as a new one and says so. `rikurid backup --drop OLD-FOLDER` then says that the old one is no more.
-- If the folder itself is gone for good: `rikurid backup --drop FOLDER`.
+- If you move or copy a backup folder, Rikuri asks which it is. `rikurid backup --same FOLDER` says it is the one it knows. `rikurid backup --copy FOLDER` says it is a copy, to be used beside the other one. After a restore it asks once for each folder but the one you restored from.
+- If a folder is gone for good: `rikurid backup --drop FOLDER`.
 
 Rikuri cannot reach copies it does not manage. If you copied the home by hand, or exported a chat, or someone else has an old backup and your spare key, then what was forgotten since can still be read there. Rikuri does not claim to erase it; destroy those copies yourself. The same goes for the original export of a chat you imported.
 

@@ -1221,7 +1221,13 @@ fn a_restore_without_a_trusted_list_knows_the_folders_it_names() {
     fs::remove_file(w.folder().join(RECORD)).unwrap();
     w.wipe();
     w.good(&w.restore_args(&["--record-lost"], &a, &w.spare()));
-    w.backup();
+    // without its list, it is a new folder, and the old entry can be named
+    let stick = w.folder().to_str().unwrap().to_owned();
+    w.refused(&["backup", "--same", &stick], "as a new folder");
+    let said = w.good(&["backup", &stick]);
+    let id = said.split_whitespace().find(|s| s.starts_with("bfolder_"));
+    let said = w.good(&["backup", "--drop", id.unwrap()]);
+    assert!(said.contains("is no longer told"), "{said}");
     let third = w.dir.path().join("third");
     fs::create_dir(&third).unwrap();
     w.good(&["backup", third.to_str().unwrap()]);

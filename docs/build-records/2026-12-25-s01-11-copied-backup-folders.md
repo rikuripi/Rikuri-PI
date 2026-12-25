@@ -18,7 +18,7 @@ Template A, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
 
 A home recognises a folder by the change time of its record's file, which no copy keeps. V1 was that a home *without* a noted time accepted anything. It had none after a failed write, because the old time was cleared before the write, and none after a restore.
 
-- **No time, no recognition.** The folder is then named as not told, with what to do.
+- **No time, no recognition.** The folder is then named as not told, and a backup to it stops and asks: `--same` or `--copy`.
 - **The old time stays until the new one is known.** A write that fails leaves the old record, and its time still fits. A kill in the moment between the two makes the home ask once.
 - **A restore notes the time of the folder it reads from,** the only one it sees. It names the others.
 - **What any readable record lists is followed,** also where the folder is not recognised: listing is never wrong, only not writing there is safe.
@@ -28,7 +28,7 @@ Considered and not taken: a random mark inside the record, noted before the writ
 ## 3. Implement
 
 - `is_it`, `tell` and `save_backup` in `apps/rikurid/src/kernel/backup.rs`; `known` and `fill` in `apps/rikurid/src/backups.rs`; `writing` is removed from `rikuri-backup`.
-- **Tests changed:** `one_folder_learns_from_another` expected a restored home to take the second folder without asking, which is V1; it now gives the answer. The SIGKILL test gives the answer after its kills.
+- **Tests changed:** `one_folder_learns_from_another` expected a restored home to take the second folder without asking, which is V1; it now gives the answer. So does the SIGKILL test after its kills.
 
 ## 4. Verify
 
@@ -42,3 +42,24 @@ Considered and not taken: a random mark inside the record, noted before the writ
 | SIGKILL at every step of a second backup | `s01_10_kill_9_at_every_step_of_a_backup_and_a_restore` |
 
 - **Mutants** on the changed lines: 19, of which 5 did not compile, 13 were caught and 1 missed: after `--record-lost`, keeping the times that the backup's database holds for other folders. It is harmless: such a time fits only the very file the lost home wrote, never a copy. Dropping them keeps one rule for every restore.
+
+- **Full gate, first run** (`317990e`): PASS, 15 steps.
+
+### Independent verifier, round 1, at `317990e`: FAIL, one Important finding
+
+- **I1.** V1 itself is closed. But the advice printed with it, "back up, then `--drop FOLDER`", names a place and not a folder. With two sticks in one port, or a new place after a restore, it dropped a stick in use, which was then never told.
+- **P1**, older: `--record-lost` did not follow the other folders that an untrusted record names.
+
+Repair cycle 1 of 2, each shown by a test first:
+
+- The advice is gone. `--same` takes the folder's ID from its own record, so it can only mean that one, and drops nothing. A backup no longer makes a new folder by itself of one that looks like a copy.
+- `--drop` never drops more than one folder; health and the note name it by its ID.
+- `--record-lost` joins the folders of the record with those of the backup.
+
+| Case | Test |
+| --- | --- |
+| Two sticks in one port, before and after a restore; a folder with a new place | `what_rikuri_says_to_do_loses_no_folder` |
+| A folder that was moved; `--same` for a certain copy | `a_moved_folder_is_missed_until_the_owner_says_so` |
+| P1; a folder that lost its record | `a_restore_without_a_trusted_list_knows_the_folders_it_names` |
+
+- **Tests changed:** those that copied, moved or restored a folder now give the answer Rikuri asks for. The SIGKILL test answers `--same` where a kill fell between writing a record and noting its time.

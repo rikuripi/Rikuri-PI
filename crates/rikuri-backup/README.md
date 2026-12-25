@@ -33,7 +33,7 @@ Trusted kernel code over an untrusted folder. Nothing read there is used before 
 - `BackupFolder::new(dir, key, step)` with `begin_record`, `record`, `trusted_record`, `heard`, `mark`, `write_record`, `backups`, `save`; `Forgotten`, `OtherFolder`, `Heard`, `Trusted`, `NewBackup`, `RECORD`.
 - `Backup::open(dir, key)` with `manifest`, `database`, `content`, `check`; `Manifest`, `ContentFile`, `Each`, `MANIFEST`, `PART_BYTES`.
 - `Step`: called before each change to the disk, so that tests can stop or fail there.
-- `MIGRATIONS`; `folders`, `know_folder`, `drop_folder`, `set_told`, `set_saved`, `forgotten_elsewhere`, `remember_forgotten`, `unheard`, `remember_unheard`, `origin`, `set_origin`; `KnownFolder`, `Origin`.
+- `MIGRATIONS`; `folders`, `know_folder`, `drop_folder`, `found_at`, `set_told`, `set_saved`, `forgotten_elsewhere`, `remember_forgotten`, `unheard`, `remember_unheard`, `origin`, `set_origin`; `KnownFolder`, `Origin`.
 
 ## Allowed dependencies
 
@@ -46,7 +46,7 @@ Trusted kernel code over an untrusted folder. Nothing read there is used before 
 ## Failure and degraded behavior
 
 - A write that fails leaves the record as it was, or whole and new, and no backup that looks finished.
-- `Missing`, `Damaged`, `OtherKey`, `TooNew`, `RecordTooOld` and `RecordBegunAgain` say apart what is wrong, with the path.
+- `Missing`, `Damaged`, `OtherKey`, `TooNew`, `RecordTooOld` and `RecordBegunAgain` say apart what is wrong, with the path. `NotRecognised` and `IsACopy` are for the owner to answer.
 - A damaged record is moved aside, never deleted, and only when a home that knows everything it forgot writes a new one.
 
 ## Health / last-success signal

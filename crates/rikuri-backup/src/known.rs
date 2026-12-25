@@ -148,6 +148,15 @@ pub fn drop_folder(tx: &Tx<'_>, id: BackupFolderId) -> Result<(), BackupError> {
     Ok(())
 }
 
+/// The folder is this one, wherever it was.
+pub fn found_at(tx: &Tx<'_>, id: BackupFolderId, path: &str, mark: i64) -> Result<(), BackupError> {
+    tx.execute(
+        "UPDATE backup_folder SET path = ?2, mark = ?3 WHERE folder_id = ?1",
+        params![id.to_string(), path, mark],
+    )?;
+    Ok(())
+}
+
 /// The folder's record now lists `told` units, and has this mark.
 pub fn set_told(tx: &Tx<'_>, id: BackupFolderId, told: u64, mark: i64) -> Result<(), BackupError> {
     tx.execute(

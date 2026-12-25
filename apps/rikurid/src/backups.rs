@@ -7,7 +7,7 @@
 //! there what was forgotten since the backup, reads every text, and only then
 //! gives it its name. So there is either no home or a whole one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,7 @@ use rikuri_storage::{StorageError, Store};
 use serde_json::json;
 
 use crate::crash::NoCrash;
+pub use crate::kernel::backup::Said;
 use crate::kernel::backup::shown;
 use crate::kernel::{
     Idempotency, Kernel, KernelConfig, database_path, master_key_path, migrations,
@@ -39,6 +40,7 @@ const BUILDING: &str = ".restore";
 pub enum BackupCommand {
     Save {
         folder: PathBuf,
+        said: Said,
     },
     /// Stop telling a folder what was forgotten: it is gone for good.
     Drop {
@@ -62,7 +64,7 @@ pub struct Restore {
 /// Neither the answer nor an error holds a key or anything stored.
 pub fn run(command: &BackupCommand, home: &Path) -> Result<String, String> {
     match command {
-        BackupCommand::Save { folder } => save(home, folder),
+        BackupCommand::Save { folder, said } => save(home, folder, *said),
         BackupCommand::Drop { folder } => drop_folder(home, folder),
         BackupCommand::Restore(r) => restore(home, r),
     }
@@ -90,7 +92,7 @@ fn sound(kernel: &Kernel) -> Result<(), String> {
     }
 }
 
-fn save(home: &Path, folder: &Path) -> Result<String, String> {
+fn save(home: &Path, folder: &Path, is: Said) -> Result<String, String> {
     // the daemon must be stopped, and a mistyped --home must not make one
     drop(keys::open_stopped(home)?);
     let folder = folder
@@ -99,12 +101,23 @@ fn save(home: &Path, folder: &Path) -> Result<String, String> {
     keys::outside(home, &folder.join(RECORD), "a backup")?;
     let kernel = open(home)?;
     sound(&kernel)?;
-    let saved = kernel.save_backup(&folder, &step).map_err(|e| {
+    let saved = kernel.save_backup(&folder, is, &step).map_err(|e| {
         let hint = match e {
             BackupError::Unreadable { .. } => {
                 "\nNo restore would accept it. Put its file back if you can, or start rikurid, \
                      forget it (rikuri content forget with that deletion unit), and back up again. \
                      Forgetting one message of a chat forgets the whole chat."
+            }
+            BackupError::NotRecognised { .. } => {
+                "\nIf it is that folder, moved or changed or not used since a restore, run: rikurid \
+                 backup --same FOLDER. If it is a copy, run: rikurid backup --copy FOLDER. Then the \
+                 other one is still asked for, until it was told what you forgot."
+            }
+            BackupError::Missing { .. } if is == Said::Same => {
+                "\nBack up to it as a new folder: rikurid backup FOLDER"
+            }
+            BackupError::IsACopy { .. } => {
+                "\nTo use it as a folder of its own, run: rikurid backup --copy FOLDER"
             }
             _ => "",
         };
@@ -134,11 +147,12 @@ fn save(home: &Path, folder: &Path) -> Result<String, String> {
              is written anew from all that this home knows.",
         );
     }
-    if let Some(missed) = saved.missed {
+    if !saved.used_there.is_empty() {
         said.push_str(&format!(
-            "\nNOTE: this counts as a new folder, because it is not as this home left the one last \
-             used at {missed}. If this is another one, or a copy, all is well. If it is the same one, \
-             moved or with its list lost, run: rikurid backup --drop {missed}"
+            "\nNOTE: this counts as a new folder, because it has no list to know it by. If it is one \
+             that was used there before, and its list was lost, drop the old entry with: rikurid \
+             backup --drop ID. Those used there are:{}",
+            listed(&saved.used_there)
         ));
     }
     if pages_changed(&kernel) {
@@ -158,25 +172,41 @@ fn pages_changed(kernel: &Kernel) -> bool {
         .is_some_and(|s| s["edited"]["count"].as_u64().is_some_and(|n| n > 0))
 }
 
+/// One line for each folder, with the ID that names it for `--drop`.
+fn listed(folders: &[KnownFolder]) -> String {
+    let line = |f: &KnownFolder| {
+        let last = f.saved_at.map_or("not known".into(), shown);
+        format!("\n{} at {}, last backup {last}", f.id, f.path)
+    };
+    folders.iter().map(line).collect()
+}
+
 fn drop_folder(home: &Path, folder: &Path) -> Result<String, String> {
     drop(keys::open_stopped(home)?);
+    let id = folder.to_str().and_then(|s| s.parse().ok());
     // gone, it has no other name than the one that was given
     let real = folder.canonicalize().unwrap_or_else(|_| folder.into());
     let dropped = open(home)?
-        .drop_backups(&[folder, &real])
+        .drop_backups(id, &[folder, &real])
         .map_err(|e| e.to_string())?;
-    if dropped == 0 {
-        return Err(format!(
+    match dropped.as_slice() {
+        [] => Err(format!(
             "{} is not a folder this Rikuri home has backups in",
             folder.display()
-        ));
+        )),
+        [_] => Ok(format!(
+            "this folder is no longer told what is forgotten:{}\n\
+             Nothing in it was changed: a backup there can still bring back what you forget from \
+             now on, so destroy it if you still have it.",
+            listed(&dropped)
+        )),
+        several => Err(format!(
+            "{} folders were last used there, and none was dropped. Name the one that is gone by \
+             its ID:{}",
+            several.len(),
+            listed(several)
+        )),
     }
-    Ok(format!(
-        "{dropped} folder(s) last used at {} are no longer told what is forgotten. Nothing in them \
-         was changed: a backup there can still bring back what you forget from now on, so destroy \
-         it if you still have it.",
-        folder.display()
-    ))
 }
 
 /// What is known to be forgotten, for a restore.
@@ -188,6 +218,8 @@ struct Known {
     /// The folder, by its record, and that record's mark: the new home saw
     /// this one, and no other.
     here: Option<(BackupFolderId, i64)>,
+    /// The other folders its record names, trusted or not.
+    others: Vec<OtherFolder>,
     note: Option<String>,
 }
 
@@ -198,6 +230,7 @@ fn known(folder: &BackupFolder<'_>, backup: &Backup<'_>, r: &Restore) -> Result<
     match folder.trusted_record(backup.manifest()) {
         Ok(t) => Ok(Known {
             here: mark.map(|m| (t.record.folder, m)),
+            others: t.record.others.clone(),
             units: t.record.units.clone(),
             trusted: Some(t.record),
             note: t.unread.first().map(|dir| {
@@ -214,12 +247,13 @@ fn known(folder: &BackupFolder<'_>, backup: &Backup<'_>, r: &Restore) -> Result<
         Err(_) if r.record_lost => {
             let record = folder.record().ok();
             let here = record.as_ref().map(|r| r.folder).zip(mark);
-            let mut units = record.map(|r| r.units).unwrap_or_default();
+            let (mut units, others) = record.map(|r| (r.units, r.others)).unwrap_or_default();
             units.extend(folder.heard().map(|h| h.units).unwrap_or_default());
             Ok(Known {
                 trusted: None,
                 units,
                 here,
+                others,
                 note: None,
             })
         }
@@ -292,13 +326,13 @@ fn restore(home: &Path, r: &Restore) -> Result<String, String> {
         ),
     }
     said.push_str(known.note.as_deref().unwrap_or_default());
-    if let (false, Some(first)) = (r.verify, done.others.first()) {
+    if !r.verify && !done.others.is_empty() {
         said.push_str(&format!(
-            "\nNOTE: there are backups in {} other backup folder(s), first {first}. This home never \
-             saw them, and cannot tell them from a copy. Connect each one that you used before, not \
-             a copy of it, and run: rikurid backup FOLDER, and then: rikurid backup --drop FOLDER. \
-             Until then it is not told what you forget.",
-            done.others.len()
+            "\nNOTE: there are backups in {} other folder(s). This home did not use them yet, and \
+             cannot tell them from a copy. Connect each one, not a copy of it, and run: rikurid \
+             backup --same FOLDER. Until then it is not told what you forget. They were at:\n{}",
+            done.others.len(),
+            done.others.join("\n")
         ));
     }
     if !r.verify {
@@ -425,24 +459,25 @@ fn fill(
 
     // From its first start on, the home tells its folders again. The record
     // knows them better than a backup does, which may be older than one.
-    let folders: Vec<KnownFolder> = match trusted {
-        None => folders,
-        Some(r) => {
-            let known = |o: &OtherFolder| KnownFolder {
-                id: o.id,
-                path: o.path.clone(),
-                told: o.told,
-                saved_at: None,
-                mark: None,
-            };
-            r.others.iter().map(known).collect()
+    let named = known.others.iter().map(|o| KnownFolder {
+        id: o.id,
+        path: o.path.clone(),
+        told: o.told,
+        saved_at: None,
+        mark: None,
+    });
+    let mut others: BTreeMap<_, _> = named.map(|f| (f.id, f)).collect();
+    if trusted.is_none() {
+        // it never saw them, so it has no mark of them
+        for f in folders {
+            others
+                .entry(f.id)
+                .or_insert(KnownFolder { mark: None, ..f });
         }
-    };
-    // it never saw the others, so it has no mark of them
-    let others = folders
-        .into_iter()
-        .filter(|f| known.here.is_none_or(|(id, _)| f.id != id))
-        .map(|f| KnownFolder { mark: None, ..f });
+    }
+    if let Some((id, _)) = known.here {
+        others.remove(&id);
+    }
     let here = known.here.map(|(id, mark)| KnownFolder {
         id,
         path: folder.to_string_lossy().into_owned(),
@@ -450,7 +485,7 @@ fn fill(
         saved_at: Some(backup.manifest().made_at),
         mark: Some(mark),
     });
-    let folders: Vec<KnownFolder> = here.into_iter().chain(others).collect();
+    let folders: Vec<KnownFolder> = here.into_iter().chain(others.into_values()).collect();
     kernel
         .store()
         .write(|tx| {

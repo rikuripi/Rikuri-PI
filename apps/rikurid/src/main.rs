@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use rikuri_domain::{SystemClock, SystemIdSource};
-use rikurid::backups::{self, BackupCommand, Restore};
+use rikurid::backups::{self, BackupCommand, Restore, Said};
 use rikurid::crash::{CrashHook, NoCrash};
 use rikurid::keys::{self, KeyCommand};
 use rikurid::{Idempotency, Kernel, KernelConfig, server};
@@ -93,6 +93,10 @@ const USAGE: &str = "usage: rikurid [--home DIR] [--socket PATH]
        rikurid [--home DIR] key check FILE    check that a spare opens what is stored
        rikurid [--home DIR] key restore FILE  put the key back from a spare
        rikurid [--home DIR] backup FOLDER     make an encrypted backup in a folder
+       rikurid [--home DIR] backup --same FOLDER
+       rikurid [--home DIR] backup --copy FOLDER
+                                              the same, when rikurid asks whether the folder is the
+                                              one it knows or a copy of it
        rikurid [--home DIR] backup --drop FOLDER
                                               stop telling a folder that is gone for good what
                                               was forgotten
@@ -123,9 +127,18 @@ fn backup_command(word: &str, rest: Vec<std::ffi::OsString>) -> Option<BackupCom
     let has = |flag: &str| flags.iter().any(|f| f == flag);
     let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
     match (word, paths.as_slice(), flags.len()) {
-        ("backup", [folder], 0) => Some(BackupCommand::Save {
-            folder: folder.clone(),
-        }),
+        ("backup", [folder], n) if n == 0 || has("--same") || has("--copy") => {
+            let said = match (n, has("--same")) {
+                (0, _) => Said::Nothing,
+                (1, true) => Said::Same,
+                (1, false) => Said::Copy,
+                _ => return None,
+            };
+            Some(BackupCommand::Save {
+                folder: folder.clone(),
+                said,
+            })
+        }
         ("backup", [folder], 1) if has("--drop") => Some(BackupCommand::Drop {
             folder: folder.clone(),
         }),
