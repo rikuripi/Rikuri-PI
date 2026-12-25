@@ -98,6 +98,17 @@ Each was repeated here by a test before it was corrected (`56f3e35`: four tests,
 - **Tests changed:** `a_home_in_doubt_is_neither_backed_up_nor_restored` expected the behaviour of I4 and is now `a_home_in_doubt_is_not_backed_up`; `a_record_is_trusted_only_if_no_backup_knows_more` compares lists instead of numbers; one expected message changed with its text.
 - **Nits:** an unreadable backup beside the record is now named also when its manifest is missing, and the ADR says what that means; the README says what a cut-off restore leaves. Not changed: health does not notice a record deleted from a folder that is up to date (the next backup says so); the snapshot in memory is not wiped (in the Module Contract's limitations).
 
+- **Full gate, third run** (`b7eb0b3`): PASS, 15 steps.
+
+### Independent verifier, round 2, at `b7eb0b3`: FAIL, two Important findings
+
+I1, I4 and the reported cases of I2 and I3 are confirmed fixed. Open, and with the owner (AGENTS.md §5):
+
+- **R1.** A copied backup folder has the ID of its original. If the copy is used while the original is away, the original is no longer reported as behind, and a plain restore from it brings back what was forgotten since. For a copy at another path this is a regression of the correction of I3.
+- **R2.** A home restored from a folder that was behind writes its own date into the record. A later restore of another backup there then names too late a time as "last told", so something forgotten in between can come back under a wrong date. This was so before the corrections too.
+
+Nits: the hint for an unreadable text does not say that a whole chat is one unit; `--drop` drops every folder last used at a path if none is connected; E3 accepts a wrong refusal of a good record; one folder seen through two mounts counts as a copy.
+
 Not yet proven:
 
 - **T01.11**, a restore on a clean Ubuntu machine from the documents alone. The commands ran as the README has them, but on the machine that made the backup.
