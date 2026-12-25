@@ -19,7 +19,7 @@ pub const RECORD: &str = "forgotten.rikuri";
 const UNFINISHED: &str = ".unfinished";
 const PREFIX: &str = "rikuri-";
 
-const MAX_RECORD_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_RECORD_BYTES: u64 = 1 << 30;
 
 fn unfinished(dir: &Path) -> bool {
     let name = dir.file_name().unwrap_or_default().to_string_lossy();
@@ -142,15 +142,12 @@ impl<'a> BackupFolder<'a> {
     }
 
     fn move_aside(&self) -> Result<PathBuf, BackupError> {
-        let mut n = 1u32;
-        loop {
-            let aside = self.dir.join(format!("{RECORD}.damaged-{n}"));
-            if fs::symlink_metadata(&aside).is_err() {
-                disk::rename(&self.dir.join(RECORD), &aside, self.step)?;
-                return Ok(aside);
-            }
-            n += 1;
-        }
+        let aside = (1u32..)
+            .map(|n| self.dir.join(format!("{RECORD}.damaged-{n}")))
+            .find(|p| fs::symlink_metadata(p).is_err())
+            .unwrap_or_default();
+        disk::rename(&self.dir.join(RECORD), &aside, self.step)?;
+        Ok(aside)
     }
 
     /// The directories of the finished backups, oldest first.

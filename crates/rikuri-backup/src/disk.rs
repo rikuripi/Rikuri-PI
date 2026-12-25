@@ -55,11 +55,8 @@ pub(crate) fn write_new(path: &Path, bytes: &[u8], step: Step<'_>) -> Result<(),
 /// Writes `path` whole or not at all, replacing what is there.
 pub(crate) fn replace(path: &Path, bytes: &[u8], step: Step<'_>) -> Result<(), BackupError> {
     let temp = path.with_extension("tmp");
-    // left by a write that was cut short
-    match fs::remove_file(&temp) {
-        Err(e) if e.kind() != ErrorKind::NotFound => return Err(io(&temp)(e)),
-        _ => {}
-    }
+    // left by a write that was cut short; if it stays, the write refuses
+    let _ = fs::remove_file(&temp);
     write_new(&temp, bytes, step)?;
     rename(&temp, path, step)
 }

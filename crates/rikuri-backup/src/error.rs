@@ -38,6 +38,8 @@ pub enum BackupError {
     RecordTooOld { path: String, backup: String },
     #[error("{id} is in the database but not in the backup")]
     NotInBackup { id: ContentId },
+    #[error("something that {path} lists as forgotten could not be forgotten here")]
+    StillHere { path: String },
     /// The path cannot be remembered as text.
     #[error("the folder {path} cannot be used: its name is not plain text")]
     Name { path: String },

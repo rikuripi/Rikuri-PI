@@ -31,3 +31,50 @@
 5. **Limits:** One task; at most two repair cycles and two review rounds. No time or cost budget is configured.
 
 I will know this works when a chat is forgotten, a backup from before that is restored on an empty machine, and no file of the restored home holds the chat or its key.
+
+## 2. Design
+
+The decisions are in ADR 0014. Three of them are the owner's to look at when merging:
+
+- **A backup is a directory, not a `tar` file.** The plan's Adopt table names "tar + JSON manifest". A `tar` package would be a new dependency and give nothing here.
+- **A restore stops when it cannot know what was forgotten.** `--record-lost` is the one way past it, and health then says so for as long as that home lives.
+- **The daemon must be stopped** for a backup and a restore.
+
+How it is built:
+
+- **The restore forgets through `content.forget`,** as the owner would, so the history, the candidate check and the replay see nothing special, and it does so before any text's file is copied.
+- **While it is being built, a home knows no backup folder.** Otherwise a trial restore would write to the real ones.
+- **The record names the other folders.** Found by a test: a home restored from a backup older than the second folder did not know that folder, and health called everything fine.
+- **A record is compared with every directory that has a manifest,** also one the owner renamed.
+- **Test hooks.** `Step` is called before each change to the disk. In the library a test makes it fail; in a `crash-injection` build `RIKURI_STOP_AT_STEP` stops the program there for a SIGKILL. The production build has neither the variable nor the wait.
+
+Module Contracts: new `rikuri-backup`; changed `rikurid`, `rikuri-content`, `rikuri-storage`, `rikuri-projection`.
+
+## 3. Implement
+
+- The folder, the record and the tables in `crates/rikuri-backup`; the key for backups in `crates/rikuri-content/src/backup.rs`; `Store::snapshot`; the commands in `apps/rikurid/src/backups.rs`; telling the folders, and health, in `apps/rikurid/src/kernel/backup.rs`.
+- `rikurid key` and the new commands share how they open a stopped home and refuse a place inside it. Its messages are the same.
+- **Test code changed besides new tests:** none.
+
+## 4. Verify
+
+Run in this cloud container, which has no live node.
+
+| Done when | Result | Evidence |
+| --- | --- | --- |
+| Back up, wipe, restore: everything reads as before, with the same IDs, and the ledger agrees | Pass | `everything_comes_back` compares all state, every event, lists, search and kept edits, before and after |
+| T01.10 with A, with B, and A without a trustworthy record | Pass | `what_was_forgotten_stays_forgotten`, `a_restore_without_a_trustworthy_record_stops` |
+| E3: random orders of put, forget, backup, restore and a folder that is away | Pass | `no_order_of_events_brings_something_forgotten_back` |
+| A damaged, changed, incomplete or foreign backup is refused, and leaves no home | Pass | `verify_tries_it_out_and_keeps_nothing` (each file, at several places, and missing), `wrong_keys_names_and_places_are_refused`; `tests/backup_folder.rs` in `rikuri-backup` |
+| An existing home is never touched | Pass | `a_restore_never_touches_what_is_there` |
+| A backup folder holds no readable word | Pass | `everything_comes_back` searches every file for the texts, titles, labels, a claim, a project's name and SQLite's own header |
+| A folder that was away is told later, and health says so until then | Pass | `a_folder_that_was_away_is_told_later`, `one_folder_learns_from_another` |
+| T01.14: SIGKILL and a failing disk at every step | Pass | `s01_10_kill_9_at_every_step_of_a_backup_and_a_restore`, `s01_10_kill_9_at_every_point_of_a_forget_and_backups_still_learn_of_it`; `a_write_that_fails_at_any_step_harms_nothing` |
+| T01.15: what Rikuri does not claim | Pass | "Back up and restore" in the README, ADR 0014 §4 |
+
+Not yet proven:
+
+- **T01.11**, a restore on a clean Ubuntu machine from the documents alone. The commands ran as the README has them, but on the machine that made the backup.
+- **T01.12**, a real migration through backup, upgrade and restore. No migration has followed the first backup yet. A restore opens the database with the current program, which migrates it.
+- **A power cut.** SIGKILL does not lose what the system has not written yet. The flushes to disk are there, and no test here can show one missing.
+- **A real USB stick or network folder.** Every folder here was on the container's own disk.

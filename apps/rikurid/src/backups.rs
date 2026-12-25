@@ -309,7 +309,6 @@ fn fill(
                 for f in &folders {
                     rikuri_backup::drop_folder(tx, &f.path)?;
                 }
-                rikuri_backup::remember_forgotten(tx, record.iter().flat_map(|r| &r.units))?;
                 rikuri_backup::set_origin(
                     tx,
                     &Origin {
@@ -326,8 +325,12 @@ fn fill(
     let kernel = open(new)?;
     sound(&kernel)?;
     // before any content file is there, so what was forgotten never is
+    kernel
+        .store()
+        .write(|tx| rikuri_backup::remember_forgotten(tx, record.iter().flat_map(|r| &r.units)))
+        .map_err(text)?;
     let forgotten = kernel
-        .forget_again(backup.manifest().backup_id, &step)
+        .forget_again(&step)
         .map_err(|e| format!("something forgotten could not be left out: {e}"))?;
     let texts = kernel.take_content(backup, &step).map_err(text)?;
     kernel.read_everything().map_err(text)?;

@@ -14,6 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use proptest::prelude::*;
 use rikuri_api::{Request, Response, command};
 use rikuri_domain::{SystemClock, SystemIdSource};
+use rikuri_storage::rusqlite;
 use rikurid::crash::NoCrash;
 use rikurid::{Idempotency, Kernel, KernelConfig, kernel};
 use serde_json::{Value, json};
@@ -321,6 +322,11 @@ fn everything_comes_back() {
     w.wipe();
     let said = w.restore(&dir);
     assert!(said.contains("6 text(s)"), "{said}");
+    assert!(
+        said.contains("from the backup of 20") && said.contains(" UTC"),
+        "{said}"
+    );
+    assert!(said.contains("rikuri projection build"), "{said}");
     assert!(said.contains("0 thing(s) forgotten"), "{said}");
     let mode = |p: PathBuf| fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(w.home()), 0o700);
@@ -453,6 +459,12 @@ fn a_restore_without_a_trustworthy_record_stops() {
     let detail = component(&k)["detail"].clone();
     assert!(detail.as_str().unwrap().contains("may be back"), "{detail}");
     drop(k);
+
+    // an old one is followed as far as it goes, and still not trusted
+    fs::write(&record, &old).unwrap();
+    w.wipe();
+    let said = w.good(&args(&a).split('\n').collect::<Vec<_>>());
+    assert!(said.contains("WARNING"), "{said}");
 
     // what an untrusted record does list still stays forgotten
     let more = w.backup();
@@ -636,6 +648,9 @@ fn a_restore_never_touches_what_is_there() {
     w.refused(&args, "another restore is running");
     assert!(half.join("mine").exists());
     drop(marker);
+    // one that was stopped before its marker was there
+    fs::remove_dir_all(&half).unwrap();
+    fs::create_dir(&half).unwrap();
     // an empty directory at the home's place is fine
     fs::create_dir(w.home()).unwrap();
     w.good(&args);
@@ -788,6 +803,96 @@ fn a_backup_warns_about_what_it_cannot_do() {
         .unwrap();
     let said = String::from_utf8(out.stdout).unwrap();
     assert!(said.contains("no spare key was ever saved"), "{said}");
+}
+
+/// Forgotten here, and restored without a record, it is forgotten again as
+/// soon as any folder that knows is connected; and that folder still knows.
+#[test]
+fn a_folder_that_knows_more_is_followed() {
+    let w = world();
+    let k = open(&w.home());
+    let (x, y) = (w.put(&k, "x"), w.put(&k, "y"));
+    drop(k);
+    let second = w.dir.path().join("second");
+    fs::create_dir(&second).unwrap();
+    w.good(&["backup", second.to_str().unwrap()]);
+    let a = w.backup();
+    let k = open(&w.home());
+    w.forget(&k, &x);
+    drop(k);
+    w.wipe();
+    let away = w.dir.path().join("drawer");
+    fs::rename(&second, &away).unwrap();
+    fs::remove_file(w.folder().join(RECORD)).unwrap();
+    w.good(&w.restore_args(&["--record-lost"], &a, &w.spare()));
+    let k = open(&w.home());
+    w.assert_text(&k, &x, Some("x"));
+    drop(k);
+    fs::rename(&away, &second).unwrap();
+    let k = open(&w.home());
+    w.assert_text(&k, &x, None);
+    w.assert_text(&k, &y, Some("y"));
+    assert_eq!(files(&w.home().join("content")).len(), 1);
+    assert!(k.check_consistency().problems.is_empty());
+    drop(k);
+    let b = w.backup();
+    w.wipe();
+    w.restore(&b);
+    w.assert_text(&open(&w.home()), &x, None);
+}
+
+#[test]
+fn a_home_in_doubt_is_neither_backed_up_nor_restored() {
+    let w = world();
+    let k = open(&w.home());
+    w.put(&k, "x");
+    let task = w.write(&k, command::TASK_CREATE, json!({"title": "Sail"}));
+    drop(k);
+    let sql = |sql: &str| {
+        let db = rusqlite::Connection::open(kernel::database_path(&w.home())).unwrap();
+        db.execute_batch(sql).unwrap();
+    };
+    // a text whose key was changed looks right until it is decrypted
+    sql("DROP TRIGGER content_unit_key_erase_only;
+         UPDATE content_unit_key SET sealed = randomblob(72)");
+    let a = w.backup();
+    w.refused(
+        &w.restore_args(&["--verify"], &a, &w.spare()),
+        "nothing was restored",
+    );
+    // state and history disagree
+    let id = task["task_id"].as_str().unwrap();
+    sql(&format!("DELETE FROM objects WHERE id = '{id}'"));
+    w.refused(
+        &["backup", w.folder().to_str().unwrap()],
+        "this Rikuri home has a problem",
+    );
+}
+
+#[test]
+fn the_new_home_may_be_named_from_here() {
+    let w = world();
+    let a = w.backup();
+    let run = |home: &str| {
+        Command::new(env!("CARGO_BIN_EXE_rikurid"))
+            .current_dir(w.dir.path())
+            .args(["--home", home, "restore"])
+            .args([&a, &w.spare()])
+            .output()
+            .unwrap()
+    };
+    let out = run("new");
+    assert!(out.status.success(), "{out:?}");
+    drop(open(&w.dir.path().join("new")));
+    for (home, why) in [
+        ("safe/spare.txt/home", "cannot use"),
+        ("safe/..", "already there"),
+    ] {
+        let out = run(home);
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success() && err.contains(why), "{home}: {err}");
+    }
+    assert!(w.good(&["-h"]).contains("restore"));
 }
 
 #[derive(Debug, Clone)]

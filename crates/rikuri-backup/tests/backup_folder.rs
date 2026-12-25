@@ -12,7 +12,7 @@ use rikuri_backup::{
     Backup, BackupError, BackupFolder, Forgotten, KnownFolder, MANIFEST, Manifest, NewBackup,
     Origin, RECORD,
 };
-use rikuri_content::{BackupKey, ContentStore, SecretKey};
+use rikuri_content::{BackupKey, ContentError, ContentStore, SecretKey};
 use rikuri_domain::{BackupId, ContentId, DeletionUnitId, Timestamp};
 use rikuri_storage::{Store, StoreFailure};
 use rikuri_testkit::{FixtureClock, FixtureIds, T0, T0_TIME};
@@ -156,9 +156,9 @@ fn a_backup_gives_back_what_went_in() {
     fs::write(&two, &keep[1]).unwrap();
     backup.check().unwrap();
     // longer than it was made: refused before it is read into memory
-    let mut long = keep[1].clone();
+    let mut long = keep[0].clone();
     long.extend([0; 4096]);
-    fs::write(&two, long).unwrap();
+    fs::write(&one, long).unwrap();
     let e = backup.check().unwrap_err().to_string();
     assert!(e.contains("longer"), "{e}");
 }
@@ -252,6 +252,47 @@ fn a_damaged_record_is_kept_aside() {
         assert_eq!(fs::read_to_string(aside).unwrap(), format!("junk {n}"));
         assert!(folder.record().unwrap().units.is_empty());
     }
+}
+
+/// Only a folder that says there is no record has none: another problem must
+/// not lead to a new, empty one.
+#[test]
+fn a_record_that_cannot_be_looked_for_is_not_missing() {
+    let w = world();
+    let file = w.dir.path().join("a file");
+    fs::write(&file, "x").unwrap();
+    let folder = BackupFolder::new(&file, &w.key, &never_fails);
+    for e in [
+        folder.record().unwrap_err(),
+        folder.prepare(T0_TIME).unwrap_err(),
+    ] {
+        assert!(matches!(e, BackupError::Io { .. }), "{e}");
+    }
+    // in the way of the next write, and not a leftover of the last
+    let folder = w.folder();
+    folder.prepare(T0_TIME).unwrap();
+    fs::create_dir(w.dir.path().join("forgotten.tmp")).unwrap();
+    assert!(folder.write_record(&w.forgotten(1)).is_err());
+    assert!(folder.record().unwrap().units.is_empty());
+}
+
+/// What is wrong with the home's own content counts against its health, and
+/// what is wrong with a folder does not.
+#[test]
+fn errors_say_whose_they_are() {
+    let content = ContentError::Corrupt {
+        what: "x".into(),
+        reason: "r",
+    };
+    assert!(BackupError::from(content).store_failure().is_some());
+    let missing = BackupError::Missing { path: "x".into() };
+    assert_eq!(missing.store_failure(), None);
+}
+
+/// Large enough for few files, small enough to hold in memory.
+#[test]
+fn a_part_is_sixteen_mebibytes() {
+    assert_eq!(rikuri_backup::PART_BYTES, 16_777_216);
 }
 
 #[test]

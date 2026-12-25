@@ -64,11 +64,25 @@ fn behind(tx: &Tx<'_>, content: &ContentStore) -> Result<Vec<KnownFolder>, Backu
     Ok(folders)
 }
 
+/// What is known to be forgotten elsewhere, and was not here.
+fn still_here(tx: &Tx<'_>) -> Result<Vec<DeletionUnitId>, BackupError> {
+    let mut here = vec![];
+    for unit in rikuri_backup::forgotten_elsewhere(tx)? {
+        if rikuri_content::unit(tx, unit)?.is_some_and(|u| u.forgotten_at.is_none()) {
+            here.push(unit);
+        }
+    }
+    Ok(here)
+}
+
 impl Kernel {
     /// Writes what was forgotten to the record of every known backup folder
     /// that can be reached. Runs after each forget and at each start, so a
     /// folder that was not connected is told later; until then health and
-    /// the forget's answer name it. Does nothing under quarantine.
+    /// the forget's answer name it. What a folder knows to be forgotten and
+    /// this home still has (it was restored without a record, or another home
+    /// with its key forgot it) is forgotten here too. Does nothing under
+    /// quarantine.
     pub(super) fn tell_backups(&self) {
         let Ok(content) = self.content.get() else {
             return;
@@ -79,6 +93,8 @@ impl Kernel {
         let failed = self
             .tell(content, &content.backup_key(), &|| Ok(()))
             .unwrap_or_else(|e| vec![(String::new(), e.to_string())]);
+        // health counts what could not be forgotten
+        let _ = self.forget_again(&|| Ok(()));
         if let Ok(mut last) = self.backup.failed.lock() {
             *last = failed;
         }
@@ -173,6 +189,8 @@ impl Kernel {
         self.store
             .write(|tx| rikuri_backup::know_folder(tx, &new))?;
         self.tell(content, &key, step)?;
+        self.forget_again(step)
+            .map_err(|_| BackupError::StillHere { path: path.into() })?;
         let units = self.store.read(|tx| known(tx, content))?;
         if backups.record()?.units != units {
             return Err(BackupError::Damaged {
@@ -218,31 +236,24 @@ impl Kernel {
         self.content.spare_seen()
     }
 
-    /// In a home that is being restored: forgets everything known to be
-    /// forgotten that its database still holds, each by the same command as
-    /// the owner's. How many there were.
-    pub(crate) fn forget_again(&self, from: BackupId, step: Step<'_>) -> Result<usize, String> {
+    /// Forgets everything known to be forgotten elsewhere that this home still
+    /// holds, each by the same command as the owner's. How many there were.
+    pub(crate) fn forget_again(&self, step: Step<'_>) -> Result<usize, String> {
         let content = self
             .content
             .get()
             .map_err(|_| self.no_content().to_string())?;
-        let known = self
-            .store
-            .read(rikuri_backup::forgotten_elsewhere)
-            .map_err(|e| e.to_string())?;
         let mut done = 0;
-        for unit in known {
-            // read each time: forgetting a chat also forgets edits of its page
-            let row = self
-                .store
-                .read(|tx| rikuri_content::unit(tx, unit))
-                .map_err(|e| e.to_string())?;
-            if row.is_none_or(|u| u.forgotten_at.is_some()) {
-                continue;
-            }
+        // asked each time: forgetting a chat also forgets edits of its page
+        while let Some(unit) = self
+            .store
+            .read(still_here)
+            .map_err(|e| e.to_string())?
+            .first()
+        {
             step().map_err(|e| e.to_string())?;
             let forget = Request::new(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}))
-                .with_idempotency_key(&format!("{from}-{unit}"));
+                .with_idempotency_key(&format!("elsewhere-{unit}"));
             if let Some(e) = self.handle(&forget).error {
                 return Err(e.message);
             }
@@ -318,6 +329,7 @@ impl Kernel {
                     rikuri_backup::folders(tx)?,
                     behind(tx, content)?,
                     rikuri_backup::origin(tx)?,
+                    still_here(tx)?.len(),
                 ))
             })
         });
@@ -328,7 +340,7 @@ impl Kernel {
                 0,
             ),
             Some(Err(e)) => (HealthState::Degraded, e.to_string(), 0),
-            Some(Ok((folders, behind, origin))) => {
+            Some(Ok((folders, behind, origin, still_here))) => {
                 let mut detail = match folders.iter().filter_map(|f| f.saved_at).max() {
                     Some(last) => format!("last backup {}", rikuri_projection::time(last)),
                     None => "no backup was ever made (rikurid backup FOLDER)".into(),
@@ -353,6 +365,13 @@ impl Kernel {
                         behind.len(),
                         first.path,
                         self.why_behind(&first.path)
+                    );
+                }
+                if still_here > 0 {
+                    state = HealthState::Degraded;
+                    detail = format!(
+                        "{still_here} thing(s) a backup folder lists as forgotten are still \
+                         here; restart rikurid to forget them; {detail}"
                     );
                 }
                 (state, detail, folders.len())

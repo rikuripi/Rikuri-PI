@@ -56,7 +56,7 @@ FOLDER/
 
 The record lists the ID of everything ever forgotten, and when it was last written. IDs say nothing about what a thing was, and even so it is sealed.
 
-- The daemon writes it to every folder it knows, after each forget and at each start. What one folder's record lists reaches the others.
+- The daemon writes it to every folder it knows, after each forget and at each start. What one folder's record lists reaches the others, and this home: if it still has something that a folder lists as forgotten, because it was restored without a record or because another home with the same key forgot it, it forgets it too.
 - A folder that is not connected is **behind**: the answer to the forget lists it, and health stays Degraded and names it until it is told. A place counts as the folder only if its record is there, so an empty mount point is never written to.
 - `rikurid backup --drop FOLDER` stops telling a folder that is gone for good. It deletes nothing.
 - Each record names the other folders, so a home restored from an old backup still knows them.

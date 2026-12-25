@@ -26,7 +26,7 @@ const FORMAT: u32 = 1;
 pub const PART_BYTES: usize = 16 * 1024 * 1024;
 
 /// More than a manifest needs: about 150 bytes for each content item.
-const MAX_MANIFEST_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_MANIFEST_BYTES: u64 = 1 << 30;
 
 /// What sealing adds to a part, and more.
 const SEAL_BYTES: u64 = 256;

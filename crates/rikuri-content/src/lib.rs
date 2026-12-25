@@ -41,6 +41,8 @@ use files::BlobDir;
 /// The largest content one item may hold. Encryption is in one piece in
 /// memory (ADR 0020, Consequences).
 pub const MAX_CONTENT_BYTES: usize = 64 * 1024 * 1024;
+/// The same, encrypted.
+const MAX_SEALED_BYTES: usize = MAX_CONTENT_BYTES + TAG_BYTES;
 
 /// The length of a [`ContentStore::mark`].
 pub const MARK_BYTES: usize = 32;
@@ -307,7 +309,7 @@ impl ContentStore {
         };
         let ciphertext = self
             .files
-            .read(id, MAX_CONTENT_BYTES + TAG_BYTES)?
+            .read(id, MAX_SEALED_BYTES)?
             .ok_or_else(|| bad("its file is missing or too large"))?;
         if blake3::hash(&ciphertext).to_hex().as_str() != hash {
             return Err(bad("its file does not match its recorded hash"));
@@ -500,7 +502,7 @@ impl ContentStore {
     pub fn sealed_file(&self, tx: &Tx<'_>, id: ContentId) -> Result<Vec<u8>, ContentError> {
         let sealed = self
             .files
-            .read(id, MAX_CONTENT_BYTES + TAG_BYTES)?
+            .read(id, MAX_SEALED_BYTES)?
             .ok_or_else(|| ContentError::corrupt_content(id, "its file is missing or too large"))?;
         self.check_sealed(tx, id, &sealed)?;
         Ok(sealed)

@@ -1661,6 +1661,13 @@ fn s01_10_kill_9_at_every_step_of_a_backup_and_a_restore() -> TestResult {
     }
     // directory, marker, database, key, forget, text, name, marker again
     assert!(killed >= 8, "a restore has only {killed} steps");
+    // and while the next one clears away what a kill left
+    for n in 0..5 {
+        assert!(once(&home, &args, Some(killed - 2))?.is_none());
+        assert!(once(&home, &args, Some(n))?.is_none());
+        once(&home, &args, None)?;
+        std::fs::remove_dir_all(&home)?;
+    }
     assert!(!home.with_file_name("home.restoring").exists());
     Ok(())
 }
