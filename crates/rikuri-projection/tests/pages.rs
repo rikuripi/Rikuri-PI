@@ -692,6 +692,7 @@ fn what_has_no_title_is_named_by_its_first_words() {
     );
     let empty = w.note(None, "");
     assert_eq!(name(&empty), "notes/Untitled");
+    assert!(w.page(empty.source.id).text.contains("\n# Untitled\n"));
     assert!(w.page(empty.source.id).text.contains("\n*Empty.*\n"));
     let chat = w.source(CHAT, None, "", LocalOnly);
     assert_eq!(name(&chat), "chats/2026-09-21 Untitled");
@@ -800,6 +801,14 @@ fn what_is_too_long_for_a_page_says_so() {
         p.text.len()
     );
     assert!(p.text.len() < 1000);
+    // the longest there can be
+    let length = |n: usize| {
+        let w = world();
+        let note = w.note(Some("Stars"), &"a".repeat(n));
+        w.page(note.source.id).text.len()
+    };
+    let around = length(1) - 1;
+    assert_eq!(length(MAX_PAGE_BYTES - around), MAX_PAGE_BYTES);
 }
 
 proptest! {

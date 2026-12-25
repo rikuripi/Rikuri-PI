@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.08. Nothing here closes or claims a gate |
 | Related ADR / requirement | Architecture §20.3.1, §21; PRD KNOW-005, KNOW-011, SEC-023; ADR 0020; ADR 0021; Test Strategy T01.09, T01.13, T01.16 |
 | Risk tier | **High-risk**: private chats and notes in plain files, and forgetting them |
-| Status | In progress |
+| Status | Ready for review |
 
 ## 1. Plan — Task Contract
 
@@ -31,3 +31,35 @@
 5. **Limits:** One task; at most two repair cycles and two review rounds. No time or cost budget is configured.
 
 I will know this works when a chat is forgotten and a search of every file under the home finds none of its words.
+
+## 2. Design
+
+- **One page for each chat and each note, and no other page says a word of it.** The index only names the folders, without titles or counts. So forgetting a chat means removing one page, and the rest of the folder stays true.
+- **The words are shown as captured**, escaped, in a quotation. Unlike a claim, a message keeps its indentation, and a code block stays one. What language it is in is left out, and a block with `<%` is shown as escaped words: plugins run both.
+- **Forgetting is one transaction for the chat and the kept edits of its page.** An edit holds the page it was made on, and so the chat's words. One `content.forgotten` event names every unit, so the rule that a command has one event of a kind for its key stays as it is. The replay forgets every unit an event names.
+- **The folder is cleared after the commit**, when nothing can bring the words back: the page, copies moved aside, half-written files, then the manifest, which until then says what is left to do. The same is done at each start and before each build. A build that looked before the forget cannot keep an edit after it, and what it wrote is cleared, since the two take turns.
+- **A page the owner changed is not deleted**, because Rikuri never deletes what somebody typed in the folder. It is no longer taken for an edit, which would store the forgotten words again. Its `id` property is how it is found later, wherever it was moved in the folder and whatever the manifest says.
+- **The format of a page has a new version** (`rikuri-projection/2`): the pages are written anew at the next build.
+
+Module Contracts changed: `rikuri-projection` (may now use `rikuri-sources`), `rikuri-sources`, `rikurid`, `rikuri-cli` (help text).
+
+## 3. Implement
+
+- `crates/rikuri-projection/src/{sources,markdown,folder}.rs`; `source_of_unit` in `rikuri-sources`; `apps/rikurid/src/kernel/{projection,content}.rs`, the candidate check in `candidate/content.rs`, the replay in `health/content.rs`.
+- **Test code changed besides new tests:** `tests/pages.rs` calls `render` with a reader; the search of the home in `projection_service.rs` also looks at file names; the generator's version in one assertion. No assertion was removed or loosened.
+
+## 4. Verify
+
+Run in this cloud container, which has no live node.
+
+| Done when | Result | Evidence |
+| --- | --- | --- |
+| A page for each chat and note that is neither forgotten nor `secret`: title, times, who, branches, words, code | Pass | `a_chat_is_a_page_with_who_said_what_and_when`, `a_note_is_a_page_with_its_latest_words`, `what_has_no_title_is_named_by_its_first_words`, `code_is_shown_as_code`, `a_secret_or_forgotten_source_has_no_page`; through `rikurid`: `chats_and_notes_are_pages_too` |
+| Stored words do nothing on a page | Pass | `code_is_shown_as_code`, `any_words_of_a_source_stay_words` (random words) |
+| After a forget no word in the folder, the work folder or the manifest; the kept edits go too | Pass | `a_forgotten_source_is_gone_from_every_file`, `a_damaged_manifest_keeps_no_word`; through `rikurid`, looking into every file of the home: `a_forgotten_chat_is_gone_everywhere`; a defect planted in the transaction: `a_forget_that_leaves_an_edit_is_refused` |
+| A changed page stays, the answer names it and does not say `erased` | Pass | `a_changed_page_of_a_forgotten_source_stays_and_is_named`, `a_changed_page_of_a_forgotten_chat_stays_and_is_named`, `an_editor_that_saves_while_its_page_is_forgotten_is_heard` |
+| Cut short at any step it is finished; a build at the same time brings nothing back | Pass | `a_forgotten_source_is_gone_from_every_file` (13 states of a stopped build, the forget stopped at each step), `a_forgotten_chat_leaves_the_folder_at_the_next_start`, `an_edit_of_what_was_forgotten_meanwhile_is_not_kept`; SIGKILL at the four crash points: `s01_08_kill_9_at_every_point_of_forgetting_a_chat_with_a_page` |
+
+- **Found by the tests while building:** a code block with a template's command made what followed it code, by its closing line; and two `content.forgotten` events under one key were rightly reported as a duplicate effect, which is why there is one.
+- **Mutants** on the changed lines: 214, of which 29 did not compile, 175 were caught, 3 ran without end (caught) and 7 were missed. One was in a condition that was not needed, now removed; for the others tests were added, and all are caught now.
+- **Size:** 3000 chats of 20 messages (90 MB of text), in a release build: 4 to 5 seconds and 600 MB of memory for a build. A real export has not been tried.

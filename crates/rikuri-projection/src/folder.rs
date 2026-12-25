@@ -480,7 +480,7 @@ impl Folder {
         gone: &BTreeSet<AnyId>,
         watch: &mut Watch<'_>,
     ) -> Result<Vec<String>, ProjectionError> {
-        if gone.is_empty() || !self.root.exists() {
+        if gone.is_empty() {
             return Ok(vec![]);
         }
         let mut left = BTreeSet::new();

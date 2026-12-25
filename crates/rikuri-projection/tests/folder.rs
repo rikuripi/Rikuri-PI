@@ -1141,9 +1141,17 @@ fn a_changed_page_of_a_forgotten_source_stays_and_is_named() {
     }
     std::os::unix::fs::symlink(w.at(CHAT), w.at("link.md")).unwrap();
     let named = [CHAT, "my own/deep/copy.md", "notes/list.txt"];
-    assert_eq!(forgetting::forget(&w, &[1]), named);
-    assert_eq!(w.read(CHAT), mine);
     let gone = BTreeSet::from([forgetting::id(1)]);
+    let mut moved = 0;
+    let done = w.folder.forget_records(&gone, &mut |step, _| {
+        moved += usize::from(step == Step::Move);
+        Ok(())
+    });
+    assert_eq!(
+        (done.unwrap(), moved),
+        (named.map(str::to_owned).to_vec(), 0)
+    );
+    assert_eq!(w.read(CHAT), mine);
     assert_eq!(w.folder.left(&gone).unwrap().len(), 3);
     assert_eq!(
         w.folder.left(&BTreeSet::new()).unwrap(),
@@ -1151,6 +1159,15 @@ fn a_changed_page_of_a_forgotten_source_stays_and_is_named() {
     );
     let manifest = fs::read_to_string(w.manifest()).unwrap();
     assert!(!manifest.contains("words of 1"), "{manifest}");
+
+    // a page that names it counts once it is not as we wrote it
+    let mut w = world();
+    let mut all = forgetting::pages("a");
+    all[0].text = format!("see {}", forgetting::id(1));
+    w.build(&all);
+    assert_eq!(forgetting::forget(&w, &[1]), Vec::<String>::new());
+    w.type_in("Index.md", &format!("mine, see {}", forgetting::id(1)));
+    assert_eq!(forgetting::forget(&w, &[1]), ["Index.md"]);
 
     // without its ID it is still known to be that page, once
     let mut w = world();

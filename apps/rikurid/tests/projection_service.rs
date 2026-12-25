@@ -1043,3 +1043,63 @@ fn a_changed_page_of_a_forgotten_chat_stays_and_is_named() {
     assert_eq!(w.component()["state"], "healthy");
     w.assert_consistent();
 }
+
+/// A file moved aside that an editor wrote to since is named once.
+#[test]
+fn every_file_that_may_hold_a_forgotten_chat_is_named_once() {
+    let w = world();
+    let chat = w.chat(WORDS);
+    w.build();
+    let page = w.only("chats");
+    fs::write(&page, "mine\n").unwrap();
+    w.build();
+    let work = w.home().join("knowledge/projection-work");
+    let aside = fs::read_dir(&work).unwrap().next().unwrap().unwrap().path();
+    let id = chat["source_id"].as_str().unwrap();
+    fs::write(&aside, format!("more of {id}")).unwrap();
+    fs::write(&page, format!("mine of {id}")).unwrap();
+    let unit = json!({"deletion_unit_id": chat["deletion_unit_id"]});
+    let r = ok(w.write(command::CONTENT_FORGET, unit));
+    assert_eq!(r["still_in"]["count"], 2, "{r}");
+    let r = w.build();
+    let named = r["blocked"]["first"].as_array().unwrap().iter();
+    let named: std::collections::BTreeSet<_> = named
+        .map(|b| b["path"].as_str().unwrap().to_owned())
+        .collect();
+    let name = |p: &Path| p.file_name().unwrap().to_str().unwrap().to_owned();
+    let expected = [
+        format!("../projection-work/{}", name(&aside)),
+        format!("chats/{}", name(&page)),
+    ];
+    assert_eq!(
+        (named, &r["blocked"]["count"]),
+        (expected.into(), &json!(2))
+    );
+}
+
+/// The answer speaks for the kept edits too: one whose file cannot be removed
+/// is not erased yet.
+#[test]
+fn a_chat_is_not_erased_while_an_edit_of_its_page_is_not() {
+    let w = world();
+    let chat = w.chat(WORDS);
+    w.build();
+    fs::write(w.only("chats"), MINE).unwrap();
+    w.build();
+    let kept = w.events().pop().unwrap();
+    let text = kept["result_refs"][1].as_str().unwrap();
+    let blobs = w.home().join("content/encrypted-blobs");
+    let files = fs::read_dir(blobs).unwrap().map(|e| e.unwrap().path());
+    let file = files
+        .into_iter()
+        .find(|p| p.to_str().unwrap().contains(text))
+        .unwrap();
+    fs::remove_file(&file).unwrap();
+    fs::create_dir_all(file.join("in the way")).unwrap();
+    let forget = Request::new(
+        command::CONTENT_FORGET,
+        json!({"deletion_unit_id": chat["deletion_unit_id"]}),
+    )
+    .with_idempotency_key("forget-a-chat");
+    assert_eq!(ok(w.k().handle(&forget))["erased"], false);
+}
