@@ -1726,3 +1726,72 @@ fn s01_10_kill_9_at_every_point_of_a_forget_and_backups_still_learn_of_it() -> T
     }
     Ok(())
 }
+
+/// Review round 1, I1: a backup into a folder that lost its record, killed at
+/// any step, leaves no record that an older backup's restore trusts wrongly.
+#[test]
+fn s01_10_kill_9_while_a_record_is_begun_again_brings_nothing_back() -> TestResult {
+    for damaged in [false, true] {
+        let mut killed = 0;
+        loop {
+            let dir = scratch()?;
+            let (home, stick) = (dir.path().join("home"), dir.path().join("stick"));
+            let spare = dir.path().join("spare");
+            std::fs::create_dir(&stick)?;
+            let d = Daemon::start(&home, &[])?;
+            ok(
+                &d.send(&Request::new(command::SYSTEM_INIT, json!({}))),
+                "init",
+            )?;
+            let write = |cmd: &str, params: Value| {
+                ok(
+                    &d.send(&Request::new(cmd, params).with_idempotency_key(&format!("k-{cmd}"))),
+                    cmd,
+                )
+            };
+            write(command::SPACE_CREATE, json!({"name": "P"}))?;
+            let stored = write(command::CONTENT_PUT, json!({"text": TITLE}))?;
+            drop(d);
+            let [key, save, backup, restore] = ["key", "save", "backup", "restore"].map(OsStr::new);
+            once(&home, &[key, save, spare.as_os_str()], None)?;
+            once(&home, &[backup, stick.as_os_str()], None)?;
+            let made = std::fs::read_dir(&stick)?
+                .filter_map(|e| Some(e.ok()?.path()))
+                .find(|p| p.is_dir())
+                .ok_or("no backup")?;
+            let d = Daemon::start(&home, &[])?;
+            let unit = json!({"deletion_unit_id": stored["deletion_unit_id"]});
+            let forget =
+                Request::new(command::CONTENT_FORGET, unit).with_idempotency_key("k-forget");
+            ok(&d.send(&forget), "forget")?;
+            drop(d);
+            let record = stick.join("forgotten.rikuri");
+            if damaged {
+                std::fs::write(&record, "junk")?;
+            } else {
+                std::fs::remove_file(&record)?;
+            }
+            let done = once(&home, &[backup, stick.as_os_str()], Some(killed))?.is_some();
+            std::fs::remove_dir_all(&home)?;
+            // refused is fine; brought back is not
+            let args = [restore, made.as_os_str(), spare.as_os_str()];
+            let restored = once(&home, &args, None);
+            assert!(
+                restored.is_ok() || !done,
+                "a finished backup left no record"
+            );
+            if restored.is_ok() {
+                let d = Daemon::start(&home, &[])?;
+                let show = json!({"content_id": stored["content_id"]});
+                let shown = code(&d.send(&Request::new(command::CONTENT_SHOW, show)));
+                assert_eq!(shown, "invalid_state", "killed at step {killed}, {damaged}");
+            }
+            if done {
+                break;
+            }
+            killed += 1;
+        }
+        assert!(killed > 8);
+    }
+    Ok(())
+}

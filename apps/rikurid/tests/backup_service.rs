@@ -916,6 +916,108 @@ fn the_new_home_may_be_named_from_here() {
     assert!(w.good(&["-h"]).contains("restore"));
 }
 
+/// Review round 1, I2: a new record, begun by a home that does not know all
+/// that was forgotten, must not vouch for older backups, however long it gets.
+#[test]
+fn a_record_begun_again_does_not_vouch_for_older_backups() {
+    for others_beside in [true, false] {
+        let w = world();
+        let b0 = w.backup();
+        let k = open(&w.home());
+        let x = w.put(&k, "x");
+        drop(k);
+        let b1 = w.backup();
+        let k = open(&w.home());
+        w.forget(&k, &x);
+        drop(k);
+        let b2 = w.backup();
+        w.wipe();
+        fs::remove_file(w.folder().join(RECORD)).unwrap();
+        if !others_beside {
+            // nothing left says that x was forgotten
+            fs::remove_dir_all(&b2).unwrap();
+        }
+        w.good(&w.restore_args(&["--record-lost"], &b0, &w.spare()));
+        let b3 = w.backup();
+        let k = open(&w.home());
+        for text in ["y", "z"] {
+            let stored = w.put(&k, text);
+            w.forget(&k, &stored);
+        }
+        drop(k);
+        w.wipe();
+        if others_beside {
+            w.good(&w.restore_args(&["--record-lost"], &b1, &w.spare()));
+            w.assert_text(&open(&w.home()), &x, None);
+            w.wipe();
+        } else {
+            let said = w.no_restore(&[], &b1, "nothing was restored");
+            assert!(said.contains("--record-lost"), "{said}");
+        }
+        // its own backups it can vouch for, and the doubt is not forgotten
+        w.restore(&b3);
+        let detail = component(&open(&w.home()))["detail"].clone();
+        assert!(detail.as_str().unwrap().contains("may be back"), "{detail}");
+    }
+}
+
+/// Review round 1, I3: two sticks used at the same place are two folders.
+#[test]
+fn two_sticks_at_one_place_are_told_apart() {
+    let w = world();
+    let k = open(&w.home());
+    let x = w.put(&k, "x");
+    drop(k);
+    let a = w.backup();
+    let drawer = w.dir.path().join("drawer");
+    fs::rename(w.folder(), &drawer).unwrap();
+    fs::create_dir(w.folder()).unwrap();
+    w.backup();
+    let k = open(&w.home());
+    let said = w.forget(&k, &x);
+    assert_eq!(
+        said["backups_behind"].as_array().map(Vec::len),
+        Some(1),
+        "{said}"
+    );
+    assert_eq!(component(&k)["state"], "degraded");
+    drop(k);
+    // the first one is connected again, in the place of the second
+    fs::rename(w.folder(), w.dir.path().join("pocket")).unwrap();
+    fs::rename(&drawer, w.folder()).unwrap();
+    assert_eq!(component(&open(&w.home()))["state"], "healthy");
+    w.wipe();
+    w.restore(&a);
+    w.assert_text(&open(&w.home()), &x, None);
+}
+
+/// Review round 1, I4: what no restore would accept is not a backup.
+#[test]
+fn a_text_that_cannot_be_read_is_named_and_not_backed_up() {
+    let w = world();
+    let k = open(&w.home());
+    let (bad, good) = (w.put(&k, "bad"), w.put(&k, "good"));
+    drop(k);
+    let db = rusqlite::Connection::open(kernel::database_path(&w.home())).unwrap();
+    db.execute_batch(
+        "DROP TRIGGER content_unit_key_erase_only;
+         UPDATE content_unit_key SET sealed = randomblob(72) WHERE slot = 1",
+    )
+    .unwrap();
+    drop(db);
+    let unit = bad["deletion_unit_id"].as_str().unwrap();
+    w.refused(&["backup", w.folder().to_str().unwrap()], unit);
+    assert!(w.backups().is_empty());
+    // the way on that it names
+    let k = open(&w.home());
+    w.forget(&k, &bad);
+    drop(k);
+    let a = w.backup();
+    w.wipe();
+    w.restore(&a);
+    w.assert_text(&open(&w.home()), &good, Some("good"));
+}
+
 #[derive(Debug, Clone)]
 enum Step {
     Put,
