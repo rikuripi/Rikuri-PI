@@ -63,3 +63,15 @@ Run in this cloud container, which has no live node.
 - **Found by the tests while building:** a code block with a template's command made what followed it code, by its closing line; and two `content.forgotten` events under one key were rightly reported as a duplicate effect, which is why there is one.
 - **Mutants** on the changed lines: 214, of which 29 did not compile, 175 were caught, 3 ran without end (caught) and 7 were missed. One was in a condition that was not needed, now removed; for the others tests were added, and all are caught now.
 - **Size:** 3000 chats of 20 messages (90 MB of text), in a release build: 4 to 5 seconds and 600 MB of memory for a build. A real export has not been tried.
+
+### Review round 1 (independent verifier, at `a38409f`): Fail, three Important
+
+No finding lost or overwrote something the owner typed. Red run first for each, in a commit of its own.
+
+- **I1, fixed.** A template's command in an imported title was escaped in the heading and the words, but not in the page's properties, which such a plugin reads too. The value now has `\u003c%`, which is the same text to whatever reads properties. This also covers a concept's names, from step 1. Test: `no_plugin_finds_a_command_or_a_field_in_stored_words`.
+- **I2, fixed.** With a lost or damaged manifest a forget answered `erased: true` although an edited copy without its `id`, moved aside or still in its place, had the words. A page moved aside is now cleared by the hash in its name, or named if it was changed; and a page is also told by the end of its file's name, which is the end of the `id`. Test: `without_a_manifest_changed_pages_are_still_found`.
+- **I3, fixed.** Asking again answered `erased: true` while the changed page was still there, if it had lost its `id`. Its name tells now, each time, and after a restart. Test: `a_forget_asked_again_does_not_say_erased_too_soon`.
+- **Nits:** `name:: value`, a field to some plugins, is broken up; a file whose name is not text counts as one that may hold the words; the IDs are collected once and not for each file. Recorded in the README: a file of the owner's in the folder that is too large or cannot be read counts as one that may hold the words.
+- **Tests changed:** two assertions that a second forget names nothing now say that it names the same file, and one shows `a::b` as `a:\:b`.
+- **Mutants of the repair:** 30, of which 1 did not compile, 28 were caught and 1 was missed; a test for it was added.
+- This was repair cycle 1 of 2.

@@ -1313,6 +1313,10 @@ fn without_a_manifest_changed_pages_are_still_found() {
     // one of a page that is still there is not taken for it
     let mut w = world();
     w.build(&forgetting::pages("a"));
+    // nor what a stopped build left half written
+    fs::write(w.work().join("new-page"), "tea").unwrap();
+    let gone = BTreeSet::from([forgetting::id(1)]);
+    assert_eq!(w.folder.left(&gone).unwrap(), [CHAT; 0]);
     w.type_in("notes/Tea 000002.md", "tea");
     w.build(&forgetting::pages("a"));
     fs::write(&w.aside()[0], "more tea").unwrap();
