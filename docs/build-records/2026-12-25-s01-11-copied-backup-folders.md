@@ -79,3 +79,33 @@ I1 and P1 are confirmed fixed. Both new ones need a wrong `--same`, which Rikuri
 - Not changed, for the backlog: with the record gone, `--record-lost` does not learn folders from newer backups beside it; after a restore the listed old entries have no time of a last backup; a full stick is reported as a list that could not be brought up to date.
 - **Mutants** on these corrections: 13, of which 1 did not compile, 11 were caught and 1 missed, in the branch for systems other than Unix, which is not compiled here.
 - The owner allowed a third round on 2026-12-25, for these two corrections only.
+
+- **Full gate, third run** (`c15658a`): PASS, 15 steps. Only documents changed after that.
+
+### Independent verifier, round 3, at `c15658a`, I2 and I3 only: FAIL, one Important finding
+
+- I3 is confirmed fixed, and I2 as reported.
+- **I2-b**, open: `--same` for a copy is accepted while the original is connected at its last place, if its record gives a read error at that moment. The error counts as "not there". What was forgotten later can then come back from the original with health healthy. It needs a wrong answer and a read error at once, and was so before this correction.
+- Both repair cycles are used, so it is not corrected here. It is named in ADR 0014 §4, and S01.11 stays open for it.
+- Nit: only the place where the folder was last used is looked at, not the places of other known folders.
+- Confirmed: no folder that can never be used again, no data lost, no weakened test.
+
+Not yet proven: a really failing stick (the error was injected), FAT and exFAT, network folders, a power cut, systems other than Unix.
+
+## 5. Close Out
+
+- **Outcome:** a copied backup folder no longer passes for its original after a failed write or a restore. Rikuri asks, and the original is missed until it was told.
+- **Evidence:** the full gate at `c15658a`; the tests named above, each red first; CI on the pull request. The third independent check **failed** on I2-b, which is open and named.
+- **Safety:** no live node, no new package, no new table, no change to the format of a backup or its record.
+- **Limits used:** two repair cycles of two; three review rounds, the third by the owner's word.
+- **Status:** V1 is closed; I2-b is open. High-risk, so the owner merges it, and may ask for I2-b first.
+- **Next:** I2-b, with forgetting a concept or a claim.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| I2-b: a read error counts as an absent folder | Deferred | Both repair cycles are used | The next change; S01.11 stays open |
+| `--same` looks at the places of all known folders | Deferred | Narrow, and against the text it prints | With I2-b |
+| `--record-lost` with no record learns folders from newer backups beside it | Deferred | Older than this change; the note tells the owner | With I2-b |
+| A full stick is reported as full, not as damaged | Deferred | Wording only | If seen in use |
