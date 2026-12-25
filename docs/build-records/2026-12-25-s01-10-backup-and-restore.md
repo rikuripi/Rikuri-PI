@@ -45,6 +45,7 @@ How it is built:
 - **The restore forgets through `content.forget`,** as the owner would, so the history, the candidate check and the replay see nothing special, and it does so before any text's file is copied.
 - **While it is being built, a home knows no backup folder.** Otherwise a trial restore would write to the real ones.
 - **The record names the other folders.** Found by a test: a home restored from a backup older than the second folder did not know that folder, and health called everything fine.
+- **What a folder lists as forgotten is forgotten here too,** at the start and after each forget, by the same `content.forget`.
 - **A record is compared with every directory that has a manifest,** also one the owner renamed.
 - **Test hooks.** `Step` is called before each change to the disk. In the library a test makes it fail; in a `crash-injection` build `RIKURI_STOP_AT_STEP` stops the program there for a SIGKILL. The production build has neither the variable nor the wait.
 
@@ -71,6 +72,13 @@ Run in this cloud container, which has no live node.
 | A folder that was away is told later, and health says so until then | Pass | `a_folder_that_was_away_is_told_later`, `one_folder_learns_from_another` |
 | T01.14: SIGKILL and a failing disk at every step | Pass | `s01_10_kill_9_at_every_step_of_a_backup_and_a_restore`, `s01_10_kill_9_at_every_point_of_a_forget_and_backups_still_learn_of_it`; `a_write_that_fails_at_any_step_harms_nothing` |
 | T01.15: what Rikuri does not claim | Pass | "Back up and restore" in the README, ADR 0014 §4 |
+
+- **Mutants** on the changed lines: a first run of 301 left 38 missed. Tests were added for what they showed: a home in doubt, a text that no longer decrypts, a restore killed while it clears up after another, and a folder that knows more than the home. That last one showed a real gap: a home restored without a record did not forget what another folder later told it. It does now. A second run on the lines of the backup code, 230 mutants, left 8:
+  - Two flushes of a directory to disk and the one of the home's parent directory, which only a power loss shows.
+  - `step`, twice: it exists in the `crash-injection` build only, which that run did not use. The crash matrix does.
+  - The order in which a half-made home is removed. The crash matrix catches it (tried by hand).
+  - Removing the trial copy: it is removed a second way when that is skipped.
+  - One in health, "still here"; `what_is_known_to_be_forgotten_and_still_here_shows_in_health` was added for it.
 
 Not yet proven:
 

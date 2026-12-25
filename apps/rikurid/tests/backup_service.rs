@@ -841,6 +841,27 @@ fn a_folder_that_knows_more_is_followed() {
     w.assert_text(&open(&w.home()), &x, None);
 }
 
+/// Learned, but not carried out yet: health says so, and the start does it.
+#[test]
+fn what_is_known_to_be_forgotten_and_still_here_shows_in_health() {
+    let w = world();
+    let k = open(&w.home());
+    let x = w.put(&k, "x");
+    let db = rusqlite::Connection::open(kernel::database_path(&w.home())).unwrap();
+    let unit = x["deletion_unit_id"].as_str().unwrap();
+    db.execute("INSERT INTO backup_forgotten VALUES (?1)", [unit])
+        .unwrap();
+    drop(db);
+    let health = component(&k);
+    assert_eq!(health["state"], "degraded", "{health}");
+    let detail = health["detail"].as_str().unwrap();
+    assert!(detail.starts_with("1 thing(s)"), "{detail}");
+    drop(k);
+    let k = open(&w.home());
+    w.assert_text(&k, &x, None);
+    assert_eq!(component(&k)["state"], "healthy");
+}
+
 #[test]
 fn a_home_in_doubt_is_neither_backed_up_nor_restored() {
     let w = world();

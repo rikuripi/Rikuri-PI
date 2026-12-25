@@ -244,13 +244,16 @@ impl Kernel {
             .get()
             .map_err(|_| self.no_content().to_string())?;
         let mut done = 0;
-        // asked each time: forgetting a chat also forgets edits of its page
-        while let Some(unit) = self
-            .store
-            .read(still_here)
-            .map_err(|e| e.to_string())?
-            .first()
-        {
+        let here = self.store.read(still_here).map_err(|e| e.to_string())?;
+        for unit in here {
+            // asked again: forgetting a chat also forgets edits of its page
+            let row = self
+                .store
+                .read(|tx| rikuri_content::unit(tx, unit))
+                .map_err(|e| e.to_string())?;
+            if row.is_none_or(|u| u.forgotten_at.is_some()) {
+                continue;
+            }
             step().map_err(|e| e.to_string())?;
             let forget = Request::new(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}))
                 .with_idempotency_key(&format!("elsewhere-{unit}"));
