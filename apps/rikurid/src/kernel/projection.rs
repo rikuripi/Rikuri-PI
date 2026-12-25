@@ -50,6 +50,9 @@ pub(crate) struct Keep {
     pub(crate) privacy: PrivacyClass,
 }
 
+/// How health begins after a forget that did not reach everything.
+const STILL_THERE: &str = "the folder may still hold a forgotten edit";
+
 /// A kept edit that is to be forgotten.
 pub(super) struct Kept {
     /// What its page is about.
@@ -119,18 +122,30 @@ impl Service {
         let done = self
             .forget_page(kept)
             .and_then(|()| self.folder.clear())
-            .and_then(|()| self.folder.may_hold(kept.page));
+            .and_then(|()| {
+                let place = kept.place.as_ref();
+                let place = place.map(|(path, text)| (path.as_str(), text.as_str()));
+                self.folder.may_hold(kept.page, place)
+            });
         let why = match done {
-            Ok(false) => return false,
-            Ok(true) => "a page was changed after an edit of it that is now forgotten, and may \
-                         still hold its words; restore or delete the page, or build and forget \
-                         the edit that is kept then"
+            Ok(false) => {
+                // what an earlier try said is over
+                if self.health().detail.starts_with(STILL_THERE) {
+                    self.record(
+                        at,
+                        HealthState::Healthy,
+                        "a forgotten edit is gone".into(),
+                        0,
+                    );
+                }
+                return false;
+            }
+            Ok(true) => "a file there was changed since, or is not Rikuri's; look at it, then \
+                         forget the edit again"
                 .to_owned(),
-            Err(e) => format!(
-                "a page may still hold a forgotten edit: {}; forget it again to try again",
-                cause(&e)
-            ),
+            Err(e) => format!("{}; forget it again to try again", cause(&e)),
         };
+        let why = format!("{STILL_THERE}: {why}");
         self.record(at, HealthState::Degraded, why, 0);
         true
     }

@@ -141,6 +141,8 @@ struct Manifest {
 struct Aside {
     path: String,
     base: Base,
+    /// Moved by a build before the last one, and could not be cleared since.
+    earlier: bool,
 }
 
 impl Default for Manifest {
@@ -157,13 +159,7 @@ impl Manifest {
     /// Whether this is one we wrote: it names files to replace and remove,
     /// so nothing in it is taken on trust.
     fn is_sound(&self) -> bool {
-        let page = |path: &str| {
-            let (folder, name) = path.split_once('/').unwrap_or(("", path));
-            matches!(folder, "" | CONCEPTS | CLAIMS)
-                && name.ends_with(".md")
-                && !name.starts_with('.')
-                && !name.contains(['/', '\0'])
-        };
+        let page = is_page_path;
         let base = |b: &Base| b.blake3 == hash(b.text.as_bytes());
         self.version == VERSION
             && self
@@ -345,7 +341,12 @@ impl Folder {
             // from here on the name is taken
             after.aside.extend(there.iter().map(|t| {
                 let (path, base) = (p.path.clone(), t.base.clone());
-                (t.aside.clone(), Aside { path, base })
+                let aside = Aside {
+                    path,
+                    base,
+                    earlier: false,
+                };
+                (t.aside.clone(), aside)
             }));
             jobs.push(Job {
                 path: p.path,
@@ -430,20 +431,19 @@ impl Folder {
         Ok(())
     }
 
-    /// Removes the page at `path` if it still is the edit with this `text`,
-    /// for when that edit is forgotten. The next build writes the page again.
+    /// Removes what is at `path` if it still is the edit with this `text`,
+    /// for when that edit is forgotten, whatever the manifest says of it. The
+    /// next build writes the page again, if there should be one.
     pub fn forget(
         &self,
         path: &str,
         text: &str,
         watch: &mut Watch<'_>,
     ) -> Result<(), ProjectionError> {
-        let (Some(manifest), _) = self.manifest()? else {
-            return Ok(());
-        };
+        let manifest = self.manifest()?.0.unwrap_or_default();
         let page = self.pages().join(path);
         let is_it = |found: Option<Vec<u8>>| found.is_some_and(|b| b == text.as_bytes());
-        if !manifest.pages.contains_key(path) || !read_page(&page)?.is_ok_and(is_it) {
+        if !is_page_path(path) || !read_page(&page)?.is_ok_and(is_it) {
             return Ok(());
         }
         // as when it is replaced: moved, and looked at again there
@@ -459,34 +459,68 @@ impl Folder {
         page.parent().map_or(Ok(()), sync_dir)
     }
 
-    /// Whether somebody's words about `record`, or about nobody knows what,
-    /// may be in the folder now: a changed page, or a changed page moved
-    /// aside.
-    pub fn may_hold(&self, record: Option<AnyId>) -> Result<bool, ProjectionError> {
+    /// Whether the words of a forgotten edit of the page about `record` may
+    /// be in the folder now. With `kept`, its path and text, a file counts if
+    /// it holds the text, or is that page and not as we wrote it. Without,
+    /// also every file we cannot say anything about. Hidden files are not
+    /// looked at.
+    pub fn may_hold(
+        &self,
+        record: Option<AnyId>,
+        kept: Option<(&str, &str)>,
+    ) -> Result<bool, ProjectionError> {
         let manifest = self.manifest()?.0.unwrap_or_default();
+        let holds = |found: Result<Option<Vec<u8>>, &str>, about: Option<bool>| match found {
+            Ok(None) => false,
+            // it cannot be read, so nobody can say
+            Err(_) => true,
+            Ok(Some(bytes)) => {
+                let same = kept.map(|(_, text)| contains(&bytes, text.as_bytes()));
+                about == Some(true) || same.unwrap_or(about.is_none())
+            }
+        };
         for name in names(&self.work())? {
-            let other = manifest
-                .aside
-                .get(&name)
-                .is_some_and(|a| a.base.record != record);
-            if !is_staged(&name) && !other {
+            // one that nothing explains can be about anything
+            let about = manifest.aside.get(&name).map(|a| a.base.record == record);
+            let about = Some(about.unwrap_or(true));
+            if !is_staged(&name) && holds(read_page(&self.work().join(&name))?, about) {
                 return Ok(true);
             }
         }
-        for (path, texts) in &manifest.pages {
-            if !texts.iter().any(|t| t.record == record) {
+        for path in self.files()? {
+            let found = read_page(&self.pages().join(&path))?;
+            let texts = manifest.pages.get(&path);
+            let is_ours = |bytes: &[u8]| {
+                let mut texts = texts.into_iter().flatten();
+                texts.any(|t| t.text.as_bytes() == bytes)
+            };
+            if matches!(&found, Ok(Some(bytes)) if is_ours(bytes)) {
                 continue;
             }
-            let ours = match read_page(&self.pages().join(path))? {
-                Ok(None) => true,
-                Ok(Some(bytes)) => texts.iter().any(|t| t.text.as_bytes() == bytes),
-                Err(_) => false,
+            let about = match kept {
+                Some((place, _)) if place == path => Some(true),
+                _ => texts.map(|t| t.iter().any(|t| t.record == record)),
             };
-            if !ours {
+            if holds(found, about) {
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// The path of everything among the pages that is not hidden.
+    fn files(&self) -> Result<Vec<String>, ProjectionError> {
+        let mut files = Vec::new();
+        for folder in ["", CONCEPTS, CLAIMS] {
+            for name in names(&self.pages().join(folder))? {
+                match folder {
+                    "" if name == CONCEPTS || name == CLAIMS => {}
+                    "" => files.push(name),
+                    folder => files.push(format!("{folder}/{name}")),
+                }
+            }
+        }
+        Ok(files)
     }
 
     /// Writes down what a page moved aside shows, before it goes: that only
@@ -498,7 +532,7 @@ impl Folder {
         watch: &mut Watch<'_>,
     ) -> Result<(), ProjectionError> {
         let mut changed = false;
-        for (name, aside) in &manifest.aside {
+        for (name, aside) in manifest.aside.iter().filter(|(_, a)| !a.earlier) {
             let Some(texts) = manifest.pages.get_mut(&aside.path) else {
                 continue;
             };
@@ -555,19 +589,8 @@ impl Folder {
             .map(String::as_str)
             .chain(wanted.keys().copied())
             .collect();
-        let mut unknown = Vec::new();
-        for folder in ["", CONCEPTS, CLAIMS] {
-            for name in names(&self.pages().join(folder))? {
-                let path = match folder {
-                    "" => name,
-                    folder => format!("{folder}/{name}"),
-                };
-                let ours = paths.contains(path.as_str()) || path == CONCEPTS || path == CLAIMS;
-                if !ours {
-                    unknown.push(path);
-                }
-            }
-        }
+        let mut unknown = self.files()?;
+        unknown.retain(|path| !paths.contains(path.as_str()));
         let mut places = Vec::new();
         for path in &paths {
             let page = wanted.get(path).copied();
@@ -651,7 +674,8 @@ impl Folder {
                         path: format!("../{WORK}/{name}"),
                         reason: format!("a file set aside could not be cleared: {why}"),
                     });
-                    stays.extend(was.map(|a| (name, a.clone())));
+                    let was = was.cloned();
+                    stays.extend(was.map(|a| (name, Aside { earlier: true, ..a })));
                 }
             }
         }
@@ -729,6 +753,15 @@ const OLD: &str = "old-";
 const NEW_PAGE: &str = "new-page";
 const NEW_MANIFEST: &str = "new-manifest";
 
+/// Whether a page can be at `path`: in the folder, and not hidden.
+fn is_page_path(path: &str) -> bool {
+    let (folder, name) = path.split_once('/').unwrap_or(("", path));
+    matches!(folder, "" | CONCEPTS | CLAIMS)
+        && name.ends_with(".md")
+        && !name.starts_with('.')
+        && !name.contains(['/', '\0'])
+}
+
 fn is_staged(name: &str) -> bool {
     name == NEW_PAGE || name == NEW_MANIFEST
 }
@@ -752,6 +785,10 @@ fn leave(
         after.pages.insert(path.clone(), accepted);
     }
     report.blocked.push(Blocked { path, reason });
+}
+
+fn contains(bytes: &[u8], text: &[u8]) -> bool {
+    !text.is_empty() && bytes.windows(text.len()).any(|w| w == text)
 }
 
 fn hash(bytes: &[u8]) -> String {

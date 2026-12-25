@@ -838,23 +838,31 @@ fn forgetting_takes_only_that_edit() {
         w.forget(path, text);
         assert_eq!(w.read("concepts/edited.md"), "my own words");
         assert_eq!(w.all().len(), 6);
-        assert!(w.folder.may_hold(None).unwrap());
+        assert!(w.folder.may_hold(None, None).unwrap());
     }
-    // a file that is not a page of ours, whatever it says
-    w.type_in("concepts/theirs.md", "my own words");
-    w.forget("concepts/theirs.md", "my own words");
-    assert_eq!(w.read("concepts/theirs.md"), "my own words");
+    // never outside the pages, nor what is hidden there
+    for path in [
+        "../mine.md",
+        "concepts/../../mine.md",
+        ".mine.md",
+        "mine.txt",
+    ] {
+        fs::write(w.at("").join(path), "my own words").unwrap();
+        w.forget(path, "my own words");
+        assert_eq!(w.read(path), "my own words");
+    }
+    fs::remove_file(w.at("mine.txt")).unwrap();
     w.forget(path, "my own words");
     assert!(!w.at(path).exists());
     assert_eq!(w.aside(), Vec::<PathBuf>::new());
     // the other edited page
-    assert!(w.folder.may_hold(None).unwrap());
+    assert!(w.folder.may_hold(None, None).unwrap());
     w.forget("claims/gone too.md", "my other words");
-    assert!(!w.folder.may_hold(None).unwrap());
+    assert!(!w.folder.may_hold(None, None).unwrap());
     // where nothing was ever built
     let w = world();
     w.forget(path, "my own words");
-    assert!(!w.folder.may_hold(None).unwrap());
+    assert!(!w.folder.may_hold(None, None).unwrap());
 }
 
 /// A page about something else does not matter; one that cannot be read, or
@@ -871,24 +879,24 @@ fn what_may_hold_words_is_said() {
     let mut w = world();
     w.build(&pages);
     w.type_in("concepts/old.md", "mine");
-    assert!(w.folder.may_hold(about(1)).unwrap());
-    assert!(!w.folder.may_hold(about(2)).unwrap());
-    assert!(!w.folder.may_hold(None).unwrap());
+    assert!(w.folder.may_hold(about(1), None).unwrap());
+    assert!(!w.folder.may_hold(about(2), None).unwrap());
+    assert!(!w.folder.may_hold(None, None).unwrap());
     // replaced: now the page moved aside holds it
     w.build(&pages);
-    assert!(w.folder.may_hold(about(1)).unwrap());
-    assert!(!w.folder.may_hold(about(2)).unwrap());
+    assert!(w.folder.may_hold(about(1), None).unwrap());
+    assert!(!w.folder.may_hold(about(2), None).unwrap());
     w.folder.clear().unwrap();
-    assert!(!w.folder.may_hold(about(1)).unwrap());
+    assert!(!w.folder.may_hold(about(1), None).unwrap());
     // a page of ours half made is nobody's words
     fs::write(w.work().join("new-page"), "ours").unwrap();
-    assert!(!w.folder.may_hold(about(1)).unwrap());
+    assert!(!w.folder.may_hold(about(1), None).unwrap());
     fs::remove_file(w.at("concepts/edited.md")).unwrap();
-    assert!(!w.folder.may_hold(about(2)).unwrap());
+    assert!(!w.folder.may_hold(about(2), None).unwrap());
     fs::create_dir(w.at("concepts/edited.md")).unwrap();
-    assert!(w.folder.may_hold(about(2)).unwrap());
+    assert!(w.folder.may_hold(about(2), None).unwrap());
     fs::write(w.work().join("strange"), "?").unwrap();
-    assert!(w.folder.may_hold(about(1)).unwrap());
+    assert!(w.folder.may_hold(about(1), None).unwrap());
 }
 
 /// An editor that saves while the edit is taken away is not overwritten.
@@ -913,7 +921,7 @@ fn an_editor_that_saves_during_a_forget_is_heard() {
             assert_eq!(w.read(path), now);
             assert!(somewhere(&w, "newer words"));
             assert_eq!(w.aside().len(), usize::from(back));
-            assert!(w.folder.may_hold(None).unwrap());
+            assert!(w.folder.may_hold(None, None).unwrap());
         }
     }
 }
@@ -957,4 +965,48 @@ fn an_older_page_left_aside_proves_nothing_about_a_later_stop() {
             }
         }
     }
+}
+
+/// With the words at hand every file is looked into; without them, one that
+/// is not known may hold anything.
+#[test]
+fn forgotten_words_are_looked_for_in_every_file() {
+    let about = |n: u8| {
+        let id = format!("concept_01M3250V00000000000000000{n}");
+        Some(id.parse::<rikuri_domain::AnyId>().unwrap())
+    };
+    let mut pages = before();
+    pages[2].record = about(1);
+    pages[3].record = about(2);
+    let mut w = world();
+    w.build(&pages);
+    let kept = Some(("concepts/old.md", "words"));
+    let holds = |w: &World, kept| w.folder.may_hold(about(1), kept).unwrap();
+    assert!(!holds(&w, kept));
+    // ours as it is, even with the same words on it
+    assert!(!holds(&w, Some(("concepts/old.md", "same"))));
+    // another page that was changed, but not to these words
+    w.type_in("concepts/edited.md", "else");
+    assert!(!holds(&w, kept) && !holds(&w, None));
+    w.type_in("concepts/edited.md", "the words are here");
+    assert!(holds(&w, kept) && !holds(&w, None));
+    w.type_in("concepts/edited.md", "edited 1");
+    // a file of somebody's
+    w.type_in("notes.md", "else");
+    assert!(!holds(&w, kept) && holds(&w, None));
+    w.type_in("notes.md", "words");
+    assert!(holds(&w, kept));
+    // an edit without a word
+    assert!(!holds(&w, Some(("concepts/old.md", ""))));
+    fs::remove_file(w.at("notes.md")).unwrap();
+    // its own place counts whatever was typed there, manifest or not
+    w.type_in("concepts/old.md", "else");
+    assert!(holds(&w, kept) && holds(&w, None));
+    fs::remove_file(w.manifest()).unwrap();
+    assert!(holds(&w, kept));
+    fs::remove_file(w.at("concepts/old.md")).unwrap();
+    assert!(!holds(&w, kept));
+    // and what cannot be looked into
+    fs::create_dir(w.at("claims/folder")).unwrap();
+    assert!(holds(&w, kept));
 }

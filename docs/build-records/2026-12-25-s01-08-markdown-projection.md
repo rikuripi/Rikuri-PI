@@ -39,7 +39,7 @@ I will know this works when a page edited by hand is replaced at the next build 
 - **The manifest holds the text of each page, not only its hash.** An edit is kept with the page it was made on, so the two can be compared later (Architecture §20.3.1). A hash would only say that something changed.
 - **An edit is any file that is not a text Rikuri wrote at that place.** The manifest is written before the pages, naming the old text and the new one, so a build stopped half way never takes its own page for an edit.
 - **Replacing a page** is: keep the edit, move the page aside, look at it again there, put the new page where nothing is (a hard link, which cannot replace a file). If an editor saved in between, its version goes back, or stays and the new page waits.
-- **A page moved aside is looked at once more** at the next build, because an editor may still have it open. It is cleared at the next build or start, and at once after any forget.
+- **A page moved aside is looked at once more** at the next build, because an editor may still have it open. It is cleared at the next build or start, and at once when a kept edit is forgotten.
 - **A kept edit is an object of its own** (`pedit_…`) with a deletion unit of its own; its text, its path and its base are encrypted content (ADR 0020). It goes through the same transaction, candidate check and replay as every write. It needs no migration. Its class is the page's, or `local_only` if that is stricter: nobody has classified what the owner typed.
 - **A build takes no idempotency key.** Repeating it is harmless; each edit kept has a key of its own, and the same edit of the same page is not kept twice.
 - **Forgetting a kept edit** also removes its page, if a stopped build left it there: first the page, whose text the edit still holds, then the edit, so a stop in between leaves nothing that nobody can recognize. Whatever was typed on top of it since stays, and the answer then does not say `erased`.
@@ -87,3 +87,12 @@ No finding lost an edit of the owner's.
 - **Mutants of the repair:** 55, of which 6 did not compile, 45 were caught and 4 missed. Two were on the reason that health gives, now tested; one was in a rule that turned out to be unnecessary, now removed; the last only writes the same manifest once more.
 - **Full gate** after the repair: `RESULT: PASS (15 steps)`.
 - This was repair cycle 1 of 2.
+
+### Review round 2 (corrections only, at `620fb89`): Fail, the rest of I1 and I2
+
+The cases of round 1 are fixed and I3 is closed; no way was found to lose an edit. Two rarer routes were open:
+
+- **I1, the rest, fixed.** The folder was searched only at places the manifest knows. After a merge, or with a lost or damaged manifest, a page saved again with the forgotten words was missed, and the answer said `erased`. Now the edit's own place is looked at whatever the manifest says, and every visible file is searched for the words. Red run first: `a_forgotten_edit_is_looked_for_whatever_the_manifest_says`.
+- **I2, the rest, fixed.** An older page moved aside that could not be cleared was taken as proof about a later, stopped build; since the first repair this could also report Rikuri's own page as an edit. The manifest now marks what an earlier build moved. Red run first: `an_older_page_left_aside_proves_nothing_about_a_later_stop`.
+- **Nits:** health recovers when a forget is completed, and the wording here and in the README is corrected. Recorded: a page saved again between moving and writing (README); newer words saved while a forget is stopped half way stay in the work folder and are reported, not kept.
+- This was repair cycle 2 of 2. A third review round is the owner's to authorize (AGENTS.md §4, §5), so **no independent check has seen these last fixes yet**.

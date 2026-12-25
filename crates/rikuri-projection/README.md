@@ -30,7 +30,7 @@ None is changed.
 ## Public contracts / interfaces
 
 - `render(tx, scope, space)` → `Rendered { pages, withheld }`. A `Page` has its path, text, record, sources, deletion units and the strictest privacy class of all it was made from. The same records give the same bytes.
-- `Folder::new(home)`; `status(pages)`; `build(pages, keep, watch)` → `Report`; `clear()`, which removes pages moved aside; `forget(path, text, watch)`, which removes a page if it still is that edit; `may_hold(record)`, whether a changed page about it may still be there; `pages()`.
+- `Folder::new(home)`; `status(pages)`; `build(pages, keep, watch)` → `Report`; `clear()`, which removes pages moved aside; `forget(path, text, watch)`, which removes what is at that place if it still is that edit; `may_hold(record, kept)`, whether a file in the folder may still hold a forgotten edit; `pages()`.
 - `keep(&Edit)` must have the edit durable and read back before it returns `Ok`. `watch` is called before each step, for tests that stop there.
 - `GENERATOR`, `MAX_PAGE_BYTES` (32 MiB).
 
@@ -66,7 +66,7 @@ Architecture §20.3, §20.3.1; PRD KNOW-005, KNOW-011, SEC-023; [ADR 0017](../..
 - Threat: stored text acts as markup, a tracking picture or a property. Control: escaping. Tests: `stored_words_do_nothing_on_a_page`, `any_words_give_sound_pages`.
 - Threat: something secret is written out, or its name shows through a merge or a link. Control: left out with all it is merged with, and said without its name. Test: `what_is_secret_is_left_out_and_the_page_says_so`.
 - Threat: a page's label is looser than what is on it. Control: the strictest class of all its sources. Test: `a_page_is_as_private_as_the_strictest_thing_on_it`.
-- Threat: a kept edit stays in the clear. Control: the page moved aside goes at the next build, start or forget. Test: `clearing_leaves_no_word_of_a_kept_edit`; in `rikurid`, `a_forgotten_edit_is_gone_everywhere`, `a_forgotten_edit_is_not_kept_again_from_its_page`, `a_forget_says_when_a_changed_file_may_hold_the_words`, `a_start_clears_the_pages_moved_aside`.
+- Threat: a kept edit stays in the clear. Control: the page moved aside goes at the next build or start, and when a kept edit is forgotten. Test: `clearing_leaves_no_word_of_a_kept_edit`; in `rikurid`, `a_forgotten_edit_is_gone_everywhere`, `a_forgotten_edit_is_not_kept_again_from_its_page`, `a_forget_says_when_a_changed_file_may_hold_the_words`, `a_start_clears_the_pages_moved_aside`.
 
 ## Required tests
 
@@ -84,9 +84,10 @@ This file; rustdoc; the [Build Record](../../docs/build-records/2026-12-25-s01-0
 - Chats and notes are not written out yet: step 2.
 - Pages are written when asked, not after each change. When forgetting a concept or claim exists (S01.10), it must rebuild the pages.
 - The manifest holds the text of every page, so that an edit can be kept with what it was made on. It is as private as the pages.
-- A page moved aside stays until the next build, start or forget, for an editor that still has it open. One that writes to it after that loses what it wrote.
-- A record that becomes `secret` is off its page at the next build, but the old page stays in the work folder and the manifest until the build, start or forget after that.
-- What somebody typed on top of an edit that is then forgotten is not taken away: it was not forgotten. `rikurid` says so, and the next build keeps it as an edit of its own, old words included.
+- A page moved aside stays until the next build or start, or until a kept edit is forgotten, for an editor that still has it open. One that writes to it after that loses what it wrote.
+- A record that becomes `secret` is off its page at the next build, but the old page stays in the work folder and the manifest until the build or start after that.
+- What somebody typed on top of an edit that is then forgotten is not taken away: it was not forgotten. `rikurid` says so, and the next build keeps it as an edit of its own, old words included. The same words in another file of the folder are not touched either, and `rikurid` says so. Hidden files, such as an editor's own copies, are not looked at.
+- If a build stops after moving a page away and an editor then saves the old page there again, the edit is kept with the page that was about to be written as its base.
 - An edit of over 32 MiB, or that is not text, is left in place and reported at each build until the owner moves it.
 - A bare web address in stored text stays clickable. It is not opened by itself.
 - Importing this folder as a vault is not prevented; its pages would come in as the owner's notes.
