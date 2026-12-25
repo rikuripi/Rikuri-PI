@@ -113,7 +113,8 @@ impl Service {
 }
 
 /// A result: the row of what was found, with its kind, the passage that
-/// matched and where the text came from.
+/// matched and where the text came from. Its privacy class is that of the
+/// text shown, not of the row, which for a concept knows only its own names.
 fn hit(tx: &Tx<'_>, view: &View<'_, '_>, hit: Hit) -> Result<Value, Fail> {
     let scope = view.scope;
     let reader = Reader {
@@ -124,6 +125,7 @@ fn hit(tx: &Tx<'_>, view: &View<'_, '_>, hit: Hit) -> Result<Value, Fail> {
     let found = json!({
         "kind": hit.item.kind(),
         "passage": {"text": hit.passage.text, "start": hit.passage.start, "end": hit.passage.end},
+        "privacy_class": hit.provenance.privacy_class(),
         "provenance": hit.provenance,
     });
     match hit.item {

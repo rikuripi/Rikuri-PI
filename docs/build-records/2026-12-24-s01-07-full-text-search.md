@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.07. Nothing here closes or claims a gate |
 | Related ADR / requirement | Architecture §23; [ADR 0018](../architecture/adr/0018-proposed-retrieval-index-boundary-and-backend-experiment.md) §1 and its new clarification; ADR 0017 §2; ADR 0020; PRD PROJ-003 (lexical part) |
 | Risk tier | **High-risk**: decrypted private content, forgetting, and the boundary between spaces |
-| Status | In verification |
+| Status | **NEEDS_OWNER_DECISION**: whether a third, short review round checks the last fix |
 
 ## 1. Plan — Task Contract
 
@@ -91,6 +91,12 @@ Run in this cloud container, which has no live node.
 - The verifier's own run of the full gate passed, and its 137 mutants left none missed.
 - **Mutants of the repair:** 16, of which 5 did not compile and 11 were caught.
 - This was repair cycle 1 of 2.
+
+### Review round 2 (corrections only, at `f9eb7ec`): Fail, the rest of I1
+
+- **I1, second half, fixed.** A result states the class twice: in `provenance`, corrected after round 1, and beside it from the surviving concept's own row, still `normal`. Round 1 named only the first, and the fix did not look for a second. Now both are written from the same value, for every kind of result. Red run first: `a_result_has_one_privacy_label` failed with `normal` instead of `private` (commit `4902e12`).
+- Everything else of round 1 was confirmed as corrected or recorded; no new finding.
+- This was repair cycle 2 of 2. A third review round is the owner's to authorize (AGENTS.md §4, §5), so **no independent check has seen this last fix yet**.
 
 ### Risk note for protected paths
 
