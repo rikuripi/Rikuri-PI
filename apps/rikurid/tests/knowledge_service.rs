@@ -1466,6 +1466,7 @@ fn forgetting_in(w: &World) {
     );
     w.relation("related_to", &a, &c);
     w.concept("d");
+    w.claim("alone", &[&c]);
     let e = w.concept("e");
     w.done(command::CONCEPT_MERGE, json!({"from": e, "into": c}));
     w.done(command::CONCEPT_FORGET, json!({"concept_id": a}));
@@ -1512,6 +1513,10 @@ fn the_replay_finds_a_forget_that_does_not_add_up() {
         ),
         (
             more("(SELECT claim_id FROM claim WHERE text = 'both')"),
+            "does not follow",
+        ),
+        (
+            more("(SELECT claim_id FROM claim WHERE text = 'alone')"),
             "does not follow",
         ),
         // a concept that is still merged into one that stays

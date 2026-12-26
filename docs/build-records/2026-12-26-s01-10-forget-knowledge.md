@@ -44,4 +44,23 @@ Template A, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
 
 ## 4. Verify
 
-EVIDENCE
+- **Red first** for the hash of the words in the history: the first commit adds both tests, and both fail there.
+
+| Case | Test |
+| --- | --- |
+| The owner's choice; what is listed; a retry | `a_forgotten_concept_takes_only_what_is_about_nothing_else` |
+| An older claim after its successor goes; a merged concept | `a_forgotten_claim_leaves_what_it_replaced`, `a_forgotten_merged_concept_leaves_the_survivor` |
+| No file of the home has the words, or a hash of them | `no_file_holds_the_forgotten_words`, `no_hash_of_the_owners_words_is_kept` |
+| Any order of commands, crashes and retries | `any_sequence_leaves_state_that_agrees_with_history`; for the rule, `exactly_what_the_rule_says_goes` |
+| T01.10 for a concept and a claim, also from a backup in which they hung together differently | `a_forgotten_concept_or_claim_stays_forgotten`, `no_order_of_events_brings_something_forgotten_back` |
+| SIGKILL at every crash point, and at every step of a restore | `s01_14_kill_9…`, `s01_10_kill_9…` |
+| Pages, kept edits, search | five tests in `projection_service.rs`, one in `search_service.rs` |
+| A defect in the plan, the event or the answer; a changed event | `a_forget_that_differs_from_its_spec_is_refused`, `the_replay_finds_a_forget_that_does_not_add_up` |
+
+- **Mutants** on the changed lines: 236 in the first run, of which 24 survived. Cases were added, and the parts they were in ran again (96 mutants, 3 survived), and one more case caught one of those by hand. What is left:
+  - `forget_all` of the search does nothing: every search compares with the stored rows first, so it finds the same. The call only takes the words out of memory sooner.
+  - The check does not look for a relation listed by itself: one never is without one of its ends.
+  - The replay lets a claim stay that is about nothing else: the comparison with the stored rows reports it instead.
+  - Two that only cost time: looking for units when none is unknown.
+- **Cost:** 2,000 claims forgotten with one concept, in a home of 6,000: 1.5 s (release build).
+- **Full gate:** GATE
