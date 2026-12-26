@@ -172,6 +172,9 @@ impl<'a> Asked<'a> {
             Asked::Sources(c, w) if !sources::same_words(tx, c, record, w)? => {
                 Err(idempotency_conflict(record))
             }
+            Asked::Knowledge(w) if !knowledge::same_words(tx, record, w)? => {
+                Err(idempotency_conflict(record))
+            }
             Asked::Import(c, run) if !imports::same_export(tx, c, record, run)? => {
                 Err(idempotency_conflict(record))
             }
@@ -184,14 +187,11 @@ impl<'a> Asked<'a> {
     fn hash(self, command: &str, params: &Value) -> String {
         let words = match self {
             Asked::Content(..) => content::WORDS,
+            Asked::Knowledge(_) => knowledge::WORDS,
             Asked::Sources(..) => sources::WORDS,
             // an import's words are its payload, which is not a parameter
             // and a kept edit's are not in its request at all
-            Asked::Task
-            | Asked::Knowledge(_)
-            | Asked::Import(..)
-            | Asked::Projects(_)
-            | Asked::Projection(..) => &[],
+            Asked::Task | Asked::Import(..) | Asked::Projects(_) | Asked::Projection(..) => &[],
         };
         rikuri_ledger::request_hash(command, &content::without(words, params))
     }

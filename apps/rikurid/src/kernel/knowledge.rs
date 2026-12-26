@@ -17,7 +17,7 @@ use rikuri_knowledge::{
     self as knowledge, ClaimType, ConceptStatus, Correction, KnowledgeError, NewClaim, NewConcept,
     NewRelation, Node, RelationOrigin, RelationType, ReviewDecision, SpaceScope,
 };
-use rikuri_ledger::{IdempotencyKey, NewEvent};
+use rikuri_ledger::{IdempotencyKey, IdempotencyRecord, NewEvent};
 use rikuri_storage::Tx;
 use serde_json::{Value, json};
 
@@ -28,6 +28,9 @@ pub(super) const MAX_LISTED: u32 = 200;
 
 /// The language of text whose language nobody stated (BCP 47).
 const UNDETERMINED: &str = "und";
+
+/// The words of a request that its idempotency record must not remember.
+pub(super) const WORDS: &[&str] = &["label", "alias", "text"];
 
 /// A knowledge write, parsed from its request. The plan and the candidate
 /// spec both start from this, so neither has to trust the other.
@@ -297,6 +300,42 @@ impl From<KnowledgeError> for Fail {
         };
         Fail::Api(ApiError::new(code, e.to_string()))
     }
+}
+
+/// Whether a retry of `w` carries the words its first run stored. Once they
+/// are forgotten nothing is left to compare, and the answer is yes.
+pub(super) fn same_words(tx: &Tx<'_>, record: &IdempotencyRecord, w: &Write) -> Result<bool, Fail> {
+    fn answered<T: serde::de::DeserializeOwned>(
+        record: &IdempotencyRecord,
+        field: &str,
+    ) -> Result<T, Fail> {
+        serde_json::from_value(record.response[field].clone()).map_err(|_| {
+            ApiError::new(
+                ErrorCode::Internal,
+                format!("a stored answer has no {field}"),
+            )
+            .into()
+        })
+    }
+    let scope = owner_scope(tx)?.1;
+    Ok(match w {
+        Write::CreateConcept { label, .. } => {
+            let id = answered(record, "concept_id")?;
+            knowledge::get_concept(tx, &scope, id)?.is_none_or(|c| c.label == *label)
+        }
+        // the answer cannot say which name it was, only when it was added
+        Write::AddAlias { concept, alias, .. } => {
+            knowledge::get_concept(tx, &scope, *concept)?.is_none()
+                || knowledge::aliases(tx, &scope, *concept)?
+                    .iter()
+                    .any(|a| a.alias == *alias && a.created_at == record.recorded_at)
+        }
+        Write::CreateClaim { text, .. } => {
+            let id = answered(record, "claim_id")?;
+            knowledge::get_claim(tx, &scope, id)?.is_none_or(|c| c.text == *text)
+        }
+        _ => true,
+    })
 }
 
 pub(super) fn not_found(kind: &'static str) -> Fail {
