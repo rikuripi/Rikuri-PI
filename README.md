@@ -37,16 +37,16 @@ A Rikuri home is everything Rikuri holds for you: `~/.local/share/rikuri`, unles
 1. **Once, save the spare key** to a USB stick you keep in a drawer, or print it: `rikurid key save /media/stick/rikuri-spare.txt`. It is the only thing that opens a backup. Without it, a backup is a locked safe with no key.
 2. **Back up** to a folder on another disk: `rikurid backup /media/disk/rikuri-backups`. Make the folder first. Each run adds one complete, encrypted backup. Do not keep the spare key in the same place.
 3. **Try it out** now and then: `rikurid restore --verify BACKUP SPARE`, where `BACKUP` is one of the `rikuri-…` directories in that folder and `SPARE` is the spare key file. It does a whole restore on the side, checks it and throws it away.
-4. **After losing the computer:** build Rikuri on the new one, connect the folder and the spare key, and run `rikurid restore BACKUP SPARE`. Then start `rikurid`. A restore never touches a home that is already there.
+4. **After losing the computer:** build Rikuri on the new one, connect the folder and the spare key, and run `rikurid restore BACKUP SPARE`. If you had more than one backup folder, the restore says what to do with the others. Then start `rikurid`. A restore never touches a home that is already there.
 
 What you forget stays forgotten, in old backups too:
 
 - The file `forgotten.rikuri` in the backup folder lists what was forgotten, and a restore follows it. Keep it beside the backups. A copy of the folder knows only what was forgotten until it was made.
 - If the folder was not connected when you forgot something, `rikuri health` says so. Connect it and start `rikurid` again.
 - If that file is missing, damaged or too old, a restore stops and says why. `--record-lost` goes on all the same, and may bring back what you forgot after the backup.
-- For a second or a bigger USB stick, run `rikurid backup` on it too. Do not copy the first one by hand: Rikuri may take the copy for the original, and then not warn you that the original was never told. Two sticks that were both backed up to are fine, also if they take turns in the same port.
-- If you move the folder, or its list is lost, the next backup counts it as a new one and says so. `rikurid backup --drop OLD-FOLDER` then says that the old one is no more.
-- If the folder itself is gone for good: `rikurid backup --drop FOLDER`.
+- For a second or a bigger USB stick, run `rikurid backup` on it too. That is better than copying the first one by hand: both are then told what you forget, also if they take turns in the same port. A copy that Rikuri never saw is not.
+- If you move or copy a backup folder, Rikuri asks which it is. `rikurid backup --same FOLDER` says it is the one it knows. `rikurid backup --copy FOLDER` says it is a copy, to be used beside the other one. After a restore it asks once for each folder but the one you restored from.
+- If a folder is gone for good: `rikurid backup --drop FOLDER`.
 
 Rikuri cannot reach copies it does not manage. If you copied the home by hand, or exported a chat, or someone else has an old backup and your spare key, then what was forgotten since can still be read there. Rikuri does not claim to erase it; destroy those copies yourself. The same goes for the original export of a chat you imported.
 

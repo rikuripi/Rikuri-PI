@@ -322,6 +322,7 @@ fn everything_comes_back() {
     w.wipe();
     let said = w.restore(&dir);
     assert!(said.contains("6 text(s)"), "{said}");
+    assert!(!said.contains("other folder"), "{said}");
     assert!(
         said.contains("from the backup of 20") && said.contains(" UTC"),
         "{said}"
@@ -570,6 +571,9 @@ fn one_folder_learns_from_another() {
         "{health}"
     );
     fs::rename(&away, &second).unwrap();
+    // the new home never saw it: it is asked about, and then told
+    assert_eq!(component(&open(&w.home()))["state"], "degraded");
+    w.good(&["backup", "--same", second.to_str().unwrap()]);
     assert_eq!(component(&open(&w.home()))["state"], "healthy");
     w.wipe();
     let b = files(&second)
@@ -891,7 +895,10 @@ fn a_moved_folder_is_missed_until_the_owner_says_so() {
     w.backup();
     let second = w.dir.path().join("second");
     copy(&w.folder(), &second);
-    w.good(&["backup", second.to_str().unwrap()]);
+    // the folder itself is there too, so this one is certainly a copy
+    let said = w.refused(&["backup", "--same", second.to_str().unwrap()], "is a copy");
+    assert!(said.contains("backup --copy FOLDER"), "{said}");
+    w.good(&["backup", "--copy", second.to_str().unwrap()]);
     let away = w.dir.path().join("drawer");
     fs::rename(w.folder(), &away).unwrap();
     let k = open(&w.home());
@@ -901,17 +908,21 @@ fn a_moved_folder_is_missed_until_the_owner_says_so() {
         "{said}"
     );
     drop(k);
-    // moved, it is told in its new place, and missed in the old one
-    let said = w.good(&["backup", away.to_str().unwrap()]);
-    let stick = w.folder().canonicalize().unwrap_or(w.folder());
-    let drop_it = format!("rikurid backup --drop {}", stick.display());
-    assert!(said.contains(&drop_it), "{said}");
-    assert_eq!(component(&open(&w.home()))["state"], "degraded");
-    let said = w.good(&["backup", "--drop", stick.to_str().unwrap()]);
-    assert!(said.starts_with("1 folder(s)"), "{said}");
-    assert_eq!(component(&open(&w.home()))["state"], "healthy");
-    let said = w.good(&["backup", away.to_str().unwrap()]);
+    // moved, it is not guessed to be the same one
+    let to = away.to_str().unwrap();
+    let said = w.refused(&["backup", to], "backup --same");
+    assert!(said.contains("--copy") && said.contains("stick"), "{said}");
+    w.good(&["backup", "--same", to]);
+    let k = open(&w.home());
+    assert_eq!(component(&k)["state"], "healthy");
+    drop(k);
+    let said = w.good(&["backup", to]);
     assert!(!said.contains("NOTE"), "{said}");
+    let stick = w.folder();
+    w.refused(
+        &["backup", "--drop", stick.to_str().unwrap()],
+        "is not a folder this",
+    );
 }
 
 #[test]
@@ -1030,7 +1041,7 @@ fn dropping_a_place_drops_what_is_not_there() {
     drop(k);
     let b = w.backup();
     let said = w.good(&["backup", "--drop", &stick]);
-    assert!(said.starts_with("1 folder(s)"), "{said}");
+    assert!(said.contains("is no longer told"), "{said}");
     let k = open(&w.home());
     let said = w.forget(&k, &x);
     assert_eq!(said.get("backups_behind"), None, "{said}");
@@ -1040,7 +1051,7 @@ fn dropping_a_place_drops_what_is_not_there() {
     w.assert_text(&open(&w.home()), &x, None);
     assert!(
         w.good(&["backup", "--drop", &stick])
-            .starts_with("1 folder(s)")
+            .contains("is no longer told")
     );
     w.refused(&["backup", "--drop", &stick], "is not a folder this");
 }
@@ -1060,8 +1071,8 @@ fn a_copy_does_not_stand_in_for_its_original() {
         let place = w.dir.path().join(place);
         copy(&drawer, &place);
         if used {
-            let said = w.good(&["backup", place.to_str().unwrap()]);
-            assert!(said.contains("counts as a new folder"), "{said}");
+            w.refused(&["backup", place.to_str().unwrap()], "backup --copy");
+            w.good(&["backup", "--copy", place.to_str().unwrap()]);
         }
         let k = open(&w.home());
         let said = w.forget(&k, &x);
@@ -1080,6 +1091,304 @@ fn a_copy_does_not_stand_in_for_its_original() {
         w.restore(&a);
         w.assert_text(&open(&w.home()), &x, None);
     }
+}
+
+/// V1 (S01.10, review round 3): also when the last write of the folder's list
+/// failed, and the stick is then copied to a bigger one.
+#[test]
+fn a_copy_of_a_folder_that_could_not_be_written_is_still_a_copy() {
+    for used in [true, false] {
+        let w = world();
+        let k = open(&w.home());
+        let x = w.put(&k, "x");
+        drop(k);
+        w.backup();
+        // no room for the next list
+        let blocked = w.folder().join("forgotten.tmp");
+        fs::create_dir(&blocked).unwrap();
+        drop(open(&w.home()));
+        fs::remove_dir(&blocked).unwrap();
+        let drawer = w.dir.path().join("drawer");
+        fs::rename(w.folder(), &drawer).unwrap();
+        copy(&drawer, &w.folder());
+        if used {
+            w.refused(&["backup", w.folder().to_str().unwrap()], "backup --copy");
+            w.good(&["backup", "--copy", w.folder().to_str().unwrap()]);
+        }
+        let k = open(&w.home());
+        let said = w.forget(&k, &x);
+        assert!(
+            said["backups_behind"].to_string().contains("stick"),
+            "{used}: {said}"
+        );
+        assert_eq!(component(&k)["state"], "degraded");
+        drop(k);
+        // the original is still known when it returns
+        fs::rename(w.folder(), w.dir.path().join("pocket")).unwrap();
+        fs::rename(&drawer, w.folder()).unwrap();
+        assert_eq!(component(&open(&w.home()))["state"], "healthy", "{used}");
+    }
+}
+
+/// Review of V1, I1: doing what Rikuri says never makes it stop telling a
+/// folder that is in use: two sticks in one port, before and after a restore,
+/// and a folder that has another place on the new computer.
+#[test]
+fn what_rikuri_says_to_do_loses_no_folder() {
+    for restored in [false, true] {
+        let w = world();
+        let k = open(&w.home());
+        let (x, y) = (w.put(&k, "x"), w.put(&k, "y"));
+        drop(k);
+        let port = w.folder().to_str().unwrap().to_owned();
+        let [one, two, third, moved] =
+            ["one", "two", "third", "moved"].map(|n| w.dir.path().join(n));
+        let first = w.backup();
+        fs::rename(w.folder(), &one).unwrap();
+        fs::create_dir(w.folder()).unwrap();
+        w.good(&["backup", &port]);
+        let insert = |stick: &Path| fs::rename(stick, w.folder()).unwrap();
+        let eject = |stick: &Path| fs::rename(w.folder(), stick).unwrap();
+        fs::create_dir(&third).unwrap();
+        w.good(&["backup", third.to_str().unwrap()]);
+        if restored {
+            let a = fs::read_dir(&third).unwrap().map(|e| e.unwrap().path());
+            let a = a.into_iter().find(|p| p.is_dir()).unwrap();
+            let said = w.good(&w.restore_args(&["--verify"], &a, &w.spare()));
+            assert!(!said.contains("other folder"), "{said}");
+            w.wipe();
+            let said = w.restore(&a);
+            assert!(said.contains("in 2 other folder"), "{said}");
+            w.good(&["backup", "--same", &port]);
+            eject(&two);
+            // the other stick has another place now
+            w.good(&["backup", "--same", one.to_str().unwrap()]);
+            fs::rename(&one, &moved).unwrap();
+            w.good(&["backup", "--same", moved.to_str().unwrap()]);
+        } else {
+            let k = open(&w.home());
+            w.forget(&k, &x);
+            // another stick is no copy, and there is nothing to say about it
+            let detail = component(&k)["detail"].clone();
+            let detail = detail.as_str().unwrap();
+            assert!(!detail.contains("--same"), "{detail}");
+            assert!(
+                detail.contains("another backup folder is connected"),
+                "{detail}"
+            );
+            drop(k);
+            eject(&two);
+            insert(&one);
+            assert_eq!(component(&open(&w.home()))["state"], "healthy");
+            eject(&moved);
+        }
+        // both are away: each is missed, and dropped only by its own name
+        if restored {
+            fs::rename(&moved, &one).unwrap();
+        }
+        let k = open(&w.home());
+        let said = w.forget(&k, &y);
+        assert_eq!(
+            said["backups_behind"].as_array().unwrap().len(),
+            2,
+            "{said}"
+        );
+        let detail = component(&k)["detail"].clone();
+        drop(k);
+        if !restored {
+            let said = w.refused(&["backup", "--drop", &port], "2 folders");
+            let ids: Vec<&str> = said
+                .split_whitespace()
+                .filter(|s| s.starts_with("bfolder_"))
+                .collect();
+            assert_eq!(ids.len(), 2, "{said}");
+            assert!(
+                detail.as_str().unwrap().contains(ids[0])
+                    || detail.as_str().unwrap().contains(ids[1])
+            );
+            insert(&moved);
+            assert_eq!(component(&open(&w.home()))["state"], "degraded");
+            w.good(&["backup", "--drop", &port]);
+            assert_eq!(component(&open(&w.home()))["state"], "healthy");
+            w.wipe();
+            w.restore(&first);
+            w.assert_text(&open(&w.home()), &y, None);
+        }
+    }
+}
+
+/// Review of V1, I2: two of one name connected at once are one too many, also
+/// where the home cannot tell which is the copy.
+#[test]
+fn the_same_folder_cannot_be_in_two_places() {
+    for restored in [true, false] {
+        let w = world();
+        let k = open(&w.home());
+        let x = w.put(&k, "x");
+        drop(k);
+        let [second, copied] = ["second", "copied"].map(|n| w.dir.path().join(n));
+        fs::create_dir(&second).unwrap();
+        w.good(&["backup", second.to_str().unwrap()]);
+        if restored {
+            let a = w.backup();
+            w.wipe();
+            w.restore(&a);
+        }
+        copy(&second, &copied);
+        let record = second.join(RECORD);
+        // something else touched it
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o640)).unwrap();
+        for args in [&["backup"][..], &["backup", "--same"]] {
+            let args = [args, &[copied.to_str().unwrap()]].concat();
+            let said = w.refused(&args, "one of the two is a copy");
+            assert!(said.contains("second"), "{said}");
+        }
+        let k = open(&w.home());
+        let said = w.forget(&k, &x);
+        let behind = said["backups_behind"].to_string();
+        assert!(behind.contains("second"), "{restored}: {said}");
+        drop(k);
+        // the same place by another name is not another place
+        let link = w.dir.path().join("link");
+        symlink(&second, &link).unwrap();
+        w.good(&["backup", "--same", link.to_str().unwrap()]);
+        let link_state = component(&open(&w.home()))["state"].clone();
+        assert_eq!(link_state, "healthy");
+        // moved, and its old name now leads to it
+        let moved = w.dir.path().join("moved");
+        fs::rename(&second, &moved).unwrap();
+        symlink(&moved, &second).unwrap();
+        w.good(&["backup", "--same", moved.to_str().unwrap()]);
+        fs::remove_file(&second).unwrap();
+        fs::rename(&moved, &second).unwrap();
+        // with the copy as the only one there, the owner's word counts
+        fs::rename(&second, w.dir.path().join("away")).unwrap();
+        w.good(&["backup", "--same", copied.to_str().unwrap()]);
+        assert_eq!(component(&open(&w.home()))["state"], "healthy");
+    }
+}
+
+/// Review of V1, I3: what a folder was told is what its list says, also when
+/// the list could then not be written.
+#[test]
+fn a_folder_taken_for_the_same_was_told_what_it_lists() {
+    let w = world();
+    let k = open(&w.home());
+    let x = w.put(&k, "x");
+    drop(k);
+    w.backup();
+    let old = w.dir.path().join("old");
+    copy(&w.folder(), &old);
+    let k = open(&w.home());
+    let said = w.forget(&k, &x);
+    assert_eq!(said.get("backups_behind"), None, "{said}");
+    drop(k);
+    fs::rename(w.folder(), w.dir.path().join("away")).unwrap();
+    fs::create_dir(old.join("forgotten.tmp")).unwrap();
+    w.refused(
+        &["backup", "--same", old.to_str().unwrap()],
+        "no backup was made",
+    );
+    let health = component(&open(&w.home()));
+    assert_eq!(health["state"], "degraded", "{health}");
+    fs::remove_dir(old.join("forgotten.tmp")).unwrap();
+    w.good(&["backup", "--same", old.to_str().unwrap()]);
+    assert_eq!(component(&open(&w.home()))["state"], "healthy");
+}
+
+/// Review of V1, P1: a record that cannot be trusted still names the folders.
+#[test]
+fn a_restore_without_a_trusted_list_knows_the_folders_it_names() {
+    let w = world();
+    let a = w.backup();
+    fs::remove_file(w.folder().join(RECORD)).unwrap();
+    w.wipe();
+    w.good(&w.restore_args(&["--record-lost"], &a, &w.spare()));
+    // without its list, it is a new folder, and the old entry can be named
+    let stick = w.folder().to_str().unwrap().to_owned();
+    w.refused(&["backup", "--same", &stick], "as a new folder");
+    let said = w.good(&["backup", &stick]);
+    let id = said.split_whitespace().find(|s| s.starts_with("bfolder_"));
+    let said = w.good(&["backup", "--drop", id.unwrap()]);
+    assert!(said.contains("is no longer told"), "{said}");
+    let third = w.dir.path().join("third");
+    fs::create_dir(&third).unwrap();
+    w.good(&["backup", third.to_str().unwrap()]);
+    drop(open(&w.home()));
+    w.wipe();
+    let said = w.good(&w.restore_args(&["--record-lost"], &a, &w.spare()));
+    assert!(said.contains("third"), "{said}");
+}
+
+/// V1: a restored home has never seen the other folders, so none of them, and
+/// no copy, is taken for one that was told.
+#[test]
+fn after_a_restore_the_other_folders_are_asked_about() {
+    for copied in [true, false] {
+        let w = world();
+        let k = open(&w.home());
+        let (x, y) = (w.put(&k, "x"), w.put(&k, "y"));
+        drop(k);
+        let second = w.dir.path().join("second");
+        let drawer = w.dir.path().join("drawer");
+        fs::create_dir(&second).unwrap();
+        w.good(&["backup", second.to_str().unwrap()]);
+        let a = w.backup();
+        if copied {
+            fs::rename(&second, &drawer).unwrap();
+        }
+        w.wipe();
+        let said = w.restore(&a);
+        assert!(said.contains("in 1 other folder"), "{said}");
+        drop(open(&w.home()));
+        if copied {
+            copy(&drawer, &second);
+        }
+        let k = open(&w.home());
+        let said = w.forget(&k, &x);
+        let behind = said["backups_behind"].as_array().unwrap();
+        assert_eq!(behind.len(), 1, "{copied}: {said}");
+        assert!(behind[0].as_str().unwrap().ends_with("second"), "{said}");
+        let detail = component(&k)["detail"].clone();
+        assert!(
+            detail
+                .as_str()
+                .unwrap()
+                .contains("rikurid backup --same FOLDER"),
+            "{detail}"
+        );
+        drop(k);
+        // the way out that is named
+        w.refused(&["backup", second.to_str().unwrap()], "backup --same");
+        w.good(&["backup", "--same", second.to_str().unwrap()]);
+        let k = open(&w.home());
+        assert_eq!(component(&k)["state"], "healthy");
+        let said = w.forget(&k, &y);
+        assert_eq!(said.get("backups_behind"), None, "{said}");
+    }
+}
+
+/// A restore after one that had no trustworthy list says so itself:
+/// `--verify` has no health to say it.
+#[test]
+fn a_restore_names_an_earlier_one_without_a_list() {
+    let w = world();
+    let k = open(&w.home());
+    let x = w.put(&k, "x");
+    drop(k);
+    let a = w.backup();
+    let k = open(&w.home());
+    w.forget(&k, &x);
+    drop(k);
+    fs::remove_file(w.folder().join(RECORD)).unwrap();
+    w.wipe();
+    w.good(&w.restore_args(&["--record-lost"], &a, &w.spare()));
+    let b = w.backup();
+    let said = w.good(&w.restore_args(&["--verify"], &b, &w.spare()));
+    assert!(said.contains("had no trustworthy record"), "{said}");
+    w.wipe();
+    let said = w.restore(&b);
+    assert!(said.contains("had no trustworthy record"), "{said}");
 }
 
 /// Review round 2, R2: a home restored from a folder that was behind cannot
@@ -1215,7 +1524,7 @@ proptest! {
                     // it could be a copy; the owner says that it is not
                     if again {
                         let said = w.good(&["backup", "--drop", w.folder().to_str().unwrap()]);
-                        prop_assert!(said.starts_with("1 folder(s)"), "{}", said);
+                        prop_assert!(said.contains("is no longer told"), "{}", said);
                     }
                 }
                 Step::Restore(n) if connected && !backups.is_empty() => {

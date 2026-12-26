@@ -52,6 +52,11 @@ pub enum BackupError {
     NotInBackup { id: ContentId },
     #[error("something that {path} lists as forgotten could not be forgotten here")]
     StillHere { path: String },
+    /// Is it that folder, or a copy of it? Only the owner knows.
+    #[error("this may be the backup folder last used at {last}, or a copy of it")]
+    NotRecognised { last: String },
+    #[error("this backup folder is also connected at {other}: one of the two is a copy")]
+    Twice { other: String },
     /// The path cannot be remembered as text.
     #[error("the folder {path} cannot be used: its name is not plain text")]
     Name { path: String },

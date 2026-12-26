@@ -70,7 +70,8 @@ pub struct KnownFolder {
     pub told: u64,
     /// When the last backup there was finished.
     pub saved_at: Option<Timestamp>,
-    /// [`crate::BackupFolder::mark`], as this home left it.
+    /// [`crate::BackupFolder::mark`], as this home left it. Without one the
+    /// home never saw the folder, and cannot tell it from a copy.
     pub mark: Option<i64>,
 }
 
@@ -147,14 +148,19 @@ pub fn drop_folder(tx: &Tx<'_>, id: BackupFolderId) -> Result<(), BackupError> {
     Ok(())
 }
 
-/// The folder's record is about to be written: its mark is not known until
-/// [`set_told`], also if the program is stopped in between.
-pub fn writing(tx: &Tx<'_>, id: BackupFolderId) -> Result<(), BackupError> {
+/// The folder is this one, wherever it was, and lists `told` units.
+pub fn found_at(
+    tx: &Tx<'_>,
+    id: BackupFolderId,
+    path: &str,
+    told: u64,
+    mark: i64,
+) -> Result<(), BackupError> {
     tx.execute(
-        "UPDATE backup_folder SET mark = NULL WHERE folder_id = ?1",
-        params![id.to_string()],
+        "UPDATE backup_folder SET path = ?2 WHERE folder_id = ?1",
+        params![id.to_string(), path],
     )?;
-    Ok(())
+    set_told(tx, id, told, mark)
 }
 
 /// The folder's record now lists `told` units, and has this mark.

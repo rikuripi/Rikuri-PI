@@ -136,6 +136,21 @@ impl<'a> BackupFolder<'a> {
         }
     }
 
+    /// Whether both are one folder, seen by two names. If that cannot be
+    /// told, they are two.
+    pub fn is(&self, other: &BackupFolder<'_>) -> bool {
+        #[cfg(unix)]
+        let same = |a: &Path, b: &Path| {
+            use std::os::unix::fs::MetadataExt;
+            let (a, b) = (fs::metadata(a)?, fs::metadata(b)?);
+            Ok::<_, std::io::Error>((a.dev(), a.ino()) == (b.dev(), b.ino()))
+        };
+        #[cfg(not(unix))]
+        let same =
+            |a: &Path, b: &Path| Ok::<_, std::io::Error>(a.canonicalize()? == b.canonicalize()?);
+        same(&self.dir, &other.dir).unwrap_or(false)
+    }
+
     /// The record, if it can be trusted to list everything that was forgotten
     /// up to its time and that `backup` may hold: it is authentic, it lists
     /// all that any backup beside it knew, and it was written by a home that
