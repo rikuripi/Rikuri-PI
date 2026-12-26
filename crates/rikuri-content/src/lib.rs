@@ -26,6 +26,7 @@ pub use rows::{AuditRow, ItemRow, UnitRow, audit, has_space_key, item, items, un
 pub use schema::MIGRATIONS;
 pub use spare::{Restored, check_spare, place_spare, restore_spare, save_spare, spare_was_saved};
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use rikuri_domain::{
@@ -387,16 +388,27 @@ impl ContentStore {
 
     /// Finishes every committed forget: clears old copies of the erased keys
     /// from the database's log, deletes the ciphertext files, then marks the
-    /// unit purged. Safe to repeat and to run at start; a unit it could not
-    /// finish stays pending.
+    /// unit purged. A unit that never had a key was one of the caller's own
+    /// rows, whose words were in the database itself; for those it is written
+    /// anew. Safe to repeat and to run at start; a unit it could not finish
+    /// stays pending.
     pub fn purge(&self, store: &Store) -> Result<Purged, ContentError> {
-        let pending = store.read(|tx| self.pending_purge(tx))?;
+        let (pending, bare) = store.read(|tx| -> Result<_, ContentError> {
+            Ok((self.pending_purge(tx)?, pending_without_key(tx)?))
+        })?;
         let mut done = Purged::default();
         if pending.is_empty() {
             return Ok(done);
         }
-        store.clear_log()?;
-        for unit in pending {
+        if bare.is_empty() {
+            store.clear_log()?;
+        } else {
+            store.rewrite()?;
+            // at once: there can be thousands, and none has a file
+            store.write(|tx| purged(tx, &bare, store.now()))?;
+            done.units.extend(&bare);
+        }
+        for unit in pending.into_iter().filter(|u| !bare.contains(u)) {
             match self.purge_unit(store, unit) {
                 Ok(()) => done.units.push(unit),
                 Err(e) => done.failed.push((unit, e)),
@@ -414,13 +426,7 @@ impl ContentStore {
             )
         })?;
         self.files.remove(&items)?;
-        store.write(|tx| -> Result<(), ContentError> {
-            tx.execute(
-                "UPDATE content_unit SET purged_at_ms = ?2 WHERE deletion_unit_id = ?1",
-                params![unit.to_string(), store.now().millis()],
-            )?;
-            Ok(())
-        })
+        store.write(|tx| purged(tx, &[unit], store.now()))
     }
 
     /// Units that are forgotten but not yet purged. Not empty for long is a
@@ -461,7 +467,7 @@ impl ContentStore {
 
     /// How many items should be readable, and which of them have no file.
     pub fn missing(&self, tx: &Tx<'_>) -> Result<(usize, Vec<ContentId>), ContentError> {
-        let files: std::collections::BTreeSet<ContentId> = self
+        let files: BTreeSet<ContentId> = self
             .files
             .list()?
             .iter()
@@ -769,6 +775,30 @@ impl ContentStore {
         self.cipher.random(&mut nonce)?;
         Ok(nonce)
     }
+}
+
+fn pending_without_key(tx: &Tx<'_>) -> Result<BTreeSet<DeletionUnitId>, ContentError> {
+    let units = parse_ids(
+        tx,
+        "SELECT deletion_unit_id FROM content_unit
+         WHERE forgotten_at_ms IS NOT NULL AND purged_at_ms IS NULL AND key_slot IS NULL",
+        [],
+    )?;
+    Ok(units.into_iter().collect())
+}
+
+fn purged<'a>(
+    tx: &Tx<'_>,
+    units: impl IntoIterator<Item = &'a DeletionUnitId>,
+    now: Timestamp,
+) -> Result<(), ContentError> {
+    for unit in units {
+        tx.execute(
+            "UPDATE content_unit SET purged_at_ms = ?2 WHERE deletion_unit_id = ?1",
+            params![unit.to_string(), now.millis()],
+        )?;
+    }
+    Ok(())
 }
 
 /// Runs `sql`, whose one column is an ID.

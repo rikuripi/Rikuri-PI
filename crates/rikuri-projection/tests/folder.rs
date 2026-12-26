@@ -1333,3 +1333,56 @@ fn a_file_whose_name_is_not_text_may_hold_words() {
     fs::write(w.at("notes").join(name), "words of 1").unwrap();
     assert_eq!(forgetting::forget(&w, &[1]), ["notes/copy\u{fffd}.md"]);
 }
+
+/// A page of something else can name what was forgotten. It is found by what
+/// the manifest says was on it, a build without the record takes it off, and
+/// clearing takes the old page that was moved aside.
+#[test]
+fn pages_that_name_a_forgotten_record_are_found_and_written_anew() {
+    let mut w = world();
+    let gone = BTreeSet::from([forgetting::id(1)]);
+    let naming = |text: &str| Page {
+        sources: vec![forgetting::id(1), forgetting::id(2)],
+        ..source(2, "notes/Tea 000002.md", text)
+    };
+    let showing = |w: &World| w.folder.showing(&gone).unwrap();
+    w.build(&[page("Index.md", "index")]);
+    assert_eq!(showing(&w), Vec::<String>::new());
+    w.build(&[page("Index.md", "index"), naming("words of 1")]);
+    assert_eq!(showing(&w), ["notes/Tea 000002.md"]);
+    let rest = [
+        page("Index.md", "index"),
+        Page {
+            sources: vec![forgetting::id(2)],
+            ..source(2, "notes/Tea 000002.md", "a")
+        },
+    ];
+    w.build(&rest);
+    let aside = showing(&w);
+    assert!(aside.len() == 1 && aside[0].starts_with("../"), "{aside:?}");
+    assert!(!holding(&w).is_empty());
+    w.folder.clear().unwrap();
+    assert_eq!(showing(&w), Vec::<String>::new());
+    assert_eq!(holding(&w), Vec::<PathBuf>::new());
+    // nobody can say what a damaged manifest had on its pages
+    fs::write(w.manifest(), "{").unwrap();
+    assert_eq!(showing(&w), ["../projection.json"]);
+}
+
+/// A copy of another page has no ID of what was forgotten in it, but a link
+/// to its page, which ends with the end of the ID.
+#[test]
+fn a_link_to_a_forgotten_page_is_a_trace_of_it() {
+    let mut w = world();
+    w.build(&[page("Index.md", "index")]);
+    let tag = forgetting::id(1).to_string();
+    let tag = &tag[tag.len() - 6..];
+    let named = |text: &str| {
+        w.type_in("copy.md", text);
+        !forgetting::forget(&w, &[1]).is_empty()
+    };
+    assert!(named(&format!("see [Gold](chats/Gold%20{tag}.md)")));
+    assert!(named(&format!("see [[Gold {tag}]]")));
+    assert!(!named(&format!("see 7{tag} and {tag}7")));
+    assert!(!named("see Gold"));
+}

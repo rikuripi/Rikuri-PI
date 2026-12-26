@@ -698,6 +698,16 @@ fn knowledge_subcommands_give_the_same_envelopes() {
         command::CLAIM_SUPERSEDE,
         json!({"old_claim_id": x, "new_claim_id": y}),
     );
+    write(
+        &["claim", "forget", "--claim", &y],
+        command::CLAIM_FORGET,
+        json!({"claim_id": y}),
+    );
+    write(
+        &["concept", "forget", "--concept", &a],
+        command::CONCEPT_FORGET,
+        json!({"concept_id": a}),
+    );
     let health = read(&["system", "health"], command::SYSTEM_HEALTH, json!({}));
     assert_eq!(health["state"], "healthy", "{health}");
 }

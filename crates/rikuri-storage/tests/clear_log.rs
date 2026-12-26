@@ -79,3 +79,50 @@ fn clearing_inside_a_transaction_is_refused() {
     let r = store.read(|_| store.clear_log());
     assert!(matches!(r, Err(StorageError::Reentrant)));
 }
+
+/// SQLite can leave copies of a row in unused page space when it moves rows
+/// between pages (`rikuri-content`'s tests know such a case). It is rare, so
+/// here a connection that does not zero what it deletes leaves them.
+#[test]
+fn a_rewrite_leaves_nothing_deleted_in_unused_space() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir);
+    let copies = |needle: &str| -> usize {
+        let count = |file: &str| {
+            std::fs::read(dir.path().join("state").join(file))
+                .unwrap()
+                .windows(needle.len())
+                .filter(|w| *w == needle.as_bytes())
+                .count()
+        };
+        count("rikuri.db") + count("rikuri.db-wal")
+    };
+    store
+        .write(|tx| -> Result<_, StorageError> {
+            Ok(tx.execute_batch(
+                "CREATE TABLE t (k INTEGER PRIMARY KEY, v TEXT);
+                 INSERT INTO t VALUES (1, 'DELETED-VALUE'), (2, 'KEPT-VALUE')",
+            )?)
+        })
+        .unwrap();
+    let other = rusqlite::Connection::open(dir.path().join("state/rikuri.db")).unwrap();
+    other
+        .execute_batch("PRAGMA secure_delete = OFF; DELETE FROM t WHERE k = 1;")
+        .unwrap();
+    store.clear_log().unwrap();
+    assert_eq!(copies("DELETED-VALUE"), 1, "nothing was left to rewrite");
+    // it cannot be sure while something else reads the old pages
+    other
+        .execute_batch("BEGIN; SELECT count(*) FROM t;")
+        .unwrap();
+    assert!(matches!(store.rewrite(), Err(StorageError::LogBusy)));
+    assert_eq!(store.health().writes.consecutive_failures, 1);
+    drop(other);
+    store.rewrite().unwrap();
+    assert_eq!(copies("DELETED-VALUE"), 0);
+    assert_eq!(copies("KEPT-VALUE"), 1);
+    assert!(matches!(
+        store.read(|_| store.rewrite()),
+        Err(StorageError::Reentrant)
+    ));
+}

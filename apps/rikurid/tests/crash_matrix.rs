@@ -520,7 +520,7 @@ fn t00_07_kill_9_at_every_point_of_every_command_then_one_effect() -> TestResult
 }
 
 /// The knowledge writes, each at least once, in an order each can follow.
-const KNOWLEDGE: [&str; 14] = [
+const KNOWLEDGE: [&str; 16] = [
     command::SPACE_CREATE,
     command::CONCEPT_CREATE,
     command::CONCEPT_CREATE,
@@ -535,6 +535,8 @@ const KNOWLEDGE: [&str; 14] = [
     command::RELATION_CORRECT,
     command::CLAIM_SUPERSEDE,
     command::CONCEPT_MERGE,
+    command::CLAIM_FORGET,
+    command::CONCEPT_FORGET,
 ];
 
 /// The request for step `i`, from the answers to the steps before it.
@@ -555,6 +557,9 @@ fn knowledge_request(i: usize, results: &[Value]) -> TestResult<Request> {
         11 => json!({"relation_id": id(9, "relation_id"), "strength_permille": 5}),
         12 => json!({"old_claim_id": x, "new_claim_id": y}),
         13 => json!({"from": b, "into": a}),
+        // x holds again, then goes with both concepts
+        14 => json!({ "claim_id": y }),
+        15 => json!({ "concept_id": a }),
         other => return Err(format!("no step {other}").into()),
     };
     let key = format!("crash-knowledge-{i:02}");
@@ -587,7 +592,7 @@ fn s01_14_kill_9_at_every_point_of_every_knowledge_write_then_one_effect() -> Te
             }
         }
     }
-    assert_eq!(cells.len(), 44);
+    assert_eq!(cells.len(), 52);
     for (point, target) in cells {
         knowledge_cell(point, target)?;
     }
@@ -1584,6 +1589,12 @@ fn s01_10_kill_9_at_every_step_of_a_backup_and_a_restore() -> TestResult {
     ok(&d.send(&space), "space")?;
     let forgotten = ok(&d.send(&put(0)), "put")?;
     let kept = ok(&d.send(&put(1)), "put")?;
+    let claim = Request::new(
+        command::CLAIM_CREATE,
+        json!({"text": TITLE, "claim_type": "fact"}),
+    )
+    .with_idempotency_key("backup-claim");
+    let claim = json!({"claim_id": ok(&d.send(&claim), "claim")?["claim_id"]});
     drop(d);
     let [backup, restore, verify] = ["backup", "restore", "--verify"].map(OsStr::new);
     let key = ["key", "save"].map(OsStr::new);
@@ -1645,6 +1656,9 @@ fn s01_10_kill_9_at_every_step_of_a_backup_and_a_restore() -> TestResult {
     // the folder is known, once, and told
     let said = ok(&d.send(&forget), "forget")?;
     assert_eq!(said.get("backups_behind"), None, "{said}");
+    let forget = Request::new(command::CLAIM_FORGET, claim.clone())
+        .with_idempotency_key("backup-forget-claim");
+    ok(&d.send(&forget), "forget")?;
     d.kill9()?;
     let show = |r: &Value| {
         Request::new(
@@ -1663,6 +1677,8 @@ fn s01_10_kill_9_at_every_step_of_a_backup_and_a_restore() -> TestResult {
             let at = format!("restore killed at step {killed}");
             assert_clean(&d, &at)?;
             assert_eq!(code(&d.send(&show(&forgotten))), "invalid_state", "{at}");
+            let claim = Request::new(command::CLAIM_SHOW, claim.clone());
+            assert_eq!(code(&d.send(&claim)), "not_found", "{at}");
             ok(&d.send(&show(&kept)), &at)?;
             drop(d);
             std::fs::remove_dir_all(&home)?;
@@ -1696,8 +1712,32 @@ fn s01_10_kill_9_at_every_step_of_a_backup_and_a_restore() -> TestResult {
 /// still reaches the backups, at the next start.
 #[test]
 fn s01_10_kill_9_at_every_point_of_a_forget_and_backups_still_learn_of_it() -> TestResult {
-    for &point in CrashPoint::ALL {
-        let at = format!("{point}@{}", command::CONTENT_FORGET);
+    let text = json!({ "text": TITLE });
+    let claim = json!({"text": TITLE, "claim_type": "fact"});
+    let kinds = [
+        (
+            [
+                command::CONTENT_PUT,
+                command::CONTENT_FORGET,
+                command::CONTENT_SHOW,
+            ],
+            ["deletion_unit_id", "content_id", "invalid_state"],
+            text,
+        ),
+        (
+            [
+                command::CLAIM_CREATE,
+                command::CLAIM_FORGET,
+                command::CLAIM_SHOW,
+            ],
+            ["claim_id", "claim_id", "not_found"],
+            claim,
+        ),
+    ];
+    let points = CrashPoint::ALL.iter();
+    let cells = points.flat_map(|p| kinds.iter().map(move |k| (*p, k)));
+    for (point, ([put, forget, show], [unit, id, gone], params)) in cells {
+        let at = format!("{point}@{forget}");
         let dir = scratch()?;
         let (home, stick) = (dir.path().join("home"), dir.path().join("stick"));
         let spare = dir.path().join("spare");
@@ -1710,8 +1750,7 @@ fn s01_10_kill_9_at_every_point_of_a_forget_and_backups_still_learn_of_it() -> T
         let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
             .with_idempotency_key("backup-space");
         ok(&d.send(&space), "space")?;
-        let put = Request::new(command::CONTENT_PUT, json!({"text": TITLE}))
-            .with_idempotency_key("backup-put");
+        let put = Request::new(put, params.clone()).with_idempotency_key("backup-put");
         let stored = ok(&d.send(&put), "put")?;
         drop(d);
         let [key, save, backup, restore] = ["key", "save", "backup", "restore"].map(OsStr::new);
@@ -1719,11 +1758,8 @@ fn s01_10_kill_9_at_every_point_of_a_forget_and_backups_still_learn_of_it() -> T
         once(&home, &[backup, stick.as_os_str()], None)?;
 
         let mut d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
-        let forget = Request::new(
-            command::CONTENT_FORGET,
-            json!({"deletion_unit_id": stored["deletion_unit_id"]}),
-        )
-        .with_idempotency_key("backup-forget");
+        let forget = Request::new(forget, json!({*unit: stored[unit]}))
+            .with_idempotency_key("backup-forget");
         send_and_kill(&mut d, &forget, point, true)?;
         drop(Daemon::start(&home, &[])?);
         std::fs::remove_dir_all(&home)?;
@@ -1735,14 +1771,9 @@ fn s01_10_kill_9_at_every_point_of_a_forget_and_backups_still_learn_of_it() -> T
         once(&home, &[restore, made.as_os_str(), spare.as_os_str()], None)?;
         let d = Daemon::start(&home, &[])?;
         assert_clean(&d, &at)?;
-        let show = json!({"content_id": stored["content_id"]});
-        let shown = code(&d.send(&Request::new(command::CONTENT_SHOW, show)));
-        let expected = if after_commit(point) {
-            "invalid_state"
-        } else {
-            ""
-        };
-        assert_eq!(shown, expected, "{at}");
+        let shown = code(&d.send(&Request::new(show, json!({*id: stored[id]}))));
+        let expected = if after_commit(point) { gone } else { &"" };
+        assert_eq!(shown, *expected, "{at}");
     }
     Ok(())
 }

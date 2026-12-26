@@ -64,7 +64,7 @@ A backup made before a forget still holds the wrapped key. That is not solved he
 
 - Someone with the owner's account while Rikuri runs can read what Rikuri can read (ADR 0004).
 - Copies exported outside Rikuri, unmanaged backups, filesystem snapshots, disk blocks freed by deleting a file or emptying the log, and blocks an SSD has retired are out of reach. Using a key found there still needs the master key.
-- Titles, IDs, times, authors and file sizes are not encrypted. Text in typed tables, such as concept labels and claims, is not covered by this ADR; full-disk encryption is the answer for a stolen machine.
+- Titles, IDs, times, authors and file sizes are not encrypted. Text in typed tables, such as concept labels and claims, is not covered by this ADR (forgetting one deletes the row and writes the database file anew, 2026-12-26); full-disk encryption is the answer for a stolen machine.
 - Losing the master key loses the content. A spare key (§8) is required before real data is imported.
 
 ### 6. Library

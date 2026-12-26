@@ -13,7 +13,7 @@ Writes what Rikuri knows, and the chats and notes it was given, as Markdown page
 - How stored text becomes Markdown that does nothing: no markup, HTML, embedded picture, property or link of its own.
 - The folder `HOME/knowledge/projection/`, the manifest `HOME/knowledge/projection.json` and the work folder `HOME/knowledge/projection-work/` (`Folder`). All are the owner's alone (0700, 0600).
 - Replacing a page: a file that is not one of the texts Rikuri wrote there is an edit, given to the caller to keep, and only then replaced.
-- Taking the pages of a forgotten chat or note out of that folder.
+- Taking the pages of a forgotten chat, note, concept or claim out of that folder, and finding the pages that name one.
 
 ## Must not own
 
@@ -34,7 +34,7 @@ None is changed.
 
 - `render(reader, space)` → `Rendered { pages, withheld }`. A `Page` has its path, text, record, sources, deletion units and the strictest privacy class of all it was made from. The same records give the same bytes.
 - `Folder::new(home)`; `status(pages)`; `build(pages, keep, watch)` → `Report`; `clear()`, which removes pages moved aside; `forget(path, text, watch)`, which removes what is at that place if it still is that edit; `may_hold(record, kept)`, whether a file in the folder may still hold a forgotten edit; `pages()`.
-- `forget_records(ids, watch)` removes the pages about these records with every copy of ours, and returns the files that may still hold their words; it can be stopped and repeated. `left(ids)` only looks: files that are not as Rikuri wrote them and have one of the IDs in them, or its end in their name, as a page has.
+- `forget_records(ids, watch)` removes the pages about these records with every copy of ours, and returns the files that may still hold their words; it can be stopped and repeated. `left(ids)` only looks: files that are not as Rikuri wrote them and have one of the IDs in them, or its end in their name or in a link, as a page has. `showing(ids)`: the pages, also of other records, that have words of these on them as far as the manifest says. A build without the records and `clear()` take those off.
 - No page but its own holds a word of a chat or note, its title included. The index only says which folder they are in.
 - `keep(&Edit)` must have the edit durable and read back before it returns `Ok`. `watch` is called before each step, for tests that stop there.
 - `GENERATOR`, `MAX_PAGE_BYTES` (32 MiB).
@@ -74,6 +74,7 @@ Architecture §20.3, §20.3.1; PRD KNOW-005, KNOW-011, SEC-023; [ADR 0017](../..
 - Threat: a command for a plugin that runs templates hides in an imported chat, even inside code. Control: a code block with one is shown as escaped words, and what language code is in is left out. The same holds in the properties. Tests: `code_is_shown_as_code`, `no_plugin_finds_a_command_or_a_field_in_stored_words`, `any_words_of_a_source_stay_words`.
 - Threat: a forgotten chat or note stays in the clear. Control: only its own page has its words, and that goes with every copy; what the owner changed stays and is named. Tests: `the_index_names_no_chat_or_note`, `a_forgotten_source_is_gone_from_every_file` (a build and a forget, each stopped at every step), `a_changed_page_of_a_forgotten_source_stays_and_is_named`, `a_damaged_manifest_keeps_no_word`, `without_a_manifest_changed_pages_are_still_found`; in `rikurid`, `a_forgotten_chat_is_gone_everywhere`, `a_forgotten_chat_leaves_the_folder_at_the_next_start`, `a_forget_asked_again_does_not_say_erased_too_soon`, `an_edit_of_what_was_forgotten_meanwhile_is_not_kept`.
 - Threat: a page's label is looser than what is on it. Control: the strictest class of all its sources. Test: `a_page_is_as_private_as_the_strictest_thing_on_it`.
+- Threat: a page of something else still names a forgotten concept or claim. Control: found by the manifest and written anew. Tests: `pages_that_name_a_forgotten_record_are_found_and_written_anew`, `a_link_to_a_forgotten_page_is_a_trace_of_it`; in `rikurid`, `a_forgotten_concept_is_gone_from_every_page`, `a_forgotten_concept_leaves_the_pages_at_the_next_start`.
 - Threat: a kept edit stays in the clear. Control: the page moved aside goes at the next build or start, and when a kept edit is forgotten. Test: `clearing_leaves_no_word_of_a_kept_edit`; in `rikurid`, `a_forgotten_edit_is_gone_everywhere`, `a_forgotten_edit_is_not_kept_again_from_its_page`, `a_forget_says_when_a_changed_file_may_hold_the_words`, `a_start_clears_the_pages_moved_aside`.
 
 ## Required tests
@@ -92,10 +93,10 @@ This file; rustdoc; the Build Records of [step 1](../../docs/build-records/2026-
 - The words of a chat or note are shown as captured: its bold type or headings are not formatted.
 - Chats and notes are not linked to concepts or to each other, and the index does not list them.
 - A chat or note whose page would be over 32 MiB is not written out; its page says so.
-- A forgotten chat's or note's changed page is told by its `id` or by the end of its file's name. One without either, words the owner copied to another page or file, hidden files and links are not found. A file of the owner's in the folder that cannot be read, has over 32 MiB or has a name that is not UTF-8 counts as one that may hold the words, and so does any file in the work folder that no manifest explains. So what is left of one forgotten chat there makes the forget of the next say that it is not erased, until that file is gone.
-- With a damaged or missing manifest a page of a forgotten chat or note cannot be told from a changed one, so it stays and is named.
+- A changed page of something forgotten is told by its `id` or by the end of its file's name. One without either, words the owner copied to another page or file, hidden files and links are not found. A file of the owner's in the folder that cannot be read, has over 32 MiB or has a name that is not UTF-8 counts as one that may hold the words, and so does any file in the work folder that no manifest explains. So what is left of one forgotten chat there makes the forget of the next say that it is not erased, until that file is gone.
+- With a damaged or missing manifest a page of something forgotten cannot be told from a changed one, so it stays and is named.
 - Every build and status decrypts all chats and notes and holds them in memory. 3000 chats of 20 messages, 90 MB of text, took 4 to 5 seconds and 600 MB on the build machine.
-- Pages are written when asked, not after each change. When forgetting a concept or claim exists (S01.10), it must rebuild the pages.
+- Pages are written when asked, not after each change, except after a forget of a concept or a claim: if a page named it, `rikurid` builds them all.
 - The manifest holds the text of every page, so that an edit can be kept with what it was made on. It is as private as the pages.
 - A page moved aside stays until the next build or start, or until a kept edit is forgotten, for an editor that still has it open. One that writes to it after that loses what it wrote.
 - A record that becomes `secret` is off its page at the next build, but the old page stays in the work folder and the manifest until the build or start after that.

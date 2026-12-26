@@ -9,23 +9,27 @@
 //! named rows are exactly right and the count allows no other, nothing else
 //! was written.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use rikuri_content::{self as content, ItemRow, UnitRow};
 use rikuri_domain::{
     ActorId, AnyId, ClaimId, ConceptId, DeletionUnitId, EventId, PrivacyClass, Timestamp,
 };
 use rikuri_knowledge::{
-    self as knowledge, Alias, Claim, ClaimStatus, Concept, ConceptStatus, KnowledgeError, Node,
-    Relation, RelationOrigin, RelationStatus, ReviewDecision, Space, SpaceScope,
+    self as knowledge, Alias, Claim, ClaimStatus, Concept, ConceptStatus, Forget, Forgetting,
+    KnowledgeError, Node, Relation, RelationOrigin, RelationStatus, ReviewDecision, Space,
+    SpaceScope,
 };
 use rikuri_ledger::{EVENT_SCHEMA, Event, EventStatus};
 use rikuri_storage::{Repository, SqliteRepository, StorageError, Tx, deletion_unit_size};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use super::content::{content_failure, forgotten, rows};
 use super::ledger_failure;
 use super::spec::{differing, expect};
-use crate::entities::Owner;
+use crate::entities::{Owner, ProjectionEdit};
+use crate::kernel::forget::{asked, event_of};
 use crate::kernel::knowledge::Write;
 
 /// A knowledge read that fails: a storage failure stays one; anything else
@@ -39,6 +43,13 @@ pub(crate) fn knowledge_failure(e: KnowledgeError) -> StorageError {
             reason: other.to_string(),
         },
     }
+}
+
+/// The scope of everything the owner owns; none before `system.init`.
+pub(crate) fn scope(tx: &Tx<'_>) -> Result<Option<SpaceScope>, StorageError> {
+    let owner = SqliteRepository::<Owner>::new().list(tx, 1)?;
+    let scope = |id| SpaceScope::for_owner(tx, id).map_err(knowledge_failure);
+    owner.first().map(|v| scope(v.value.id)).transpose()
 }
 
 /// What the transaction has done, measured by the kernel.
@@ -61,6 +72,51 @@ pub(crate) struct Before {
     claims: Vec<Claim>,
     relation: Option<Relation>,
     aliases: Vec<Alias>,
+    forget: Option<BeforeForget>,
+}
+
+/// What a forget takes and changes, as it is before.
+struct BeforeForget {
+    rows: Forgetting,
+    /// How many names the concepts have besides their labels.
+    aliases: usize,
+    /// The kept edits of the pages that go.
+    edits: Vec<(UnitRow, Vec<ItemRow>)>,
+}
+
+impl BeforeForget {
+    /// None if there is no such row, which the plan refuses.
+    fn read(
+        tx: &Tx<'_>,
+        scope: &SpaceScope,
+        what: &Forget,
+    ) -> Result<Option<BeforeForget>, StorageError> {
+        let rows = match knowledge::to_forget(tx, scope, what) {
+            Err(KnowledgeError::NotFound { .. }) => return Ok(None),
+            other => other.map_err(knowledge_failure)?,
+        };
+        let mut aliases = 0;
+        for c in &rows.concepts {
+            let its = knowledge::aliases(tx, scope, c.id).map_err(knowledge_failure)?;
+            aliases += its.len();
+        }
+        let gone: BTreeSet<AnyId> = rows.rows().into_iter().map(|(id, _)| id).collect();
+        let mut edits = vec![];
+        for edit in SqliteRepository::<ProjectionEdit>::new().list(tx, u32::MAX)? {
+            let unit = edit.value.deletion_unit_id;
+            if edit.value.page.is_some_and(|p| gone.contains(&p))
+                && let Some(row) = content::unit(tx, unit).map_err(content_failure)?
+                && row.forgotten_at.is_none()
+            {
+                edits.push((row, content::items(tx, unit).map_err(content_failure)?));
+            }
+        }
+        Ok(Some(BeforeForget {
+            rows,
+            aliases,
+            edits,
+        }))
+    }
 }
 
 impl Before {
@@ -71,6 +127,7 @@ impl Before {
             claims: vec![],
             relation: None,
             aliases: vec![],
+            forget: None,
         };
         let Some(owner) = SqliteRepository::<Owner>::new()
             .list(tx, 1)?
@@ -85,7 +142,8 @@ impl Before {
             Write::CreateSpace { .. }
             | Write::CreateConcept { .. }
             | Write::Review { .. }
-            | Write::Correct { .. } => {
+            | Write::Correct { .. }
+            | Write::Forget(_) => {
                 vec![]
             }
             Write::AcceptConcept { concept }
@@ -114,6 +172,9 @@ impl Before {
         }
         if let Write::AddAlias { concept, .. } = w {
             before.aliases = knowledge::aliases(tx, &scope, *concept).map_err(knowledge_failure)?;
+        }
+        if let Write::Forget(what) = w {
+            before.forget = BeforeForget::read(tx, &scope, what)?;
         }
         before.owner = Some((owner, scope));
         Ok(before)
@@ -756,6 +817,162 @@ impl Spec<'_, '_> {
                     rows: 2,
                 })
             }
+            Write::Forget(what) => match &before.forget {
+                Some(was) => Some(self.forgotten(what, was, problems)?),
+                None => None,
+            },
+        })
+    }
+
+    /// The effect of a forget. That it takes neither less nor more than it
+    /// should is checked here by the rule, not by how the rows were found; a
+    /// row that still refers to one that is gone, the schema refuses.
+    fn forgotten(
+        &self,
+        what: &Forget,
+        was: &BeforeForget,
+        problems: &mut Vec<String>,
+    ) -> Result<Effect, StorageError> {
+        let (tx, scope, at) = (self.tx, self.scope, self.at());
+        let concept = |id| knowledge::get_concept(tx, scope, id).map_err(knowledge_failure);
+        let claim = |id| knowledge::get_claim(tx, scope, id).map_err(knowledge_failure);
+        let BeforeForget {
+            rows: all,
+            aliases,
+            edits,
+        } = was;
+        let gone: BTreeSet<AnyId> = all.rows().into_iter().map(|(id, _)| id).collect();
+        let goes = |id: AnyId| gone.contains(&id);
+        let about_gone = |c: &Claim| {
+            let mut subjects = c.subjects.iter();
+            !c.subjects.is_empty() && subjects.all(|s| goes((*s).into()))
+        };
+        let end = |n: Node| match n {
+            Node::Concept(id) => goes(id.into()),
+            Node::Claim(id) => goes(id.into()),
+        };
+        let mut wrong: Vec<AnyId> = vec![];
+        for c in &all.concepts {
+            let right = match what {
+                Forget::Concept(id) => *id == c.id || c.merged_into.is_some_and(|m| goes(m.into())),
+                Forget::Claim(_) => false,
+                Forget::Units(units) => c.deletion_unit.is_some_and(|u| units.contains(&u)),
+            };
+            wrong.extend((!right || concept(c.id)?.is_some()).then_some(AnyId::from(c.id)));
+        }
+        for c in &all.claims {
+            let right = match what {
+                Forget::Concept(_) => about_gone(c),
+                Forget::Claim(id) => *id == c.id,
+                Forget::Units(units) => c.deletion_unit.is_some_and(|u| units.contains(&u)),
+            };
+            wrong.extend((!right || claim(c.id)?.is_some()).then_some(AnyId::from(c.id)));
+        }
+        for r in &all.relations {
+            let listed = match what {
+                Forget::Units(units) => r.deletion_unit.is_some_and(|u| units.contains(&u)),
+                _ => false,
+            };
+            let now = knowledge::get_relation(tx, scope, r.id).map_err(knowledge_failure)?;
+            let right = listed || end(r.from) || end(r.to);
+            wrong.extend((!right || now.is_some()).then_some(AnyId::from(r.id)));
+        }
+
+        if !wrong.is_empty() {
+            let wrong: Vec<String> = wrong.iter().map(AnyId::to_string).collect();
+            problems.push(format!("a forget is wrong about: {}", wrong.join(", ")));
+        }
+
+        // what stays, as it should be now
+        let mut stays: BTreeMap<ClaimId, Claim> = BTreeMap::new();
+        let mut links = all.claims.iter().map(|c| c.subjects.len()).sum::<usize>();
+        for c in all.unlinked.iter().chain(&all.superseded) {
+            stays.insert(c.id, c.clone());
+        }
+        for c in &all.unlinked {
+            if matches!(what, Forget::Concept(_)) && about_gone(c) {
+                problems.push(format!("{} is about nothing else, but stays", c.id));
+            }
+            let left = |s: &ConceptId| !goes((*s).into());
+            let left: Vec<ConceptId> = c.subjects.iter().copied().filter(left).collect();
+            links += c.subjects.len() - left.len();
+            stays.entry(c.id).and_modify(|now| now.subjects = left);
+        }
+        for c in &all.superseded {
+            let next = all.successor(c);
+            stays.entry(c.id).and_modify(|now| {
+                now.superseded_by = next;
+                now.status = match next {
+                    Some(_) => ClaimStatus::Superseded,
+                    None => ClaimStatus::Active,
+                };
+            });
+        }
+        for (id, expected) in &stays {
+            Self::row(problems, *id, expected, claim(*id)?.as_ref());
+        }
+        for c in &all.unmerged {
+            let expected = Concept {
+                status: c.status_before_merge.unwrap_or(c.status),
+                merged_into: None,
+                status_before_merge: None,
+                ..c.clone()
+            };
+            Self::row(problems, c.id, &expected, concept(c.id)?.as_ref());
+        }
+
+        // no backup may bring one back
+        let mut units: Vec<AnyId> = vec![];
+        for (id, unit) in all.rows() {
+            let Some(unit) = unit else {
+                problems.push(format!("{id} had no deletion unit"));
+                continue;
+            };
+            let tombstone = UnitRow {
+                id: unit,
+                space_id: all.space_id,
+                created_at: at,
+                has_key: false,
+                forgotten_at: Some(at),
+                purged_at: None,
+            };
+            rows(tx, &tombstone, &[], problems)?;
+            units.push(unit.into());
+        }
+        let own = units.len();
+        let mut items = 0;
+        for (unit, held) in edits {
+            items += forgotten(tx, unit, held, at, problems)?;
+            units.push(unit.id.into());
+        }
+
+        let ids = |claims: &[Claim]| claims.iter().map(|c| c.id.into()).collect::<Vec<AnyId>>();
+        let mut inputs = ids(&all.unlinked);
+        inputs.extend(ids(&all.superseded));
+        inputs.extend(all.unmerged.iter().map(|c| AnyId::from(c.id)));
+        let mut answer = asked(what);
+        answer["forgotten_at"] = json!(at);
+        answer["concepts"] = json!(all.concepts.len());
+        answer["claims"] = json!(all.claims.len());
+        answer["relations"] = json!(all.relations.len());
+        answer["edits_forgotten"] = json!(edits.len());
+        Ok(Effect {
+            event: event_of(what),
+            subjects: all.rows().into_iter().map(|(id, _)| id).collect(),
+            inputs,
+            results: units,
+            metadata: json!({"space_id": all.space_id, "unlinked": all.unlinked.len()}),
+            answer,
+            // the rows with their names and links, those changed, a tombstone
+            // each, and of each edit its key, its unit and its texts
+            rows: gone.len()
+                + aliases
+                + links
+                + all.superseded.len()
+                + all.unmerged.len()
+                + own
+                + 2 * edits.len()
+                + items,
         })
     }
 }

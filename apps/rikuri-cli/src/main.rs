@@ -253,6 +253,16 @@ enum ConceptCommand {
         #[arg(long)]
         idempotency_key: Option<String>,
     },
+    /// Erase a concept for good, with everything merged into it, its
+    /// relations, and the claims that are about nothing else. A claim that is
+    /// about something else too stays, and the answer lists it. This cannot
+    /// be undone.
+    Forget {
+        #[arg(long)]
+        concept: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
     Show {
         #[arg(long)]
         concept: String,
@@ -304,6 +314,14 @@ enum ClaimCommand {
         old: String,
         #[arg(long)]
         new: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Erase a claim and its relations for good. A claim it had replaced
+    /// holds again. This cannot be undone.
+    Forget {
+        #[arg(long)]
+        claim: String,
         #[arg(long)]
         idempotency_key: Option<String>,
     },
@@ -925,6 +943,14 @@ fn concept(cmd: &ConceptCommand) -> Result<Request, String> {
             json!({"concept_id": concept}),
             idempotency_key,
         ),
+        ConceptCommand::Forget {
+            concept,
+            idempotency_key,
+        } => write(
+            command::CONCEPT_FORGET,
+            json!({"concept_id": concept}),
+            idempotency_key,
+        ),
         ConceptCommand::Show { concept } => Ok(Request::new(
             command::CONCEPT_SHOW,
             json!({"concept_id": concept}),
@@ -966,6 +992,14 @@ fn claim(cmd: &ClaimCommand) -> Result<Request, String> {
         } => write(
             command::CLAIM_SUPERSEDE,
             json!({"old_claim_id": old, "new_claim_id": new}),
+            idempotency_key,
+        ),
+        ClaimCommand::Forget {
+            claim,
+            idempotency_key,
+        } => write(
+            command::CLAIM_FORGET,
+            json!({"claim_id": claim}),
             idempotency_key,
         ),
         ClaimCommand::Show { claim } => Ok(Request::new(

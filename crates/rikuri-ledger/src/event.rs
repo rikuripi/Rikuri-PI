@@ -370,6 +370,17 @@ pub fn after(tx: &Tx<'_>, seq: Option<u64>) -> Result<Vec<Event>, LedgerError> {
     rows.map(|r| decode(r?)).collect()
 }
 
+/// Every event of one of these types, oldest first. It reads the whole
+/// ledger: there is no index of types.
+pub fn of_types(tx: &Tx<'_>, types: &[&str]) -> Result<Vec<Event>, LedgerError> {
+    let types = serde_json::json!(types).to_string();
+    let mut stmt = tx.prepare(&format!(
+        "{SELECT} WHERE event_type IN (SELECT value FROM json_each(?1)) ORDER BY seq"
+    ))?;
+    let rows = stmt.query_map(params![types], raw)?;
+    rows.map(|r| decode(r?)).collect()
+}
+
 /// How many events of each type the ledger holds for `task`, counted
 /// through the `(task_id, event_type)` index without decoding any event.
 /// The kernel compares a written task's counts with these before it

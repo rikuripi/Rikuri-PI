@@ -673,6 +673,12 @@ fn after_lists_the_events_appended_since_a_sequence_number() -> TestResult {
             [later[0].event_id, later[1].event_id]
         );
         assert!(rikuri_ledger::after(tx, Some(last))?.is_empty());
+        // and by type, whatever else there is
+        let stepped = rikuri_ledger::of_types(tx, &["task.stepped", "no.such"])?;
+        assert_eq!(ids(&stepped), [later[0].event_id, later[1].event_id]);
+        let both = rikuri_ledger::of_types(tx, &["task.stepped", "system.observed"])?;
+        assert_eq!(both.len(), 3);
+        assert!(rikuri_ledger::of_types(tx, &[])?.is_empty());
         Ok::<_, LedgerError>(())
     })?;
     Ok(())
@@ -780,7 +786,7 @@ fn migration_2_adds_the_task_type_index_and_upgrades_a_version_1_store() -> Test
         Box::new(FixtureClock::fixed(T0_TIME)),
         &[&rikuri_ledger::MIGRATIONS],
     )?;
-    assert_eq!(store.schema_version("ledger")?, Some(2));
+    assert_eq!(store.schema_version("ledger")?, Some(3));
     let (index, counts) = store.read(|tx| {
         let index: i64 = tx
             .query_row(

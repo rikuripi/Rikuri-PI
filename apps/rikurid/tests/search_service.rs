@@ -314,6 +314,26 @@ fn a_forgotten_text_is_out_of_the_index_before_the_answer() {
     left(&w);
 }
 
+/// A merged concept's names are in the entry of the one it was merged into.
+#[test]
+fn a_forgotten_concept_is_out_of_the_index_before_the_answer() {
+    let mut w = world();
+    let concept = |label: &str| {
+        let made = w.write(command::CONCEPT_CREATE, json!({"label": label}));
+        ok(made)["concept_id"].clone()
+    };
+    let (old, new) = (concept("Zeppelin"), concept("Airship"));
+    let claim = json!({"text": "A zeppelin is slow.", "claim_type": "fact", "subjects": [old]});
+    ok(w.write(command::CLAIM_CREATE, claim));
+    ok(w.write(command::CONCEPT_MERGE, json!({"from": old, "into": new})));
+    assert_eq!(w.hits("zeppelin").len(), 2);
+    ok(w.write(command::CONCEPT_FORGET, json!({"concept_id": old})));
+    assert_eq!(w.hits("zeppelin"), Vec::<Value>::new());
+    assert_eq!(w.hits("airship").len(), 1);
+    w.restart(|_| {});
+    assert_eq!(w.hits("zeppelin"), Vec::<Value>::new());
+}
+
 #[test]
 fn health_tells_what_search_could_not_read() {
     let mut w = world();

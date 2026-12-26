@@ -15,6 +15,7 @@ use rikuri_storage::{StorageError, Tx};
 use serde::Serialize;
 
 use crate::candidate::{differing, knowledge_failure};
+use crate::kernel::forget::{CONCEPT_FORGOTTEN, EVENTS, FORGOTTEN_ELSEWHERE, changed};
 
 /// A knowledge row as far as the ledger describes it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -64,7 +65,7 @@ impl KnowledgeHistory {
     /// the ones before it is a problem.
     pub(super) fn apply(&mut self, e: &Event, problems: &mut Vec<String>) {
         let kind = e.event_type.as_str();
-        if !["space.", "concept.", "claim.", "relation."]
+        if !["space.", "concept.", "claim.", "relation.", "knowledge."]
             .iter()
             .any(|p| kind.starts_with(p))
         {
@@ -124,6 +125,9 @@ impl KnowledgeHistory {
         }
         if e.event_type.as_str() == "relation.corrected" {
             return self.correct(id, e);
+        }
+        if EVENTS.contains(&e.event_type.as_str()) {
+            return self.forget(id, e);
         }
         let row = self.rows.get(&id)?;
         let next = match (e.event_type.as_str(), row.now.clone()) {
@@ -252,6 +256,100 @@ impl KnowledgeHistory {
             ..old.clone()
         };
         self.rows.insert(new, row);
+        Some(())
+    }
+
+    /// Every subject goes, `asked` first, and what the event says was changed
+    /// no longer refers to one. That it says so of every such row shows in
+    /// the comparison: one it left out would still refer to what is gone,
+    /// which the schema does not let a stored row do.
+    fn forget(&mut self, asked: AnyId, e: &Event) -> Option<()> {
+        let mut gone: BTreeMap<AnyId, Known> = BTreeMap::new();
+        for id in &e.subject_ids {
+            let Some(row) = self.rows.remove(id) else {
+                self.rows.extend(gone);
+                return None;
+            };
+            gone.insert(*id, row);
+        }
+        let done = self.let_go(asked, &gone, e);
+        if done.is_none() {
+            // one problem is the event, not every row it names as well
+            self.rows.extend(gone);
+        }
+        done
+    }
+
+    fn let_go(&mut self, asked: AnyId, gone: &BTreeMap<AnyId, Known>, e: &Event) -> Option<()> {
+        if gone.keys().any(|id| id.prefix() == "space") {
+            return None;
+        }
+        let about_gone = |row: &Known| {
+            let mut from = row.made_from.iter();
+            !row.made_from.is_empty() && from.all(|f| gone.contains_key(f))
+        };
+        let kind = e.event_type.as_str();
+        // elsewhere it was decided what goes, and this is what was here of it
+        if kind != FORGOTTEN_ELSEWHERE {
+            let is_kind = match kind {
+                CONCEPT_FORGOTTEN => asked.prefix() == "concept",
+                _ => asked.prefix() == "claim",
+            };
+            let follows = |(id, row): (&AnyId, &Known)| match row.now {
+                Now::Space => false,
+                Now::Concept { merged_into, .. } => {
+                    *id == asked || merged_into.is_some_and(|m| gone.contains_key(&m.into()))
+                }
+                Now::Claim { .. } => *id == asked || (kind == CONCEPT_FORGOTTEN && about_gone(row)),
+                Now::Relation { .. } => row.made_from.iter().any(|f| gone.contains_key(f)),
+            };
+            if !is_kind || !gone.iter().all(follows) {
+                return None;
+            }
+        }
+        let (unlinked, others) = changed(e);
+        for id in unlinked {
+            let row = self.rows.get_mut(id)?;
+            let before = row.made_from.len();
+            if !matches!(row.now, Now::Claim { .. })
+                || (kind == CONCEPT_FORGOTTEN && about_gone(row))
+            {
+                return None;
+            }
+            row.made_from.retain(|f| !gone.contains_key(f));
+            if row.made_from.len() == before {
+                return None;
+            }
+        }
+        for id in others {
+            match &mut self.rows.get_mut(id)?.now {
+                Now::Claim { superseded_by } => {
+                    let was = *superseded_by;
+                    // no more steps than rows, should events make a loop
+                    for _ in 0..gone.len() {
+                        match superseded_by.and_then(|s| gone.get(&s)).map(|k| &k.now) {
+                            Some(Now::Claim {
+                                superseded_by: next,
+                            }) => *superseded_by = *next,
+                            _ => break,
+                        }
+                    }
+                    if *superseded_by == was {
+                        return None;
+                    }
+                }
+                Now::Concept {
+                    status,
+                    merged_into,
+                    status_before_merge,
+                    ..
+                } if merged_into.is_some_and(|m| gone.contains_key(&m.into())) => {
+                    *status = status_before_merge.take()?;
+                    *merged_into = None;
+                }
+                _ => return None,
+            }
+        }
         Some(())
     }
 

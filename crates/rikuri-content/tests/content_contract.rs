@@ -730,6 +730,47 @@ fn a_unit_that_never_held_content_can_be_forgotten_for_good() {
     assert_eq!(w.content.purge(&w.store).unwrap().units, [unit]);
 }
 
+/// Such a unit was a row of the caller's, whose words were in the database
+/// itself: the purge writes that anew, whatever SQLite left in unused space.
+/// A second connection that does not zero what it deletes leaves some here.
+#[test]
+fn the_purge_of_a_unit_without_content_leaves_no_word_in_the_database() {
+    let w = world();
+    let words = b"THE-CALLERS-WORDS";
+    w.store
+        .write(|tx| -> Result<_, ContentError> {
+            Ok(tx.execute_batch(
+                "CREATE TABLE mine (k INTEGER PRIMARY KEY, v TEXT);
+                 INSERT INTO mine VALUES (1, 'THE-CALLERS-WORDS')",
+            )?)
+        })
+        .unwrap();
+    let leave = || {
+        let other =
+            rikuri_storage::rusqlite::Connection::open(w.dir.path().join("state/rikuri.db"))
+                .unwrap();
+        other
+            .execute_batch("PRAGMA secure_delete = OFF; DELETE FROM mine;")
+            .unwrap();
+    };
+    leave();
+    // one with content whose file cannot be deleted does not stop it
+    let (bare, stuck, kept) = (w.unit(), w.unit(), w.unit());
+    let (file, other) = (w.put(stuck, TEXT), w.put(kept, TEXT));
+    std::fs::remove_file(w.blob(file)).unwrap();
+    std::fs::create_dir(w.blob(file)).unwrap();
+    w.forget(stuck);
+    let done = w.content.purge(&w.store).unwrap();
+    assert_eq!((done.units.len(), done.failed.len()), (0, 1));
+    assert!(w.database_holds(words), "nothing was left to rewrite");
+    w.forget(bare);
+    let done = w.content.purge(&w.store).unwrap();
+    assert_eq!((done.units, done.failed.len()), (vec![bare], 1));
+    assert!(!w.database_holds(words));
+    assert_eq!(w.pending(), [stuck]);
+    assert_eq!(w.get(other).unwrap(), TEXT);
+}
+
 #[test]
 fn a_rolled_back_forget_forgets_nothing() {
     let w = world();

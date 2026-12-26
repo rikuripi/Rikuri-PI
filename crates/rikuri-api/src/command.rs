@@ -21,11 +21,13 @@
 //! | `concept.alias` | yes | [`ConceptAlias`] |
 //! | `concept.merge` | yes | [`ConceptMerge`] |
 //! | `concept.unmerge` | yes | [`ConceptRef`] |
+//! | `concept.forget` | yes | [`ConceptRef`] |
 //! | `concept.show` | no | [`ConceptRef`] |
 //! | `concept.find` | no | [`ConceptFind`] |
 //! | `concept.list` | no | [`ListLimit`] |
 //! | `claim.create` | yes | [`ClaimCreate`] |
 //! | `claim.supersede` | yes | [`ClaimSupersede`] |
+//! | `claim.forget` | yes | [`ClaimRef`] |
 //! | `claim.show` | no | [`ClaimRef`] |
 //! | `claim.list` | no | [`ClaimList`] |
 //! | `relation.create` | yes | [`RelationCreate`] |
@@ -84,11 +86,13 @@ pub const CONCEPT_ACCEPT: &str = "concept.accept";
 pub const CONCEPT_ALIAS: &str = "concept.alias";
 pub const CONCEPT_MERGE: &str = "concept.merge";
 pub const CONCEPT_UNMERGE: &str = "concept.unmerge";
+pub const CONCEPT_FORGET: &str = "concept.forget";
 pub const CONCEPT_SHOW: &str = "concept.show";
 pub const CONCEPT_FIND: &str = "concept.find";
 pub const CONCEPT_LIST: &str = "concept.list";
 pub const CLAIM_CREATE: &str = "claim.create";
 pub const CLAIM_SUPERSEDE: &str = "claim.supersede";
+pub const CLAIM_FORGET: &str = "claim.forget";
 pub const CLAIM_SHOW: &str = "claim.show";
 pub const CLAIM_LIST: &str = "claim.list";
 pub const RELATION_CREATE: &str = "relation.create";
@@ -140,11 +144,13 @@ pub const ALL: &[&str] = &[
     CONCEPT_ALIAS,
     CONCEPT_MERGE,
     CONCEPT_UNMERGE,
+    CONCEPT_FORGET,
     CONCEPT_SHOW,
     CONCEPT_FIND,
     CONCEPT_LIST,
     CLAIM_CREATE,
     CLAIM_SUPERSEDE,
+    CLAIM_FORGET,
     CLAIM_SHOW,
     CLAIM_LIST,
     RELATION_CREATE,
@@ -197,8 +203,10 @@ pub fn is_consequential(command: &str) -> bool {
             | CONCEPT_ALIAS
             | CONCEPT_MERGE
             | CONCEPT_UNMERGE
+            | CONCEPT_FORGET
             | CLAIM_CREATE
             | CLAIM_SUPERSEDE
+            | CLAIM_FORGET
             | RELATION_CREATE
             | RELATION_REVIEW
             | RELATION_CORRECT
@@ -332,7 +340,7 @@ pub struct ConceptCreate {
 }
 
 /// Commands about one concept: `concept.accept`, `concept.unmerge`,
-/// `concept.show`.
+/// `concept.forget`, `concept.show`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConceptRef {
@@ -414,7 +422,8 @@ pub struct ClaimSupersede {
     pub new_claim_id: ClaimId,
 }
 
-/// `claim.show`: one claim and the claims set against it.
+/// `claim.show`: one claim and the claims set against it. `claim.forget`:
+/// erases it for good.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClaimRef {
@@ -843,8 +852,10 @@ mod tests {
                 &CONCEPT_ALIAS,
                 &CONCEPT_MERGE,
                 &CONCEPT_UNMERGE,
+                &CONCEPT_FORGET,
                 &CLAIM_CREATE,
                 &CLAIM_SUPERSEDE,
+                &CLAIM_FORGET,
                 &RELATION_CREATE,
                 &RELATION_REVIEW,
                 &RELATION_CORRECT,
