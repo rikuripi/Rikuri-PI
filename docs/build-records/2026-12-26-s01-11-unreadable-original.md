@@ -43,3 +43,4 @@ The way out is always open: disconnect what is at that place, or say `--copy`, w
 
 - After the fix: `backup_service` 31 passed, `rikuri-backup` 14 passed.
 - **Mutants** on the changed lines: 9, of which 2 did not compile and 7 were caught.
+- **Full gate** (`d60a4bb`): PASS, 15 steps. Only documents changed after that.
