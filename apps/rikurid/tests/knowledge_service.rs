@@ -1536,6 +1536,9 @@ fn the_replay_finds_a_forget_that_does_not_add_up() {
     let (_, problems) = tampered_after(forgetting_in, &event("status = status"));
     assert!(problems.is_empty(), "{problems:?}");
     let ghost = "concept_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    // the claim that went, made before the one it is not about
+    const OWN: &str = "(SELECT json_extract(e.subject_ids, '$[0]') FROM events e
+        WHERE e.event_type = 'claim.created' ORDER BY e.seq LIMIT 1)";
     // one more that the rule does not take, with a unit of its own
     let more = |row: &str| {
         format!(
@@ -1576,6 +1579,19 @@ fn the_replay_finds_a_forget_that_does_not_add_up() {
             "input_refs = json_insert(input_refs, '$[#]',
                  (SELECT concept_id FROM concept WHERE label = 'e'))"
                 .to_owned(),
+            "does not follow",
+        ),
+        // a claim about nothing else that was kept, and lost its link
+        (
+            format!(
+                "subject_ids = (SELECT json_group_array(value) FROM json_each(subject_ids)
+                     WHERE value <> {OWN}),
+                 result_refs = (SELECT json_group_array(r.value) FROM json_each(result_refs) r
+                     JOIN json_each(subject_ids) s ON s.key = r.key WHERE s.value <> {OWN}),
+                 input_refs = json_insert('[]', '$[#]', {OWN}, '$[#]',
+                     json_extract(input_refs, '$[0]')),
+                 metadata = json_set(metadata, '$.unlinked', 2)"
+            ),
             "does not follow",
         ),
         // the one asked for is not a concept

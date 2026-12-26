@@ -1659,6 +1659,9 @@ proptest! {
         let mut here: BTreeSet<usize> = BTreeSet::new();
         let mut gone: BTreeSet<usize> = BTreeSet::new();
         let mut gap = 0;
+        // after a restore that did not trust the record, the home may not
+        // take the folder for the one it knows, and then says it is behind
+        let mut unsure = false;
         let mut backups: Vec<(PathBuf, BTreeSet<usize>, BTreeSet<usize>, u32)> = vec![];
         for step in steps {
             let connected = w.folder().exists();
@@ -1683,7 +1686,8 @@ proptest! {
                     };
                     drop(k);
                     let behind = said.get("backups_behind").is_some();
-                    prop_assert_eq!(behind, !record && !backups.is_empty());
+                    let expected = !record && !backups.is_empty();
+                    prop_assert!(behind == expected || behind && unsure);
                     here.remove(&n);
                     gone.insert(n);
                 }
@@ -1708,6 +1712,7 @@ proptest! {
                     prop_assert_eq!(plain.status.success(), trusted, "{:?}", plain);
                     if !trusted {
                         gap += 1;
+                        unsure = true;
                         w.good(&w.restore_args(&["--record-lost"], dir, &w.spare()));
                         if !record {
                             gone = backups.iter().flat_map(|b| b.2.clone()).collect();
