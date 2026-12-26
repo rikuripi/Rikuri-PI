@@ -924,17 +924,26 @@ fn what_is_known_to_be_forgotten_and_still_here_shows_in_health() {
     let k = open(&w.home());
     let x = w.put(&k, "x");
     let db = rusqlite::Connection::open(kernel::database_path(&w.home())).unwrap();
-    let unit = x["deletion_unit_id"].as_str().unwrap();
-    db.execute("INSERT INTO backup_forgotten VALUES (?1)", [unit])
-        .unwrap();
+    let claim = json!({"text": "y", "claim_type": "fact"});
+    let y = json!({"claim_id": w.write(&k, command::CLAIM_CREATE, claim)["claim_id"]});
+    let shown = read(&k, command::CLAIM_SHOW, y.clone());
+    for unit in [&x["deletion_unit_id"], &shown["claim"]["deletion_unit"]] {
+        db.execute("INSERT INTO backup_forgotten VALUES (?1)", [unit.as_str()])
+            .unwrap();
+    }
     drop(db);
     let health = component(&k);
     assert_eq!(health["state"], "degraded", "{health}");
     let detail = health["detail"].as_str().unwrap();
-    assert!(detail.starts_with("1 thing(s)"), "{detail}");
+    assert!(detail.starts_with("2 thing(s)"), "{detail}");
     drop(k);
     let k = open(&w.home());
     w.assert_text(&k, &x, None);
+    assert!(
+        k.handle(&Request::new(command::CLAIM_SHOW, y))
+            .error
+            .is_some()
+    );
     assert_eq!(component(&k)["state"], "healthy");
 }
 

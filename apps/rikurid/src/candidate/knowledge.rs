@@ -879,7 +879,8 @@ impl Spec<'_, '_> {
         }
 
         if !wrong.is_empty() {
-            problems.push(format!("a forget is wrong about: {wrong:?}"));
+            let wrong: Vec<String> = wrong.iter().map(AnyId::to_string).collect();
+            problems.push(format!("a forget is wrong about: {}", wrong.join(", ")));
         }
 
         // what stays, as it should be now

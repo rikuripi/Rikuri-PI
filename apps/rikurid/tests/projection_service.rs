@@ -1166,10 +1166,17 @@ fn a_forgotten_concept_is_gone_from_every_page() {
     let before = fs::read_to_string(&harbour).unwrap();
     assert!(before.contains(WORDS), "the neighbour links to it");
     assert_eq!(w.build()["edits_kept"], 1);
+    // one more, and one that was forgotten already
+    for text in ["just mine too", "gone before"] {
+        fs::write(&own, text).unwrap();
+        assert_eq!(w.build()["edits_kept"], 1);
+    }
+    let unit = json!({"deletion_unit_id": w.edits()[0]["deletion_unit_id"]});
+    ok(w.write(command::CONTENT_FORGET, unit));
 
     let r = ok(w.write(command::CONCEPT_FORGET, json!({"concept_id": gone})));
     let said = ["erased", "edits_forgotten", "still_in", "edits_left"].map(|f| r[f].clone());
-    assert_eq!(json!(said), json!([true, 1, null, null]), "{r}");
+    assert_eq!(json!(said), json!([true, 2, null, null]), "{r}");
     assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
     assert_eq!(w.holding("just mine"), Vec::<PathBuf>::new());
     assert!(harbour.exists());
@@ -1184,6 +1191,17 @@ fn a_forgotten_concept_is_gone_from_every_page() {
     w.restart(Box::new(NoCrash), |_| ());
     w.assert_consistent();
     assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+}
+
+/// Who never asked for pages does not get them by forgetting.
+#[test]
+fn a_forget_makes_no_pages_where_there_were_none() {
+    let w = world();
+    let gone = w.concept(WORDS, "normal");
+    w.concept("Harbour", "normal");
+    let r = ok(w.write(command::CONCEPT_FORGET, json!({"concept_id": gone})));
+    assert_eq!(r["erased"], true);
+    assert!(!w.pages().exists());
 }
 
 #[test]

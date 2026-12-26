@@ -531,7 +531,7 @@ fn a_forget_that_differs_from_its_spec_is_refused() {
     let old = json!({"old_claim_id": w.claims[0], "new_claim_id": own});
     go(command::CLAIM_SUPERSEDE, old, "supersede");
     let link = json!({"relation_type": "uses", "from": w.accepted, "to": w.candidate});
-    go(command::RELATION_CREATE, link, "link");
+    let link = go(command::RELATION_CREATE, link, "link")["relation_id"].clone();
 
     let req = keyed(command::CONCEPT_FORGET, json!({"concept_id": w.accepted}));
     let claim_req = keyed(command::CLAIM_FORGET, json!({"claim_id": own}));
@@ -559,6 +559,14 @@ fn a_forget_that_differs_from_its_spec_is_refused() {
     ] {
         plant::swap(did.clone());
         refused(&w.k, req, &format!("{} did {did:?}", req.command), reason);
+    }
+    // each row that is still there is named
+    plant::swap(Write::Forget(Forget::Claim(id(&next))));
+    let r = w.k.handle(&req);
+    plant::clear();
+    let said = r.error.expect("refused").message;
+    for id in [json!(w.accepted), json!(w.merged), own.clone(), link] {
+        assert!(said.contains(id.as_str().expect("an ID")), "{id}: {said}");
     }
     let gone = "(SELECT deletion_unit_id FROM content_unit LIMIT 1)";
     for (statement, reason) in [

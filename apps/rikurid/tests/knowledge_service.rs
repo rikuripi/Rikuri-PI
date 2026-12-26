@@ -1465,6 +1465,9 @@ fn forgetting_in(w: &World) {
         json!({"old_claim_id": older, "new_claim_id": own}),
     );
     w.relation("related_to", &a, &c);
+    w.concept("d");
+    let e = w.concept("e");
+    w.done(command::CONCEPT_MERGE, json!({"from": e, "into": c}));
     w.done(command::CONCEPT_FORGET, json!({"concept_id": a}));
 }
 
@@ -1480,6 +1483,13 @@ fn the_replay_finds_a_forget_that_does_not_add_up() {
     let (_, problems) = tampered_after(forgetting_in, &event("status = status"));
     assert!(problems.is_empty(), "{problems:?}");
     let ghost = "concept_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    // one more that the rule does not take, with a unit of its own
+    let more = |row: &str| {
+        format!(
+            "subject_ids = json_insert(subject_ids, '$[#]', {row}),
+             result_refs = json_insert(result_refs, '$[#]', 'dunit_01ARZ3NDEKTSV4RRFFQ69G5FAV')"
+        )
+    };
     for (set, expected) in [
         // a row that never was, or one less than went
         (
@@ -1491,6 +1501,25 @@ fn the_replay_finds_a_forget_that_does_not_add_up() {
              result_refs = json_remove(result_refs, '$[1]')"
                 .to_owned(),
             "which does not exist",
+        ),
+        (
+            more("(SELECT concept_id FROM concept WHERE label = 'd')"),
+            "does not follow",
+        ),
+        (
+            more("(SELECT concept_id FROM concept WHERE label = 'e')"),
+            "does not follow",
+        ),
+        (
+            more("(SELECT claim_id FROM claim WHERE text = 'both')"),
+            "does not follow",
+        ),
+        // a concept that is still merged into one that stays
+        (
+            "input_refs = json_insert(input_refs, '$[#]',
+                 (SELECT concept_id FROM concept WHERE label = 'e'))"
+                .to_owned(),
+            "does not follow",
         ),
         // the one asked for is not a concept
         (
