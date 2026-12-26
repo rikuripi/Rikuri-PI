@@ -525,6 +525,58 @@ fn no_hash_of_the_owners_words_is_kept() {
     }
 }
 
+/// An earlier build put the words in the hash. A home it wrote gives those
+/// hashes up when it is opened, and no file keeps them after a forget.
+#[test]
+fn an_older_homes_hashes_of_the_words_are_gone_too() {
+    let mut w = world();
+    let home = w._dir.path().join("home");
+    let concept = json!({"label": "Anna"});
+    let id = w.done(command::CONCEPT_CREATE, concept.clone())["concept_id"].clone();
+    let alias = json!({"concept_id": id, "alias": "Annie"});
+    w.done(command::CONCEPT_ALIAS, alias.clone());
+    let claim = json!({"text": "Anna is ill.", "claim_type": "fact", "subjects": [id]});
+    w.done(command::CLAIM_CREATE, claim.clone());
+    let guesses = [
+        (command::CONCEPT_CREATE, concept),
+        (command::CONCEPT_ALIAS, alias),
+        (command::CLAIM_CREATE, claim),
+    ]
+    .map(|(cmd, params)| (cmd, rikuri_ledger::request_hash(cmd, &params)));
+    // as the earlier build left it
+    let others = "SELECT request_hash FROM idempotency WHERE command = 'space.create'";
+    let kept = w.rows(others);
+    let mut sql = String::from("DROP TRIGGER idempotency_no_update;");
+    for (cmd, hash) in &guesses {
+        sql += &format!("UPDATE idempotency SET request_hash = '{hash}' WHERE command = '{cmd}';");
+    }
+    sql += "CREATE TRIGGER idempotency_no_update BEFORE UPDATE ON idempotency
+            BEGIN SELECT RAISE(ABORT, 'idempotency records are append-only'); END;
+            DELETE FROM schema_migrations WHERE component = 'ledger' AND version = 3;";
+    w.k.store()
+        .write(|tx| -> Result<(), StorageError> { Ok(tx.execute_batch(&sql)?) })
+        .unwrap();
+    drop(w.k);
+    w.k = open_with(&home, Box::new(NoCrash));
+    let done = w.done(command::CONCEPT_FORGET, json!({"concept_id": id}));
+    assert_eq!(done["erased"], true);
+    let state = std::fs::read_dir(home.join("state")).unwrap();
+    for file in state.map(|e| e.unwrap().path()) {
+        let bytes = std::fs::read(&file).unwrap();
+        for (cmd, hash) in &guesses {
+            let found = bytes.windows(hash.len()).any(|b| b == hash.as_bytes());
+            assert!(!found, "{cmd} confirms a guess in {}", file.display());
+        }
+    }
+    // the rest of the history is as it was, and still cannot be changed
+    assert_eq!(w.rows(others), kept);
+    let change = |tx: &rikuri_storage::Tx<'_>| -> Result<(), StorageError> {
+        Ok(tx.execute_batch("UPDATE idempotency SET request_hash = 'x'")?)
+    };
+    assert!(w.k.store().write(change).is_err());
+    w.clean();
+}
+
 /// What the hash leaves out is compared with what was stored.
 #[test]
 fn a_retry_with_other_words_is_a_conflict() {
