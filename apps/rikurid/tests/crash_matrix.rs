@@ -1750,7 +1750,7 @@ fn s01_10_kill_9_at_every_point_of_a_forget_and_backups_still_learn_of_it() -> T
         let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
             .with_idempotency_key("backup-space");
         ok(&d.send(&space), "space")?;
-        let put = Request::new(*put, params.clone()).with_idempotency_key("backup-put");
+        let put = Request::new(put, params.clone()).with_idempotency_key("backup-put");
         let stored = ok(&d.send(&put), "put")?;
         drop(d);
         let [key, save, backup, restore] = ["key", "save", "backup", "restore"].map(OsStr::new);
@@ -1758,7 +1758,7 @@ fn s01_10_kill_9_at_every_point_of_a_forget_and_backups_still_learn_of_it() -> T
         once(&home, &[backup, stick.as_os_str()], None)?;
 
         let mut d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
-        let forget = Request::new(*forget, json!({*unit: stored[unit]}))
+        let forget = Request::new(forget, json!({*unit: stored[unit]}))
             .with_idempotency_key("backup-forget");
         send_and_kill(&mut d, &forget, point, true)?;
         drop(Daemon::start(&home, &[])?);
@@ -1771,7 +1771,7 @@ fn s01_10_kill_9_at_every_point_of_a_forget_and_backups_still_learn_of_it() -> T
         once(&home, &[restore, made.as_os_str(), spare.as_os_str()], None)?;
         let d = Daemon::start(&home, &[])?;
         assert_clean(&d, &at)?;
-        let shown = code(&d.send(&Request::new(*show, json!({*id: stored[id]}))));
+        let shown = code(&d.send(&Request::new(show, json!({*id: stored[id]}))));
         let expected = if after_commit(point) { gone } else { &"" };
         assert_eq!(shown, *expected, "{at}");
     }
