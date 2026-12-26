@@ -63,4 +63,4 @@ Template A, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
   - The replay lets a claim stay that is about nothing else: the comparison with the stored rows reports it instead.
   - One that only costs time: looking for units when none is unknown.
 - **Cost:** 2,000 claims forgotten with one concept, in a home of 6,000: 1.5 s (release build).
-- **Full gate:** GATE
+- **Full gate** (`9956496`): PASS, 15 steps. An earlier run stopped at a lint in the crash matrix, which only the gate builds with that feature.
