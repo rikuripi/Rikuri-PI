@@ -120,6 +120,10 @@ fn save(home: &Path, folder: &Path, is: Said) -> Result<String, String> {
                 "\nIf the one you named is the copy, run: rikurid backup --copy FOLDER. If the other \
                  one is, disconnect that one and try again."
             }
+            BackupError::MaybeTwice { .. } => {
+                "\nDisconnect what is there and try again. If the one you named is a copy, run: \
+                 rikurid backup --copy FOLDER."
+            }
             _ => "",
         };
         format!("no backup was made: {e}{hint}")
