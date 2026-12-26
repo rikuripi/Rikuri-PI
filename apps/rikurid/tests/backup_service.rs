@@ -408,6 +408,77 @@ fn what_was_forgotten_stays_forgotten() {
     w.assert_text(&open(&w.home()), &x, None);
 }
 
+/// T01.10 for a concept and a claim: also when the backup is from before what
+/// was forgotten with them, or from when things hung together differently.
+#[test]
+fn a_forgotten_concept_or_claim_stays_forgotten() {
+    let w = world();
+    let k = open(&w.home());
+    let concept = |label: &str| {
+        w.write(&k, command::CONCEPT_CREATE, json!({"label": label}))["concept_id"].clone()
+    };
+    let claim = |text: &str, about: &[&Value]| {
+        let params = json!({"text": text, "claim_type": "fact", "subjects": about});
+        w.write(&k, command::CLAIM_CREATE, params)["claim_id"].clone()
+    };
+    let (anna, bob, once) = (concept("Anna"), concept("Bob"), concept("Once merged"));
+    let (own, both) = (claim("own", &[&anna]), claim("both", &[&anna, &bob]));
+    let (older, newer) = (claim("older", &[&bob]), claim("newer", &[&bob]));
+    let supersede = json!({"old_claim_id": older, "new_claim_id": newer});
+    w.write(&k, command::CLAIM_SUPERSEDE, supersede);
+    let link = json!({"relation_type": "related_to", "from": anna, "to": bob});
+    let link = w.write(&k, command::RELATION_CREATE, link)["relation_id"].clone();
+    w.write(
+        &k,
+        command::CONCEPT_MERGE,
+        json!({"from": once, "into": anna}),
+    );
+    drop(k);
+    let a = w.backup();
+    let k = open(&w.home());
+    w.write(&k, command::CONCEPT_UNMERGE, json!({"concept_id": once}));
+    let said = w.write(&k, command::CONCEPT_FORGET, json!({"concept_id": anna}));
+    assert_eq!(said["erased"], true, "{said}");
+    assert_eq!(said.get("backups_behind"), None, "{said}");
+    w.write(&k, command::CLAIM_FORGET, json!({"claim_id": newer}));
+    drop(k);
+    let b = w.backup();
+
+    // the concept, its claim and its relation, and the other claim
+    for (dir, again) in [(&b, 0), (&a, 4), (&a, 4)] {
+        w.wipe();
+        let said = w.restore(dir);
+        let expected = format!("{again} thing(s) forgotten");
+        assert!(said.contains(&expected), "{said}");
+        let k = open(&w.home());
+        for (cmd, field, id) in [
+            (command::CONCEPT_SHOW, "concept_id", &anna),
+            (command::CLAIM_SHOW, "claim_id", &own),
+            (command::CLAIM_SHOW, "claim_id", &newer),
+            (command::RELATION_SHOW, "relation_id", &link),
+        ] {
+            let r = k.handle(&Request::new(cmd, json!({field: id})));
+            assert_eq!(r.error.map(|e| e.code.as_str()), Some("not_found"), "{cmd}");
+        }
+        let shown = read(&k, command::CLAIM_SHOW, json!({"claim_id": both}));
+        assert_eq!(shown["claim"]["subjects"], json!([bob]));
+        let shown = read(&k, command::CLAIM_SHOW, json!({"claim_id": older}));
+        assert_eq!(shown["claim"]["status"], "active");
+        let shown = read(&k, command::CONCEPT_SHOW, json!({"concept_id": once}));
+        assert_eq!(shown["concept"]["status"], "accepted");
+        assert!(k.check_consistency().problems.is_empty());
+        assert_eq!(component(&k)["state"], "healthy");
+        for (path, bytes) in files(&w.home()) {
+            assert!(!holds(&bytes, b"Anna"), "a word is in {path:?}");
+        }
+    }
+    // the home that came from A tells the next one too
+    let c = w.backup();
+    w.wipe();
+    let said = w.restore(&c);
+    assert!(said.contains("0 thing(s) forgotten"), "{said}");
+}
+
 /// T01.10, S01.11: without a record it can trust, a restore stops.
 #[test]
 fn a_restore_without_a_trustworthy_record_stops() {
@@ -1586,11 +1657,22 @@ proptest! {
             match step {
                 Step::Put => {
                     here.insert(texts.len());
-                    texts.push(w.put(&open(&w.home()), &format!("t{}", texts.len())));
+                    let (k, text) = (open(&w.home()), format!("t{}", texts.len()));
+                    let claim = json!({"text": text, "claim_type": "fact"});
+                    // every other one is a claim: its words are in the database
+                    texts.push(match texts.len() % 2 {
+                        0 => w.put(&k, &text),
+                        _ => w.write(&k, command::CLAIM_CREATE, claim),
+                    });
                 }
                 Step::Forget(n) if !here.is_empty() => {
                     let n = *here.iter().nth(n % here.len()).unwrap();
-                    let said = w.forget(&open(&w.home()), &texts[n]);
+                    let k = open(&w.home());
+                    let said = match texts[n].get("claim_id") {
+                        Some(id) => w.write(&k, command::CLAIM_FORGET, json!({"claim_id": id})),
+                        None => w.forget(&k, &texts[n]),
+                    };
+                    drop(k);
                     let behind = said.get("backups_behind").is_some();
                     prop_assert_eq!(behind, !record && !backups.is_empty());
                     here.remove(&n);
@@ -1634,6 +1716,12 @@ proptest! {
             let k = open(&w.home());
             prop_assert!(k.check_consistency().problems.is_empty());
             for (n, stored) in texts.iter().enumerate() {
+                if let Some(id) = stored.get("claim_id") {
+                    let r = k.handle(&Request::new(command::CLAIM_SHOW, json!({"claim_id": id})));
+                    let text = r.result.map(|r| r["claim"]["text"].clone());
+                    prop_assert_eq!(text, here.contains(&n).then(|| json!(format!("t{n}"))));
+                    continue;
+                }
                 if here.contains(&n) {
                     w.assert_text(&k, stored, Some(&format!("t{n}")));
                 } else {

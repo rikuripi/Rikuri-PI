@@ -673,6 +673,12 @@ fn after_lists_the_events_appended_since_a_sequence_number() -> TestResult {
             [later[0].event_id, later[1].event_id]
         );
         assert!(rikuri_ledger::after(tx, Some(last))?.is_empty());
+        // and by type, whatever else there is
+        let stepped = rikuri_ledger::of_types(tx, &["task.stepped", "no.such"])?;
+        assert_eq!(ids(&stepped), [later[0].event_id, later[1].event_id]);
+        let both = rikuri_ledger::of_types(tx, &["task.stepped", "system.observed"])?;
+        assert_eq!(both.len(), 3);
+        assert!(rikuri_ledger::of_types(tx, &[])?.is_empty());
         Ok::<_, LedgerError>(())
     })?;
     Ok(())

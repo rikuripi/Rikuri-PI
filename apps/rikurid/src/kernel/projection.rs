@@ -549,6 +549,10 @@ impl Kernel {
                 }
             };
             let mut report = folder.build(&rendered.pages, &mut keep, &mut |_, _| Ok(()))?;
+            // the page moved aside for one that no longer names what is gone
+            if !folder.showing(&gone)?.is_empty() {
+                folder.clear()?;
+            }
             left.retain(|path| report.unknown.contains(path));
             left.extend(folder.left(&gone)?);
             name_forgotten(left, &mut report.unknown, &mut report.blocked);

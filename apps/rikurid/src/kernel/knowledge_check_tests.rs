@@ -6,7 +6,7 @@
 
 use rikuri_api::{ErrorCode, Request, Response, command};
 use rikuri_domain::{ConceptId, PrivacyClass, SystemClock, SystemIdSource, Timestamp};
-use rikuri_knowledge::{ClaimType, ConceptStatus, Node, RelationType, ReviewDecision};
+use rikuri_knowledge::{ClaimType, ConceptStatus, Forget, Node, RelationType, ReviewDecision};
 use rikuri_storage::{StorageError, Tx};
 use serde_json::{Value, json};
 
@@ -110,6 +110,7 @@ fn snapshot(k: &Kernel) -> Vec<String> {
                 "claim",
                 "claim_subject",
                 "rel",
+                "content_unit",
             ] {
                 let mut st = tx.prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))?;
                 let width = st.column_count();
@@ -509,6 +510,140 @@ fn a_correction_that_differs_from_its_spec_is_refused() {
         plant::alter(move |_, p| defect(p));
         refused(&w.k, &req, reason, reason);
     }
+    honest(&w.k, &req);
+}
+
+/// What a forget takes, what it changes and leaves, its tombstones, its event
+/// and its answer.
+#[test]
+fn a_forget_that_differs_from_its_spec_is_refused() {
+    let w = world();
+    let go = |cmd: &str, params: Value, key: &str| {
+        ok(w.k.handle(&Request::new(cmd, params).with_idempotency_key(&format!("before-{key}"))))
+    };
+    let claim = |text: &str, about: &[ConceptId]| {
+        let params = json!({"text": text, "claim_type": "fact", "subjects": about});
+        go(command::CLAIM_CREATE, params, &text.replace(' ', "-"))["claim_id"].clone()
+    };
+    let own = claim("own claim", &[w.accepted]);
+    claim("both claim", &[w.accepted, w.candidate]);
+    let next = claim("next claim", &[]);
+    let old = json!({"old_claim_id": w.claims[0], "new_claim_id": own});
+    go(command::CLAIM_SUPERSEDE, old, "supersede");
+    let link = json!({"relation_type": "uses", "from": w.accepted, "to": w.candidate});
+    go(command::RELATION_CREATE, link, "link");
+
+    let req = keyed(command::CONCEPT_FORGET, json!({"concept_id": w.accepted}));
+    let claim_req = keyed(command::CLAIM_FORGET, json!({"claim_id": own}));
+    for (req, did, reason) in [
+        (
+            &req,
+            Write::Forget(Forget::Concept(w.candidate)),
+            "a forget is wrong about",
+        ),
+        (
+            &req,
+            Write::Forget(Forget::Claim(id(&own))),
+            "a forget is wrong about",
+        ),
+        (
+            &claim_req,
+            Write::Forget(Forget::Claim(id(&next))),
+            "a forget is wrong about",
+        ),
+        (
+            &claim_req,
+            Write::Forget(Forget::Concept(w.accepted)),
+            "in: event_type",
+        ),
+    ] {
+        plant::swap(did.clone());
+        refused(&w.k, req, &format!("{} did {did:?}", req.command), reason);
+    }
+    let gone = "(SELECT deletion_unit_id FROM content_unit LIMIT 1)";
+    for (statement, reason) in [
+        // the claim about both keeps its other subject, and everything else
+        ("DELETE FROM claim_subject".to_owned(), "in: subjects"),
+        (
+            "UPDATE claim SET text = 'z' WHERE text = 'both claim'".into(),
+            "in: text",
+        ),
+        // the claim that was replaced holds again
+        (
+            format!(
+                "UPDATE claim SET status = 'superseded', superseded_by = {next} WHERE text = 'x'"
+            )
+            .replace('"', "'"),
+            "in: status, superseded_by",
+        ),
+        (
+            "UPDATE claim SET confidence_permille = 3, confidence_by = created_by WHERE text = 'x'"
+                .into(),
+            "in: confidence_by, confidence_permille",
+        ),
+        // a tombstone each
+        (
+            format!("UPDATE content_unit SET forgotten_at_ms = 7 WHERE deletion_unit_id = {gone}"),
+            "in: forgotten_at",
+        ),
+        (
+            format!("UPDATE content_unit SET purged_at_ms = 7 WHERE deletion_unit_id = {gone}"),
+            "in: purged_at",
+        ),
+        // and nothing else
+        (
+            "UPDATE claim SET text = 'z' WHERE text = 'y'".into(),
+            "rows changed",
+        ),
+    ] {
+        let s = statement.clone();
+        plant::alter(move |tx, _| {
+            tx.execute_batch("DROP TRIGGER content_unit_forward_only;")
+                .expect("trigger dropped");
+            sql(tx, &s);
+        });
+        refused(&w.k, &req, &statement, reason);
+    }
+    type Defect = (fn(&mut Planned), &'static str);
+    let defects: [Defect; 6] = [
+        (
+            |p| {
+                p.events[0].subject_ids.pop();
+            },
+            "in: subject_ids",
+        ),
+        (
+            |p| {
+                p.events[0].input_refs.pop();
+            },
+            "in: input_refs",
+        ),
+        (
+            |p| {
+                p.events[0].result_refs.pop();
+            },
+            "in: result_refs",
+        ),
+        (
+            |p| {
+                p.events[0].metadata.insert("unlinked".into(), json!(0));
+            },
+            "in: metadata",
+        ),
+        (
+            |p| p.result["claims"] = json!(0),
+            "the answer differs from what the command wrote in: claims",
+        ),
+        (
+            |p| p.result["edits_forgotten"] = json!(1),
+            "the answer differs from what the command wrote in: edits_forgotten",
+        ),
+    ];
+    for (defect, reason) in defects {
+        plant::alter(move |_, p| defect(p));
+        refused(&w.k, &req, reason, reason);
+    }
+    honest(&w.k, &claim_req);
     honest(&w.k, &req);
 }
 

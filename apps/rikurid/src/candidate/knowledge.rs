@@ -878,6 +878,10 @@ impl Spec<'_, '_> {
             wrong.extend((!right || now.is_some()).then_some(AnyId::from(r.id)));
         }
 
+        if !wrong.is_empty() {
+            problems.push(format!("a forget is wrong about: {wrong:?}"));
+        }
+
         // what stays, as it should be now
         let mut stays: BTreeMap<ClaimId, Claim> = BTreeMap::new();
         let mut links = all.claims.iter().map(|c| c.subjects.len()).sum::<usize>();
@@ -886,7 +890,7 @@ impl Spec<'_, '_> {
         }
         for c in &all.unlinked {
             if matches!(what, Forget::Concept(_)) && about_gone(c) {
-                wrong.push(c.id.into());
+                problems.push(format!("{} is about nothing else, but stays", c.id));
             }
             let left = |s: &ConceptId| !goes((*s).into());
             let left: Vec<ConceptId> = c.subjects.iter().copied().filter(left).collect();
@@ -920,7 +924,7 @@ impl Spec<'_, '_> {
         let mut units: Vec<AnyId> = vec![];
         for (id, unit) in all.rows() {
             let Some(unit) = unit else {
-                wrong.push(id);
+                problems.push(format!("{id} had no deletion unit"));
                 continue;
             };
             let tombstone = UnitRow {
@@ -939,9 +943,6 @@ impl Spec<'_, '_> {
         for (unit, held) in edits {
             items += forgotten(tx, unit, held, at, problems)?;
             units.push(unit.id.into());
-        }
-        if !wrong.is_empty() {
-            problems.push(format!("a forget is wrong about: {wrong:?}"));
         }
 
         let ids = |claims: &[Claim]| claims.iter().map(|c| c.id.into()).collect::<Vec<AnyId>>();

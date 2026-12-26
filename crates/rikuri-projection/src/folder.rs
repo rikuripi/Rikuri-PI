@@ -554,9 +554,10 @@ impl Folder {
 
     /// The files that may still hold the words of one of `gone`: those that
     /// are not as Rikuri wrote them and have its ID in them or the end of it
-    /// in their name or in a link, as its page or a link to it did, those that cannot be read, and what was moved aside
-    /// and changed since if nothing says what it was. Folders somebody made
-    /// among the pages are looked through too, hidden files and links are not.
+    /// in their name or in a link, as its page or a link to it did, those that
+    /// cannot be read, and what was moved aside and changed since if nothing
+    /// says what it was. Folders somebody made among the pages are looked
+    /// through too, hidden files and links are not.
     pub fn left(&self, gone: &BTreeSet<AnyId>) -> Result<Vec<String>, ProjectionError> {
         let mut left = vec![];
         if gone.is_empty() {

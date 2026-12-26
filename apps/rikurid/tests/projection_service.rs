@@ -190,11 +190,25 @@ mod support {
         }
     }
 
+    /// A concept with a claim and a page, and a neighbour whose page links to
+    /// it. The two concepts.
+    pub fn neighbours(w: &World) -> (Value, Value) {
+        let (gone, stays) = (w.concept(WORDS, "normal"), w.concept("Harbour", "normal"));
+        let params = json!({"relation_type": "part_of", "from": gone, "to": stays});
+        ok(w.write(command::RELATION_CREATE, params));
+        let params = json!({"text": format!("{WORDS} floats."), "claim_type": "fact",
+                            "subjects": [gone]});
+        ok(w.write(command::CLAIM_CREATE, params));
+        w.build();
+        (gone, stays)
+    }
+
     /// Stops each forget after its commit.
     pub struct AtForget;
     impl CrashHook for AtForget {
         fn at(&self, point: CrashPoint, command: &str, _: Progress) -> Result<(), Crashed> {
-            match point == CrashPoint::AfterCommit && command == command::CONTENT_FORGET {
+            let forget = [command::CONTENT_FORGET, command::CONCEPT_FORGET].contains(&command);
+            match point == CrashPoint::AfterCommit && forget {
                 true => Err(Crashed { point }),
                 false => Ok(()),
             }
@@ -1137,4 +1151,129 @@ fn a_forget_asked_again_does_not_say_erased_too_soon() {
         fs::remove_file(&page).unwrap();
         assert_eq!(ok(w.k().handle(&forget))["erased"], true);
     }
+}
+
+/// S01.10: with a concept goes its page, what other pages said of it, and
+/// what the owner changed on its page. What they changed on another page is
+/// theirs, and is listed if it names the concept.
+#[test]
+fn a_forgotten_concept_is_gone_from_every_page() {
+    let mut w = world();
+    let (gone, stays) = neighbours(&w);
+    let own = w.page(WORDS);
+    fs::write(&own, "just mine").unwrap();
+    let harbour = w.page("Harbour");
+    let before = fs::read_to_string(&harbour).unwrap();
+    assert!(before.contains(WORDS), "the neighbour links to it");
+    assert_eq!(w.build()["edits_kept"], 1);
+
+    let r = ok(w.write(command::CONCEPT_FORGET, json!({"concept_id": gone})));
+    let said = ["erased", "edits_forgotten", "still_in", "edits_left"].map(|f| r[f].clone());
+    assert_eq!(json!(said), json!([true, 1, null, null]), "{r}");
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    assert_eq!(w.holding("just mine"), Vec::<PathBuf>::new());
+    assert!(harbour.exists());
+    assert_eq!(w.edits()[0]["forgotten"], true);
+    let c = w.component();
+    assert_eq!(c["state"], "healthy", "{c}");
+    let r = w.build();
+    let counts = ["written", "removed", "edits_kept"].map(|c| r[c].clone());
+    assert_eq!(json!(counts), json!([0, 0, 0]), "{r}");
+    w.assert_consistent();
+    ok(w.read(command::CONCEPT_SHOW, json!({"concept_id": stays})));
+    w.restart(Box::new(NoCrash), |_| ());
+    w.assert_consistent();
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn an_edit_of_another_page_that_names_the_concept_is_listed() {
+    let w = world();
+    let (gone, _) = neighbours(&w);
+    let harbour = w.page("Harbour");
+    let text = format!("{}\nmy gulls\n", fs::read_to_string(&harbour).unwrap());
+    fs::write(&harbour, text).unwrap();
+    assert_eq!(w.build()["edits_kept"], 1);
+    let edit = w.edits()[0].clone();
+    let forget = Request::new(command::CONCEPT_FORGET, json!({"concept_id": gone}))
+        .with_idempotency_key("forget-a-concept");
+    let r = ok(w.k().handle(&forget));
+    assert_eq!(
+        (&r["erased"], &r["edits_forgotten"]),
+        (&json!(true), &json!(0))
+    );
+    assert_eq!(r["edits_left"]["count"], 1, "{r}");
+    let listed = r["edits_left"]["first"][0].to_string();
+    assert!(
+        listed.contains(edit["projection_edit_id"].as_str().unwrap()),
+        "{r}"
+    );
+    // forgotten too, a retry no longer lists it
+    let unit = json!({"deletion_unit_id": edit["deletion_unit_id"]});
+    ok(w.write(command::CONTENT_FORGET, unit));
+    let r = ok(w.k().handle(&forget));
+    assert_eq!(r["edits_left"], Value::Null, "{r}");
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+}
+
+/// Cut short after it committed: a start finishes it, also on the pages that
+/// only mention the concept.
+#[test]
+fn a_forgotten_concept_leaves_the_pages_at_the_next_start() {
+    let mut w = world();
+    let (gone, _) = neighbours(&w);
+    w.restart(Box::new(AtForget), |_| ());
+    let r = w.write(command::CONCEPT_FORGET, json!({"concept_id": gone}));
+    assert!(r.error.is_some());
+    assert_ne!(w.holding(WORDS), Vec::<PathBuf>::new());
+    w.restart(Box::new(NoCrash), |_| ());
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    assert_eq!(w.component()["state"], "healthy");
+    w.assert_consistent();
+}
+
+/// A page the owner changed stays theirs: named, not called erased, and not
+/// kept as an edit of what is gone.
+#[test]
+fn a_changed_page_of_a_forgotten_concept_stays_and_is_named() {
+    let w = world();
+    let (gone, _) = neighbours(&w);
+    let own = w.page(WORDS);
+    let mine = format!("{}\nand mine\n", fs::read_to_string(&own).unwrap());
+    fs::write(&own, &mine).unwrap();
+    let forget = Request::new(command::CONCEPT_FORGET, json!({"concept_id": gone}))
+        .with_idempotency_key("forget-a-concept");
+    let r = ok(w.k().handle(&forget));
+    assert_eq!(
+        (&r["erased"], &r["still_in"]["count"]),
+        (&json!(false), &json!(1)),
+        "{r}"
+    );
+    assert_eq!(w.component()["state"], "degraded");
+    assert_eq!(w.build()["edits_kept"], 0);
+    assert_eq!(fs::read_to_string(&own).unwrap(), mine);
+    assert_eq!(w.holding(WORDS), std::slice::from_ref(&own));
+    fs::remove_file(&own).unwrap();
+    assert_eq!(ok(w.k().handle(&forget))["erased"], true);
+    w.build();
+    assert_eq!(w.component()["state"], "healthy");
+}
+
+/// The owner changed the page of the neighbour and has not built since: their
+/// words are kept before Rikuri's own are taken off it.
+#[test]
+fn a_changed_page_that_mentions_the_concept_is_kept_first() {
+    let w = world();
+    let (gone, _) = neighbours(&w);
+    let harbour = w.page("Harbour");
+    let text = format!("{}\nmy gulls\n", fs::read_to_string(&harbour).unwrap());
+    fs::write(&harbour, text).unwrap();
+    let r = ok(w.write(command::CONCEPT_FORGET, json!({"concept_id": gone})));
+    assert_eq!(r["erased"], true, "{r}");
+    assert_eq!(r["edits_left"]["count"], 1, "{r}");
+    assert_eq!(w.edits().len(), 1);
+    let kept = w.edit(&w.edits()[0]["projection_edit_id"]);
+    assert!(kept.to_string().contains("my gulls"), "{kept}");
+    assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
+    w.assert_consistent();
 }
