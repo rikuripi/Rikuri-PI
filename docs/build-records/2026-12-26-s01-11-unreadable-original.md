@@ -44,3 +44,28 @@ The way out is always open: disconnect what is at that place, or say `--copy`, w
 - After the fix: `backup_service` 31 passed, `rikuri-backup` 14 passed.
 - **Mutants** on the changed lines: 9, of which 2 did not compile and 7 were caught.
 - **Full gate** (`d60a4bb`): PASS, 15 steps. Only documents changed after that.
+
+### Independent verifier, round 1, at `f7e96db`: PASS, no Important finding
+
+It ran the real program for five more cases, among them the original at the place of another folder, a place that can never be read, and an original without its list. Three nits:
+
+- ADR 0014 §4 did not say that the original is only found with its list. Corrected.
+- The hint does not name `--drop` for a place that cannot be disconnected. Left as it is: `--drop` said of the original is what this change prevents, and `--copy` always works.
+- If a parent of a known place is now an ordinary file, Rikuri says the folder may be there. It errs on the safe side. Left as it is.
+
+Not yet proven: a really failing stick (the read error was made with a directory in the list's place), FAT and exFAT, network folders, systems other than Unix.
+
+## 5. Close Out
+
+- **Outcome:** `--same` for a copy is refused while the original is, or may be, at a place this home knows.
+- **Evidence:** both tests, red first; the full gate at `d60a4bb`; the independent check at `f7e96db`; CI on the pull request.
+- **Safety:** no live node, no new package, table or file format. A refusal changes nothing in the home or the folder.
+- **Limits used:** no repair cycle; one review round.
+- **Status:** I2-b is closed. High-risk, so the owner merges it. S01.10 and S01.11 stay open in the Stage Plan until a concept and a claim can be forgotten.
+- **Next:** forgetting a concept or a claim.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| `--record-lost` with no record learns folders from newer backups beside it | Deferred | It needs the database of each of those backups; the restore's note warns the owner | If seen in use |
