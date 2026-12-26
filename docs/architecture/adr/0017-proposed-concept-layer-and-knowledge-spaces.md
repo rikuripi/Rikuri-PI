@@ -110,6 +110,16 @@ A span records where in a source the evidence is, as a tagged, versioned locator
 - Foundation-0 Stage 01 gains the storage for spaces (one personal row), concepts, aliases, claims, relations and inert grants, with creation through the Knowledge Service and CLI. It needs no model: importers still produce only sources and spans, and model-proposed candidates stay in the stage that owns distillation (KNOW-002–004).
 - The Stage Plan, PRD and Architecture text are **not** changed by this ADR. Recording the scope change there is a follow-up documentation task, after the owner accepts this ADR.
 
+### 9. Forgetting a concept or a claim (addition, 2026-12-26)
+
+**Chosen by the owner 2026-12-26** (decision card, "Forget those only about it"):
+
+- **A concept** goes with the concepts merged into it, all their aliases and relations, and every claim that is about nothing else. A claim that is also about something else stays with its words, loses its link, and is listed in the answer, so the owner can forget it too.
+- **A claim** goes with its relations. If it had replaced an older claim, that one is replaced by whatever replaced the forgotten one, or holds again.
+- Each row that goes leaves a tombstone for its deletion unit, so a restore treats it as it treats a forgotten text ([ADR 0014](0014-backup-restore-and-lasting-forgetting.md)).
+
+The other choices were to forget every claim that mentions the concept, which would take statements about others, and to keep every claim, which would leave the words behind.
+
 ## Consequences
 
 - The model can answer "what supports or opposes this, who said it, and was it superseded", which a tag-and-link vault cannot.

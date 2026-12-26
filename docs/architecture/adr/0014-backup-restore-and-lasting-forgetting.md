@@ -55,7 +55,7 @@ FOLDER/
 
 ### 2. The record
 
-The record lists the ID of everything ever forgotten, and when it was last written. IDs say nothing about what a thing was, and even so it is sealed.
+The record lists the ID of everything ever forgotten, and when it was last written. For a concept or a claim these are the deletion units of each row that went with it, so a restore takes the same rows, also from a backup in which they hung together differently (2026-12-26). IDs say nothing about what a thing was, and even so it is sealed.
 
 - The daemon writes it to every folder it knows, after each forget and at each start. What one folder's record lists reaches the others, and this home: if it still has something that a folder lists as forgotten, because it was restored without a record or because another home with the same key forgot it (§4), it forgets it too.
 - **A folder has a name of its own**, in its record. Two sticks used at the same place are two folders.
@@ -85,6 +85,7 @@ The record lists the ID of everything ever forgotten, and when it was last writt
 ### 4. What this does not promise
 
 - **A record that is only a little old cannot be told from a current one.** Suppose a folder was in a drawer when something was forgotten, and the computer is lost before it was connected again. Then nothing beside the backup knows. A restore therefore always says until when the folder was told, between which times an earlier restore that followed a record left it uncertain, and to forget such things again. After an earlier restore without a record, the restore and health say that.
+- **What stays may still name it** (2026-12-26). A concept takes with it only the claims that are about nothing else (owner's choice, [ADR 0017](0017-proposed-concept-layer-and-knowledge-spaces.md)). A claim about Anna and Bob stays with its words when Anna is forgotten, and so does a kept edit of Bob's page. The answer lists both, so the owner can forget them.
 - **Copies outside a managed restore are out of reach.** Someone with the spare key, an old backup and their own program can read what that backup holds (T01.15). So can someone who opens a hand-made copy of the home. To be rid of it for certain, destroy the old backups.
 - **An import can bring something back** if its chat was imported only after the backup was made: the restored home never knew that chat, so it does not recognise it as forgotten.
 - **A copy of a backup folder that was never used for a backup is not known, and not told anything.** A restore from it says until when it was. After such a restore the new home knows that folder, and not the one it was copied from.

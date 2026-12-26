@@ -31,7 +31,7 @@ Trusted kernel code inside `rikurid`. Stored rows are decoded defensively: an un
 
 ## Public contracts / interfaces
 
-`MIGRATIONS`; `EVENT_SCHEMA` (the schema version every appended event carries; `rikurid` checks it before commit, E1); `NewEvent`, `Event`, `EventType`, `EventStatus`, `LedgerError` (implements `rikuri_storage::StoreFailure`: a storage failure or corrupt row counts against the store's health, a refused event does not); `append`, `get`, `tail`, `after`, `by_task`, `task_counts`, `replay`; `IdempotencyKey`, `request_hash`, `check` → `IdempotencyCheck`, `record`, `IdempotencyRecord`, `record_mark` and `records_after` (the records written after a mark, oldest first, read by rowid; `rikurid` checks that a command wrote exactly its own record, E1); limits `MAX_METADATA_BYTES`, `MAX_METADATA_STRING`.
+`MIGRATIONS`; `EVENT_SCHEMA` (the schema version every appended event carries; `rikurid` checks it before commit, E1); `NewEvent`, `Event`, `EventType`, `EventStatus`, `LedgerError` (implements `rikuri_storage::StoreFailure`: a storage failure or corrupt row counts against the store's health, a refused event does not); `append`, `get`, `tail`, `after`, `of_types` (reads the whole ledger), `by_task`, `task_counts`, `replay`; `IdempotencyKey`, `request_hash`, `check` → `IdempotencyCheck`, `record`, `IdempotencyRecord`, `record_mark` and `records_after` (the records written after a mark, oldest first, read by rowid; `rikurid` checks that a command wrote exactly its own record, E1); limits `MAX_METADATA_BYTES`, `MAX_METADATA_STRING`.
 
 ## Allowed dependencies
 

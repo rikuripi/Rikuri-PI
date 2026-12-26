@@ -39,6 +39,8 @@ A Rikuri home is everything Rikuri holds for you: `~/.local/share/rikuri`, unles
 3. **Try it out** now and then: `rikurid restore --verify BACKUP SPARE`, where `BACKUP` is one of the `rikuri-…` directories in that folder and `SPARE` is the spare key file. It does a whole restore on the side, checks it and throws it away.
 4. **After losing the computer:** build Rikuri on the new one, connect the folder and the spare key, and run `rikurid restore BACKUP SPARE`. If you had more than one backup folder, the restore says what to do with the others. Then start `rikurid`. A restore never touches a home that is already there.
 
+To forget something: `rikuri content forget` for a chat, a note or a text, `rikuri concept forget` for a concept and `rikuri claim forget` for a claim. If you forget "Anna", claims that are only about Anna go too. A claim about Anna and Bob stays, and the answer lists it so that you can forget it as well. It cannot be undone.
+
 What you forget stays forgotten, in old backups too:
 
 - The file `forgotten.rikuri` in the backup folder lists what was forgotten, and a restore follows it. Keep it beside the backups. A copy of the folder knows only what was forgotten until it was made.

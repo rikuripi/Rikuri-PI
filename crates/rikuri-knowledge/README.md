@@ -1,6 +1,6 @@
 # rikuri-knowledge — Module Contract
 
-Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templates_v1.1.md#template-c--module-contract). Stage Plan item S01.14: the library and schema (first slice, 2026-12-10) and what the Knowledge Service in `rikurid` needs from them (second slice, 2026-12-22), and correcting a relation (third slice, 2026-12-23, schema version 2).
+Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templates_v1.1.md#template-c--module-contract). Stage Plan item S01.14: the library and schema (first slice, 2026-12-10) and what the Knowledge Service in `rikurid` needs from them (second slice, 2026-12-22), correcting a relation (third slice, 2026-12-23, schema version 2), and forgetting a concept or a claim (S01.10, 2026-12-26, schema version 3).
 
 ## Purpose
 
@@ -17,6 +17,7 @@ The concept layer of Rikuri's knowledge: spaces that own knowledge, concepts wit
 - Relations: creation with the starting vocabulary, stance only between claims in this slice, one edge once (in either direction for the mutual types `contradicts` and `related_to`), a person's own rows accepted at once, imported and derived rows proposed until a person reviews them; review (accept or reject, changeable, never erased); `relations_of`, which for a concept includes relations of concepts merged into it; `opposing_claims` (accepted `contradicts` only, both directions, with the relation).
 - Correction of a relation (`correct_relation`, `correction_of`): the relation is rejected and otherwise unchanged, and the person's version, accepted, is stored beside it with a `corrects` pointer to it. The schema holds the rules: same edge, a relation is corrected at most once, a corrected one stays rejected while its correction exists, only a person's row corrects, and the pointer never changes. To fix a correction, correct the correction.
 - Regeneration of derived relations by extractor (`regenerate_derived`): new edges proposed, existing edges in any state left alone, a rejected edge never reproposed, unreviewed rows of the same extractor that are no longer proposed removed, human, imported and reviewed rows never touched.
+- Forgetting (`to_forget`, `forget`): a concept goes with every concept merged into it, all their aliases and relations, and the claims whose subjects all go; a claim about something else too stays and only loses the link. A claim goes with its relations. A claim that was superseded by one that goes is superseded by what superseded that, or active again. By deletion unit, for what was forgotten elsewhere, exactly those rows go, with the relations that touch them (`units_here` says which are here). What is found first is what is deleted, so the caller can check and record it.
 - Lookups by label, concept, claim and edge use an index beyond the space (query-plan test), so their cost follows the answer and not the size of the space.
 - Privacy inheritance: a claim is at least as private as its subject concepts and a relation at least as private as its ends (PRD SEC-023); the class and an optional deletion unit are columns of every concept, claim and relation. Aliases and claim subjects follow the row they belong to.
 - An integrity read for the kernel (`audit`): every row of every space, decoded, with when and by whom each of a concept's aliases was added. It is the one read that takes no scope, because `rikurid`'s replay must also see rows no scope reaches. Its rows are never returned to a caller.
@@ -27,7 +28,7 @@ The concept layer of Rikuri's knowledge: spaces that own knowledge, concepts wit
 - The transaction boundary: every call runs inside the caller's `Store::write` or `Store::read`, so a refused or failed operation leaves nothing behind.
 - Who the caller is. The kernel authenticates the principal and builds the scope; this crate never accepts a scope built from caller-supplied space IDs.
 - Ledger events, idempotency keys and commands for these operations (`rikurid`), or their command line (`rikuri-cli`).
-- Sources, spans, content, search and embeddings (S01.01–S01.09), grants and sharing (S01.15, Stage 6), forgetting (S01.10–S01.11), concept domain tags, model-driven proposals.
+- Sources, spans, content, search and embeddings (S01.01–S01.09), grants and sharing (S01.15, Stage 6), who may forget, the record of it and the erasing of the database file (`rikurid`, `rikuri-storage`), concept domain tags, model-driven proposals.
 - Cross-space matching of any kind. Concepts are per space; there is no global concept table.
 
 ## Trust level / boundary
@@ -40,7 +41,7 @@ Trusted kernel code inside `rikurid`. Inputs are untrusted text: labels and clai
 
 ## Public contracts / interfaces
 
-`MIGRATIONS`; `SpaceScope`; `KnowledgeError` (implements `rikuri_storage::StoreFailure`: storage failures, ID-source failures and corrupt rows count against the store's health, refusals do not); wire enums `ConceptStatus`, `ClaimType`, `ClaimStatus`, `RelationType`, `RelationOrigin`, `RelationStatus`, `ReviewDecision`; `Node`; rows `Space`, `Concept`, `Alias`, `Claim`, `Relation`, `Correction`, `Opposing`, `Regeneration`, `AuditRow` (rows serialize to the JSON the daemon's reads return; a merged concept carries `status_before_merge`); inputs `NewConcept`, `NewClaim`, `NewRelation`; operations `create_personal_space`, `get_space`, `create_concept`, `get_concept`, `list_concepts`, `accept_concept`, `add_alias`, `aliases`, `find_concepts`, `merge_concepts`, `unmerge_concept`, `resolve_concept`, `create_claim`, `get_claim`, `list_claims`, `claims_about`, `supersede_claim`, `add_relation`, `get_relation`, `relations_of`, `review_relation`, `correct_relation`, `correction_of`, `opposing_claims`, `regenerate_derived`, `audit`; limits `MAX_LABEL_CHARS`, `MAX_CLAIM_CHARS`, `MAX_SPACE_NAME_CHARS`, `MAX_TAG_CHARS`, `MAX_PERMILLE`.
+`MIGRATIONS`; `SpaceScope`; `KnowledgeError` (implements `rikuri_storage::StoreFailure`: storage failures, ID-source failures and corrupt rows count against the store's health, refusals do not); wire enums `ConceptStatus`, `ClaimType`, `ClaimStatus`, `RelationType`, `RelationOrigin`, `RelationStatus`, `ReviewDecision`; `Node`; `Forget` (what to forget), `Forgetting` (what that takes and changes); rows `Space`, `Concept`, `Alias`, `Claim`, `Relation`, `Correction`, `Opposing`, `Regeneration`, `AuditRow` (rows serialize to the JSON the daemon's reads return; a merged concept carries `status_before_merge`); inputs `NewConcept`, `NewClaim`, `NewRelation`; operations `create_personal_space`, `get_space`, `create_concept`, `get_concept`, `list_concepts`, `accept_concept`, `add_alias`, `aliases`, `find_concepts`, `merge_concepts`, `unmerge_concept`, `resolve_concept`, `create_claim`, `get_claim`, `list_claims`, `claims_about`, `supersede_claim`, `add_relation`, `get_relation`, `relations_of`, `review_relation`, `correct_relation`, `correction_of`, `opposing_claims`, `regenerate_derived`, `to_forget`, `forget`, `units_here`, `audit`; limits `MAX_LABEL_CHARS`, `MAX_CLAIM_CHARS`, `MAX_SPACE_NAME_CHARS`, `MAX_TAG_CHARS`, `MAX_PERMILLE`.
 
 ## Allowed dependencies
 
@@ -53,9 +54,10 @@ Trusted kernel code inside `rikurid`. Inputs are untrusted text: labels and clai
 ## Known limits
 
 - A rejection belongs to the two concepts named in the row. If one of them is later merged, a rebuild that names the survivor instead proposes a new edge for review. Nothing is accepted without a person.
-- `rikurid` registers these migrations, so homes hold schema version 2 and any schema change is a new migration. A build that knows only version 1 refuses to open such a home.
+- `rikurid` registers these migrations, so homes hold schema version 3 and any schema change is a new migration. A build that knows only an earlier version refuses to open such a home.
 - A correction changes strength and period only. Another type or another end is another relation: reject one and create the other.
-- A corrected relation cannot be deleted while its correction exists (foreign key), so forgetting (S01.10) has to take the correction first.
+- A corrected relation cannot be deleted while its correction exists (foreign key), so a forget takes the correction first.
+- A relation cannot be forgotten by itself, and a claim that stays keeps its text, also where that names what was forgotten. `rikurid` lists those claims.
 - Accepting or merging a concept and superseding a claim do not record who did it here; `rikurid`'s ledger event does.
 - The `supersedes` relation is a statement; only `supersede_claim` makes a claim superseded.
 
@@ -87,6 +89,7 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 - Threat: a correction loses what it corrected, or both count. Control: the schema rules above. Tests: `a_corrected_guess_stays_crossed_out_beside_the_correction`, `correction_rules`, `the_schema_refuses_a_malformed_correction`.
 - Threat: derived knowledge is less private than its sources. Control: privacy inheritance checks. Test: `a_relation_is_at_least_as_private_as_its_endpoints`.
 - Threat: a merge or a supersession destroys history. Control: rows are never deleted by either; both are reversible or readable. Tests: `merge_is_reversible_redirects_and_deletes_nothing`, `relations_follow_a_merge_like_claims_do`, `a_long_chain_of_merges_still_resolves`, `supersession_keeps_the_old_claim_readable_with_its_period`.
+- Threat: a forget takes too much, or leaves something. Control: one rule, and foreign keys that refuse a row left pointing at one that is gone. Tests: `tests/forget.rs`, property `exactly_what_the_rule_says_goes`.
 - Threat: a corrupt or hand-edited row is trusted. Control: defensive decode. Tests: `a_corrupt_row_is_reported_as_corrupt_not_trusted`, `an_audit_reads_every_row_of_every_space`.
 
 ## Required tests
@@ -102,4 +105,4 @@ state / last_attempt / last_success / last_error / consecutive_failures / work_c
 
 ## Documentation / help entry points
 
-[ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md); Build Records: [schema](../../docs/build-records/2026-12-10-s01-14-concept-layer-schema.md), [Knowledge Service](../../docs/build-records/2026-12-22-s01-14-knowledge-service.md), [correcting a relation](../../docs/build-records/2026-12-23-s01-14-relation-correction.md).
+[ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md); Build Records: [schema](../../docs/build-records/2026-12-10-s01-14-concept-layer-schema.md), [Knowledge Service](../../docs/build-records/2026-12-22-s01-14-knowledge-service.md), [correcting a relation](../../docs/build-records/2026-12-23-s01-14-relation-correction.md), [forgetting](../../docs/build-records/2026-12-26-s01-10-forget-knowledge.md).
