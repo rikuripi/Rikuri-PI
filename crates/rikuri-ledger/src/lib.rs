@@ -92,5 +92,19 @@ CREATE TRIGGER idempotency_no_replace BEFORE INSERT ON idempotency
         // before every commit (E1, ADR 0005); without this index the count
         // reads every event row of the task
         sql: "CREATE INDEX events_by_task_type ON events (task_id, event_type);",
+    }, Migration {
+        version: 3,
+        name: "no hash of a name or a claim",
+        // these commands' hashes had the owner's words in them, which would
+        // confirm a guess after a forget; since then the kernel leaves them
+        // out (S01.10). The request is not stored, so there is nothing to
+        // hash again: a retry of one of these no longer matches.
+        sql: "
+DROP TRIGGER idempotency_no_update;
+UPDATE idempotency SET request_hash = 'removed'
+    WHERE command IN ('concept.create', 'concept.alias', 'claim.create');
+CREATE TRIGGER idempotency_no_update BEFORE UPDATE ON idempotency
+    BEGIN SELECT RAISE(ABORT, 'idempotency records are append-only'); END;
+",
     }],
 };

@@ -12,7 +12,7 @@ The append-only record of what happened, and the idempotency records that make a
 - Event validation: dotted lowercase type, a key for every consequential event, metadata of small scalars only (keys and strings ≤ 200 characters, ≤ 4096 bytes), existing `caused_by`, no duplicate event ID.
 - Idempotency: key format, command name (1–64 bytes of `a–z 0–9 . _ -`), request fingerprint (BLAKE3 of command + canonical parameters), `Fresh` / `Replay` / `Conflict` check, recording in the caller's transaction. A stored response is an object of small facts validated like metadata, because idempotency rows can never be deleted and content there could never be forgotten.
 - Reads: `get`, `tail` (oldest first), `after` (the events after a sequence number, oldest first, through the table's key; `rikurid` reads what a command appended from here, E1), `by_task`, `task_counts` (one task's events counted by type, through the `events_by_task_type` index, so the count does not read event rows; `rikurid`'s pre-commit candidate check, ADR 0005), `replay` (every event in `seq` order).
-- Migrations: version 1 (tables and triggers), version 2 (the `events_by_task_type` index on `(task_id, event_type)`, E1).
+- Migrations: version 1 (tables and triggers), version 2 (the `events_by_task_type` index on `(task_id, event_type)`, E1), version 3 (S01.10: takes the request hashes of `concept.create`, `concept.alias` and `claim.create` out of the records of earlier builds, once, since they would confirm a guess at the words; nothing else in a record changes).
 
 ## Must not own
 

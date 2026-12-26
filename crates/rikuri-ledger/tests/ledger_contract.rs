@@ -786,7 +786,7 @@ fn migration_2_adds_the_task_type_index_and_upgrades_a_version_1_store() -> Test
         Box::new(FixtureClock::fixed(T0_TIME)),
         &[&rikuri_ledger::MIGRATIONS],
     )?;
-    assert_eq!(store.schema_version("ledger")?, Some(2));
+    assert_eq!(store.schema_version("ledger")?, Some(3));
     let (index, counts) = store.read(|tx| {
         let index: i64 = tx
             .query_row(

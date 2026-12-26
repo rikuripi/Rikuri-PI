@@ -116,6 +116,7 @@ A span records where in a source the evidence is, as a tagged, versioned locator
 
 - **A concept** goes with the concepts merged into it, all their aliases and relations, and every claim that is about nothing else. A claim that is also about something else stays with its words, loses its link, and is listed in the answer, so the owner can forget it too.
 - **A claim** goes with its relations. If it had replaced an older claim, that one is replaced by whatever replaced the forgotten one, or holds again.
+- **In another home with the same key**, or a restored one, exactly the rows that went in the first one go. A claim that only the other home had stays, even if it was about nothing else (ADR 0014 §4).
 - Each row that goes leaves a tombstone for its deletion unit, so a restore treats it as it treats a forgotten text ([ADR 0014](0014-backup-restore-and-lasting-forgetting.md)).
 
 The other choices were to forget every claim that mentions the concept, which would take statements about others, and to keep every claim, which would leave the words behind.

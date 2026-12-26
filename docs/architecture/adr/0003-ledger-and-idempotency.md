@@ -52,6 +52,8 @@ Events and idempotency responses carry no content, so audit history does not bec
 
 Note 2026-10-10: `ledger` v2 adds one index, `events_by_task_type` on `(task_id, event_type)`, so `rikurid`'s pre-commit candidate check counts a task's events without reading them ([ADR 0005](0005-e1-transactional-state-evolution-for-kernel-transactions.md), clarification 2026-10-10). It is additive: no row is rewritten, and a version-1 store upgrades at open (`migration_2_adds_the_task_type_index_and_upgrades_a_version_1_store`).
 
+Note 2026-12-26: `ledger` v3 is the one exception to "records are never changed". The request hashes of `concept.create`, `concept.alias` and `claim.create` held the owner's words until then, and would confirm a guess at them after a forget (S01.10). It replaces these hashes, and nothing else, with the word `removed`. A retry of such a command from before the upgrade is refused as a conflict; it does nothing twice (`an_older_homes_hashes_of_the_words_are_gone_too`).
+
 ## Rollback or reversal path
 
 Before user data exists, change freely. Afterwards, ledger changes are additive migrations; existing rows are never rewritten.
