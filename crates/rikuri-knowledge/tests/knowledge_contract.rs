@@ -2017,7 +2017,7 @@ fn rows_whose_columns_disagree_are_reported_as_corrupt() {
 fn the_migration_is_recorded_and_reopening_is_a_no_op() {
     let w = world().unwrap();
     let v = w.store.read(|tx| tx.schema_version("knowledge")).unwrap();
-    assert_eq!(v, Some(2));
+    assert_eq!(v, Some(3));
     let c = concept(&w, &scope_of(&w, w.a), w.space_a, "kept", w.a);
     let path = w._dir.path().join("state/rikuri.db");
     let World { store, _dir, .. } = w;

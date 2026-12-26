@@ -34,7 +34,7 @@ const FIND_CONCEPTS: &str = "SELECT concept_id FROM concept WHERE space_id = ?1 
 
 /// The concept `?1` and everything merged into it, directly or not. CROSS
 /// JOIN keeps the walk outermost, so each step is an index lookup.
-const MERGE_TREE: &str = "WITH RECURSIVE tree(cid) AS (
+pub(crate) const MERGE_TREE: &str = "WITH RECURSIVE tree(cid) AS (
          SELECT ?1
          UNION
          SELECT c.concept_id FROM tree t CROSS JOIN concept c
@@ -46,13 +46,14 @@ const CLAIMS_ABOUT: &str = "SELECT DISTINCT cs.claim_id FROM tree CROSS JOIN cla
 
 /// Relation IDs touching a concept of the merge tree. UNION lists a relation
 /// with both ends in the tree once.
-const TOUCHING_CONCEPT: &str = "SELECT r.rel_id FROM tree CROSS JOIN rel r
+pub(crate) const TOUCHING_CONCEPT: &str = "SELECT r.rel_id FROM tree CROSS JOIN rel r
          WHERE r.space_id = ?2 AND r.from_concept_id = tree.cid
      UNION
      SELECT r.rel_id FROM tree CROSS JOIN rel r
          WHERE r.space_id = ?2 AND r.to_concept_id = tree.cid";
 
-const TOUCHING_CLAIM: &str = "SELECT rel_id FROM rel WHERE space_id = ?2 AND from_claim_id = ?1
+pub(crate) const TOUCHING_CLAIM: &str =
+    "SELECT rel_id FROM rel WHERE space_id = ?2 AND from_claim_id = ?1
      UNION
      SELECT rel_id FROM rel WHERE space_id = ?2 AND to_claim_id = ?1";
 
@@ -93,7 +94,7 @@ fn opposing_sql() -> String {
 
 // ------------------------------------------------------------ decoding
 
-fn parse<T>(what: &str, text: &str) -> Result<T, KnowledgeError>
+pub(crate) fn parse<T>(what: &str, text: &str) -> Result<T, KnowledgeError>
 where
     T: FromStr,
     T::Err: Display,
@@ -306,7 +307,11 @@ fn concept_in_scope(
     Ok(None)
 }
 
-fn need_concept(tx: &Tx<'_>, scope: &SpaceScope, id: ConceptId) -> Result<Concept, KnowledgeError> {
+pub(crate) fn need_concept(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    id: ConceptId,
+) -> Result<Concept, KnowledgeError> {
     concept_in_scope(tx, scope, id)?.ok_or(KnowledgeError::NotFound { kind: "concept" })
 }
 
@@ -593,6 +598,10 @@ pub fn unmerge_concept(
             "this concept is not merged".into(),
         ));
     }
+    unmerge(tx, from)
+}
+
+pub(crate) fn unmerge(tx: &Tx<'_>, from: ConceptId) -> Result<(), KnowledgeError> {
     tx.execute(
         "UPDATE concept SET status = premerge_status, merged_into = NULL, premerge_status = NULL
          WHERE concept_id = ?1",
@@ -694,7 +703,11 @@ fn claim_in_scope(
     Ok(None)
 }
 
-fn need_claim(tx: &Tx<'_>, scope: &SpaceScope, id: ClaimId) -> Result<Claim, KnowledgeError> {
+pub(crate) fn need_claim(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    id: ClaimId,
+) -> Result<Claim, KnowledgeError> {
     claim_in_scope(tx, scope, id)?.ok_or(KnowledgeError::NotFound { kind: "claim" })
 }
 
@@ -1250,7 +1263,7 @@ pub fn review_relation(
     set_review(tx, now, rel, target, reviewer)
 }
 
-fn need_relation(
+pub(crate) fn need_relation(
     tx: &Tx<'_>,
     scope: &SpaceScope,
     id: RelationId,
@@ -1570,6 +1583,10 @@ mod query_plans {
             (relations_of_sql(claim), "rel_to_claim"),
             (opposing_sql(), "rel_from_claim"),
             (opposing_sql(), "rel_to_claim"),
+            (
+                crate::forget::SUPERSEDED_BY.to_owned(),
+                "claim_superseded_by",
+            ),
         ] {
             let plan = store
                 .read(|tx| -> Result<Vec<String>, KnowledgeError> {

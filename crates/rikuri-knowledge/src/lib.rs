@@ -8,11 +8,13 @@
 //! `README.md` for the Module Contract.
 
 mod error;
+mod forget;
 mod model;
 mod ops;
 mod scope;
 
 pub use error::KnowledgeError;
+pub use forget::{Forget, Forgetting, forget, to_forget, units_here};
 pub use model::*;
 pub use ops::*;
 pub use scope::SpaceScope;
@@ -301,5 +303,11 @@ CREATE TRIGGER rel_no_replace BEFORE INSERT ON rel
           AND COALESCE(to_claim_id, '') = COALESCE(NEW.from_claim_id, '')))
     BEGIN SELECT RAISE(ABORT, 'this relation already exists'); END;
 ",
+    }, Migration {
+        version: 3,
+        name: "find what a claim superseded",
+        // Forgetting a claim looks for the claims it superseded, and SQLite
+        // does too for each deleted row, to keep the reference whole.
+        sql: "CREATE INDEX claim_superseded_by ON claim (space_id, superseded_by);",
     }],
 };
