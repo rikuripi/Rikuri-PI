@@ -186,11 +186,18 @@ fn listed(folders: &[KnownFolder]) -> String {
     folders.iter().map(line).collect()
 }
 
+/// The path without links, as the home knows its folders, also if the last
+/// part of it is gone: then the part that is there tells.
+fn real_path(path: &Path) -> PathBuf {
+    let full = std::path::absolute(path).unwrap_or_else(|_| path.into());
+    let there = |a: &Path| Some(a.canonicalize().ok()?.join(full.strip_prefix(a).ok()?));
+    full.ancestors().find_map(there).unwrap_or(full)
+}
+
 fn drop_folder(home: &Path, folder: &Path) -> Result<String, String> {
     drop(keys::open_stopped(home)?);
     let id = folder.to_str().and_then(|s| s.parse().ok());
-    // gone, it has no other name than the one that was given
-    let real = folder.canonicalize().unwrap_or_else(|_| folder.into());
+    let real = real_path(folder);
     let dropped = open(home)?
         .drop_backups(id, &[folder, &real])
         .map_err(|e| e.to_string())?;
