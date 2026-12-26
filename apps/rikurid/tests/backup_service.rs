@@ -611,6 +611,40 @@ fn a_folder_that_was_away_is_told_later() {
     assert_eq!(component(&open(&w.home()))["state"], "healthy");
 }
 
+/// A folder that is gone is dropped by the path it was used with, also if a
+/// part of that path is a link (as `/tmp` is on macOS) or it is a relative one.
+#[test]
+fn a_folder_that_is_gone_is_dropped_by_any_path_to_it() {
+    for relative in [false, true] {
+        let w = world();
+        drop(open(&w.home()));
+        let link = w.dir.path().join("link");
+        std::os::unix::fs::symlink(w.dir.path(), &link).unwrap();
+        let path = link.join("stick");
+        w.good(&["backup", path.to_str().unwrap()]);
+        fs::remove_dir_all(w.folder()).unwrap();
+        if relative {
+            let out = Command::new(env!("CARGO_BIN_EXE_rikurid"))
+                .current_dir(w.dir.path())
+                .args(["--home", w.home().to_str().unwrap()])
+                .args(["backup", "--drop", "stick"])
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+        } else {
+            w.refused(
+                &["backup", "--drop", link.join("other").to_str().unwrap()],
+                "is not a folder this",
+            );
+            w.good(&["backup", "--drop", path.to_str().unwrap()]);
+        }
+        w.refused(
+            &["backup", "--drop", path.to_str().unwrap()],
+            "is not a folder this",
+        );
+    }
+}
+
 /// A restored home learns what the folder knows, and passes it on to others.
 #[test]
 fn one_folder_learns_from_another() {
