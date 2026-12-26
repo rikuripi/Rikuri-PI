@@ -18,7 +18,8 @@ mod idempotency;
 
 pub use event::{
     EVENT_SCHEMA, Event, EventStatus, EventType, LedgerError, MAX_METADATA_BYTES,
-    MAX_METADATA_STRING, NewEvent, after, append, by_task, get, replay, tail, task_counts,
+    MAX_METADATA_STRING, NewEvent, after, append, by_task, get, of_types, replay, tail,
+    task_counts,
 };
 pub use idempotency::{
     IdempotencyCheck, IdempotencyKey, IdempotencyRecord, check, record, record_mark, records_after,

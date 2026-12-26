@@ -36,6 +36,7 @@ use crate::health::{self, ComponentHealth, ConsistencyReport};
 
 pub(crate) mod backup;
 pub(crate) mod content;
+pub(crate) mod forget;
 pub(crate) mod imports;
 pub(crate) mod knowledge;
 pub(crate) mod projection;
@@ -44,6 +45,7 @@ mod search;
 pub(crate) mod sources;
 pub use content::{blob_dir, master_key_path};
 use knowledge::Write;
+use rikuri_knowledge::Forget;
 
 /// Idempotency is always enforced in real use. Only the T00.08 regression
 /// (which must show the crash gate fails without it) turns it off.
@@ -499,6 +501,14 @@ impl Kernel {
                     concept: p.concept_id,
                 })
             }),
+            command::CONCEPT_FORGET => {
+                let p: command::ConceptRef = params(req)?;
+                self.forget_knowledge(req, Forget::Concept(p.concept_id))
+            }
+            command::CLAIM_FORGET => {
+                let p: command::ClaimRef = params(req)?;
+                self.forget_knowledge(req, Forget::Claim(p.claim_id))
+            }
             command::CLAIM_CREATE => self.write(req, knowledge::claim),
             command::CLAIM_SUPERSEDE => self.write(req, |p: command::ClaimSupersede| Ok(p.into())),
             command::RELATION_CREATE => self.write(req, knowledge::relation),
@@ -912,8 +922,18 @@ impl Kernel {
             ..done
         };
         at(CrashPoint::AfterCommit, done)?;
-        if let Asked::Content(_, content::Write::Forget { unit }) = asked {
-            self.search.forget(*unit);
+        let forgot = match asked {
+            Asked::Content(_, content::Write::Forget { unit }) => {
+                self.search.forget(*unit);
+                true
+            }
+            Asked::Knowledge(Write::Forget(_)) => {
+                self.search.forget_all();
+                true
+            }
+            _ => false,
+        };
+        if forgot {
             self.purge_content();
             self.tell_backups();
         }

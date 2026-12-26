@@ -14,8 +14,8 @@ use rikuri_domain::{
     Timestamp,
 };
 use rikuri_knowledge::{
-    self as knowledge, ClaimType, ConceptStatus, Correction, KnowledgeError, NewClaim, NewConcept,
-    NewRelation, Node, RelationOrigin, RelationType, ReviewDecision, SpaceScope,
+    self as knowledge, ClaimType, ConceptStatus, Correction, Forget, KnowledgeError, NewClaim,
+    NewConcept, NewRelation, Node, RelationOrigin, RelationType, ReviewDecision, SpaceScope,
 };
 use rikuri_ledger::{IdempotencyKey, IdempotencyRecord, NewEvent};
 use rikuri_storage::Tx;
@@ -93,6 +93,7 @@ pub(crate) enum Write {
         valid_from: Change<Timestamp>,
         valid_to: Change<Timestamp>,
     },
+    Forget(Forget),
 }
 
 /// What a correction does to one value.
@@ -412,6 +413,9 @@ impl Kernel {
         let swapped = super::plant::swapped();
         #[cfg(test)]
         let w = swapped.as_ref().unwrap_or(w);
+        if let Write::Forget(what) = w {
+            return self.plan_forget(tx, now, key, what);
+        }
         let (owner, scope) = owner_scope(tx)?;
         let ids = self.ids.as_ref();
         let event = |kind: &str| self.new_event(kind, owner, key);
@@ -428,8 +432,8 @@ impl Kernel {
         }
         let space_id = personal_space(&scope)?;
         let (result, e) = match w {
-            Write::CreateSpace { .. } => {
-                return Err(ApiError::new(ErrorCode::Internal, "space.create fell through").into());
+            Write::CreateSpace { .. } | Write::Forget(_) => {
+                return Err(ApiError::new(ErrorCode::Internal, "handled above").into());
             }
             Write::CreateConcept {
                 label,

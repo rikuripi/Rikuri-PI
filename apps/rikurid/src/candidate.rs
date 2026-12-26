@@ -32,7 +32,7 @@ mod spec;
 
 pub(crate) use content::{Before as ContentBefore, check as check_content, content_failure};
 pub(crate) use imports::{Before as ImportBefore, check as check_import};
-pub(crate) use knowledge::{Before, Done, check as check_knowledge, knowledge_failure};
+pub(crate) use knowledge::{Before, Done, check as check_knowledge, knowledge_failure, scope};
 pub(crate) use projection::{Before as ProjectionBefore, check as check_projection};
 pub(crate) use projects::{Before as ProjectsBefore, check as check_projects};
 pub(crate) use sources::{Before as SourceBefore, check as check_sources, source_failure};

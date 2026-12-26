@@ -867,9 +867,12 @@ fn lifecycle(send: &mut dyn FnMut(Request) -> Value) {
         command::CLAIM_SUPERSEDE,
         json!({"old_claim_id": x, "new_claim_id": y}),
     );
+    // y stays while the concept is not all it is about; x holds again
+    go(command::CONCEPT_FORGET, json!({"concept_id": a}));
+    go(command::CLAIM_FORGET, json!({"claim_id": y}));
 }
 
-const WRITES: [&str; 11] = [
+const WRITES: [&str; 13] = [
     command::SPACE_CREATE,
     command::CONCEPT_CREATE,
     command::CONCEPT_ACCEPT,
@@ -881,6 +884,8 @@ const WRITES: [&str; 11] = [
     command::RELATION_CREATE,
     command::RELATION_REVIEW,
     command::RELATION_CORRECT,
+    command::CONCEPT_FORGET,
+    command::CLAIM_FORGET,
 ];
 
 /// The crash points sit where Test Strategy §5 puts them for these commands
@@ -984,9 +989,10 @@ proptest! {
             let cmd = WRITES[op.kind];
             let params = (|| Some(match cmd {
                 command::CONCEPT_CREATE => json!({"label": format!("c{}", op.a), "candidate": op.b % 2 == 0}),
-                command::CONCEPT_ACCEPT | command::CONCEPT_UNMERGE => json!({"concept_id": pick("concept_id", op.a)?}),
+                command::CONCEPT_ACCEPT | command::CONCEPT_UNMERGE | command::CONCEPT_FORGET => json!({"concept_id": pick("concept_id", op.a)?}),
                 command::CONCEPT_ALIAS => json!({"concept_id": pick("concept_id", op.a)?, "alias": format!("n{}", op.b)}),
                 command::CONCEPT_MERGE => json!({"from": pick("concept_id", op.a)?, "into": pick("concept_id", op.b)?}),
+                command::CLAIM_FORGET => json!({"claim_id": pick("claim_id", op.a)?}),
                 command::CLAIM_CREATE => json!({"text": "t", "claim_type": "fact",
                     "subjects": [pick("concept_id", op.a)?, pick("concept_id", op.b)?]}),
                 command::CLAIM_SUPERSEDE => json!({"old_claim_id": pick("claim_id", op.a)?, "new_claim_id": pick("claim_id", op.b)?}),
@@ -1007,6 +1013,16 @@ proptest! {
             }
             prop_assert!(matches!(code(&r), "ok" | "invalid_state" | "invalid_request"), "{:?}", r);
             let Some(result) = r.result.clone() else { continue };
+            if matches!(cmd, command::CONCEPT_FORGET | command::CLAIM_FORGET) {
+                prop_assert_eq!(&result["erased"], true);
+                // the rest of the run is about what is still there
+                for (id, show) in [("concept_id", command::CONCEPT_SHOW),
+                    ("claim_id", command::CLAIM_SHOW), ("relation_id", command::RELATION_SHOW)] {
+                    if let Some(rows) = made.get_mut(id) {
+                        rows.retain(|v| code(&k.handle(&Request::new(show, json!({id: v})))) == "ok");
+                    }
+                }
+            }
             if op.resend {
                 let again = k.handle(&req);
                 prop_assert!(again.replayed && again.result == r.result);
@@ -1038,12 +1054,175 @@ proptest! {
     }
 }
 
+// ------------------------------------------------------------- forgetting
+
+/// OB1's rule: what is only about a forgotten concept goes with it; what is
+/// about something else too stays, loses the link, and is listed.
+#[test]
+fn a_forgotten_concept_takes_only_what_is_about_nothing_else() {
+    let w = world();
+    let (anna, bob, old) = (w.concept("Anna"), w.concept("Bob"), w.concept("Annie"));
+    w.done(
+        command::CONCEPT_ALIAS,
+        json!({"concept_id": anna, "alias": "Anneke"}),
+    );
+    w.done(command::CONCEPT_MERGE, json!({"from": old, "into": anna}));
+    let own = w.claim("Anna is ill.", &[&anna]);
+    let merged = w.claim("Annie sings.", &[&old, &anna]);
+    let shared = w.claim("Anna knows Bob.", &[&anna, &bob]);
+    let bobs = w.claim("Bob is well.", &[&bob]);
+    let link = w.relation("related_to", &anna, &bob);
+    let against = w.relation("contradicts", &own, &bobs);
+
+    let key = "forget-anna-01";
+    let forget = Request::new(command::CONCEPT_FORGET, json!({"concept_id": anna}))
+        .with_idempotency_key(key);
+    let done = ok(w.k.handle(&forget));
+    assert_eq!(done["concept_id"], anna);
+    let counts = json!([
+        done["concepts"],
+        done["claims"],
+        done["relations"],
+        done["edits_forgotten"]
+    ]);
+    assert_eq!(counts, json!([2, 2, 2, 0]));
+    assert_eq!(done["erased"], true, "{done}");
+    assert_eq!(done["claims_left"]["count"], 1, "{done}");
+    assert!(
+        done["claims_left"]
+            .to_string()
+            .contains(shared.as_str().unwrap())
+    );
+    for absent in ["claims_active_again", "edits_left"] {
+        assert_eq!(done[absent], Value::Null);
+    }
+
+    for (cmd, id, v) in [
+        (command::CONCEPT_SHOW, "concept_id", &anna),
+        (command::CONCEPT_SHOW, "concept_id", &old),
+        (command::CLAIM_SHOW, "claim_id", &own),
+        (command::CLAIM_SHOW, "claim_id", &merged),
+        (command::RELATION_SHOW, "relation_id", &link),
+        (command::RELATION_SHOW, "relation_id", &against),
+    ] {
+        let r = w.k.handle(&Request::new(cmd, json!({id: v})));
+        assert_eq!(code(&r), "not_found", "{v}");
+    }
+    let left = w.read(command::CLAIM_SHOW, json!({"claim_id": shared}));
+    assert_eq!(left["claim"]["subjects"], json!([bob]));
+    assert_eq!(left["claim"]["text"], "Anna knows Bob.");
+    w.read(command::CLAIM_SHOW, json!({"claim_id": bobs}));
+    w.clean();
+
+    // a retry says the same, and what the owner has done since
+    let again = w.k.handle(&forget);
+    assert!(again.replayed);
+    assert_eq!(again.result.as_ref(), Some(&done));
+    w.done(command::CLAIM_FORGET, json!({"claim_id": shared}));
+    let again = ok(w.k.handle(&forget));
+    assert_eq!(again["claims_left"]["count"], 0, "{again}");
+    let gone = w.write(command::CONCEPT_FORGET, json!({"concept_id": anna}));
+    assert_eq!(code(&gone), "not_found");
+    w.clean();
+}
+
+/// Not in the database, its log, or anything else in the home.
+#[test]
+fn no_file_holds_the_forgotten_words() {
+    let w = world();
+    let home = w._dir.path().join("home");
+    let a = w.concept("Zanzibarina");
+    w.done(
+        command::CONCEPT_ALIAS,
+        json!({"concept_id": a, "alias": "Quagmirella"}),
+    );
+    w.claim("Xylophonist by trade.", &[&a]);
+    let c = w.claim("Wintergreenish mood.", &[]);
+    let words = [
+        "Zanzibarina",
+        "Quagmirella",
+        "Xylophonist",
+        "Wintergreenish",
+    ];
+    let held = |home: &Path| -> Vec<String> {
+        let (mut found, mut dirs) = (vec![], vec![home.to_path_buf()]);
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    dirs.push(path);
+                    continue;
+                }
+                let bytes = std::fs::read(&path).unwrap_or_default();
+                for word in words {
+                    if bytes.windows(word.len()).any(|b| b == word.as_bytes()) {
+                        found.push(format!("{word} in {}", path.display()));
+                    }
+                }
+            }
+        }
+        found
+    };
+    assert!(!held(&home).is_empty());
+    w.done(command::CONCEPT_FORGET, json!({"concept_id": a}));
+    let done = w.done(command::CLAIM_FORGET, json!({"claim_id": c}));
+    assert_eq!(done["erased"], true, "{done}");
+    assert_eq!(held(&home), Vec::<String>::new());
+    w.clean();
+}
+
+/// A claim that had been replaced by the forgotten one holds again, or is
+/// replaced by what replaced that.
+#[test]
+fn a_forgotten_claim_leaves_what_it_replaced() {
+    let w = world();
+    let claims: Vec<Value> = (0..3).map(|i| w.claim(&format!("v{i}"), &[])).collect();
+    for i in 0..2 {
+        w.done(
+            command::CLAIM_SUPERSEDE,
+            json!({"old_claim_id": claims[i], "new_claim_id": claims[i + 1]}),
+        );
+    }
+    let show = |c: &Value| w.read(command::CLAIM_SHOW, json!({"claim_id": c}))["claim"].clone();
+    let done = w.done(command::CLAIM_FORGET, json!({"claim_id": claims[1]}));
+    assert_eq!(done["claims_active_again"], Value::Null, "{done}");
+    assert_eq!(show(&claims[0])["superseded_by"], claims[2]);
+    w.clean();
+    let done = w.done(command::CLAIM_FORGET, json!({"claim_id": claims[2]}));
+    assert_eq!(done["claims_active_again"]["count"], 1, "{done}");
+    assert_eq!(show(&claims[0])["status"], "active");
+    assert_eq!(show(&claims[0])["superseded_by"], Value::Null);
+    w.clean();
+}
+
+/// Forgetting a merged concept leaves what it was merged into.
+#[test]
+fn a_forgotten_merged_concept_leaves_the_survivor() {
+    let w = world();
+    let (a, b) = (w.concept("a"), w.concept("b"));
+    let about = w.claim("x", &[&a]);
+    w.done(command::CONCEPT_MERGE, json!({"from": a, "into": b}));
+    let done = w.done(command::CONCEPT_FORGET, json!({"concept_id": a}));
+    assert_eq!((&done["concepts"], &done["claims"]), (&json!(1), &json!(1)));
+    w.read(command::CONCEPT_SHOW, json!({"concept_id": b}));
+    let r = w.k.handle(&Request::new(
+        command::CLAIM_SHOW,
+        json!({"claim_id": about}),
+    ));
+    assert_eq!(code(&r), "not_found");
+    w.clean();
+}
+
 // ------------------------------------------------- state against history
 
 /// Changes the store behind the kernel's back, then replays.
 fn tampered(sql: &str) -> (World, Vec<String>) {
+    tampered_after(lifecycle_in, sql)
+}
+
+fn tampered_after(life: fn(&World), sql: &str) -> (World, Vec<String>) {
     let w = world();
-    lifecycle_in(&w);
+    life(&w);
     w.clean();
     w.k.store()
         .write(|tx| -> Result<(), StorageError> { Ok(tx.execute_batch(sql)?) })
@@ -1249,7 +1428,8 @@ fn the_replay_finds_events_that_cannot_have_happened() {
         ("relation.corrected", &by_itself, "{}"),
         ("relation.corrected", &by_a_concept, "{}"),
         ("relation.corrected", &live, "{}"),
-        ("concept.forgotten", &accepted, "{}"),
+        // no such event
+        ("concept.vanished", &accepted, "{}"),
         ("claim.created", &"'[]'".to_owned(), "{}"),
         // an ID of another kind, no space
         ("claim.created", &ghost, "{}"),
@@ -1268,6 +1448,95 @@ fn the_replay_finds_events_that_cannot_have_happened() {
         assert!(
             problems.iter().any(|p| p.contains("does not follow")),
             "{kind}: {problems:?}"
+        );
+    }
+}
+
+/// A concept with a merged one, a claim only about it, one about another
+/// concept too, a relation to that other one; and a claim replaced by the
+/// one that is only about it. Then the concept is forgotten.
+fn forgetting_in(w: &World) {
+    let (a, b, c) = (w.concept("a"), w.concept("b"), w.concept("c"));
+    w.done(command::CONCEPT_MERGE, json!({"from": b, "into": a}));
+    let (own, _) = (w.claim("own", &[&a]), w.claim("both", &[&a, &c]));
+    let older = w.claim("older", &[&c]);
+    w.done(
+        command::CLAIM_SUPERSEDE,
+        json!({"old_claim_id": older, "new_claim_id": own}),
+    );
+    w.relation("related_to", &a, &c);
+    w.done(command::CONCEPT_FORGET, json!({"concept_id": a}));
+}
+
+/// The replay takes nothing a forget's event says for granted.
+#[test]
+fn the_replay_finds_a_forget_that_does_not_add_up() {
+    let event = |set: &str| {
+        format!(
+            "DROP TRIGGER events_no_update;
+             UPDATE events SET {set} WHERE event_type = 'concept.forgotten'"
+        )
+    };
+    let (_, problems) = tampered_after(forgetting_in, &event("status = status"));
+    assert!(problems.is_empty(), "{problems:?}");
+    let ghost = "concept_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    for (set, expected) in [
+        // a row that never was, or one less than went
+        (
+            format!("subject_ids = json_insert(subject_ids, '$[#]', '{ghost}')"),
+            "does not follow",
+        ),
+        (
+            "subject_ids = json_remove(subject_ids, '$[1]'),
+             result_refs = json_remove(result_refs, '$[1]')"
+                .to_owned(),
+            "which does not exist",
+        ),
+        // the one asked for is not a concept
+        (
+            "subject_ids = json_array(json_extract(subject_ids, '$[#-1]'))".to_owned(),
+            "does not follow",
+        ),
+        // as if nothing that stayed was changed
+        ("input_refs = '[]'".to_owned(), "in: "),
+        // as if it was changed in another way
+        (
+            r#"metadata = json_set(metadata, '$.unlinked', 0)"#.to_owned(),
+            "does not follow",
+        ),
+        (
+            r#"metadata = json_set(metadata, '$.unlinked', 2)"#.to_owned(),
+            "does not follow",
+        ),
+        (
+            "input_refs = json_insert(input_refs, '$[#]', json_extract(input_refs, '$[#-1]'))"
+                .to_owned(),
+            "does not follow",
+        ),
+        // fewer units than rows, or one twice
+        (
+            "result_refs = json_remove(result_refs, '$[0]')".to_owned(),
+            "does not follow",
+        ),
+        (
+            "result_refs = json_set(result_refs, '$[0]', json_extract(result_refs, '$[1]'))"
+                .to_owned(),
+            "does not follow",
+        ),
+        (
+            "metadata = json_remove(metadata, '$.space_id')".to_owned(),
+            "does not follow",
+        ),
+        (
+            "event_type = 'claim.forgotten'".to_owned(),
+            "does not follow",
+        ),
+    ] {
+        let (_, problems) = tampered_after(forgetting_in, &event(&set));
+        assert!(!problems.is_empty(), "{set}");
+        assert!(
+            problems.iter().any(|p| p.contains(expected)),
+            "{set}: {problems:?}"
         );
     }
 }
@@ -1295,7 +1564,7 @@ fn an_older_home_gains_the_tables_and_stays_healthy() {
     drop(k);
     let k = open_with(&home, Box::new(NoCrash));
     let state = ok(k.handle(&Request::new(command::STATE_SHOW, json!({}))));
-    assert_eq!(state["schema"]["knowledge"], 2, "{state}");
+    assert_eq!(state["schema"]["knowledge"], 3, "{state}");
     assert_eq!(state["tasks"][0]["title"], "t");
     lifecycle(&mut |req| ok(k.handle(&req)));
     let health = ok(k.handle(&Request::new(command::SYSTEM_HEALTH, json!({}))));

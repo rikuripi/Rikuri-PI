@@ -535,9 +535,26 @@ impl Folder {
         Ok(left.into_iter().collect())
     }
 
+    /// The files with words of one of `gone`, as far as the manifest says what
+    /// is on a page of ours: also those of other pages, which name what they
+    /// are linked to. A manifest that cannot be read is named itself. A build
+    /// without those records, and [`Folder::clear`] after it, leave none but
+    /// those the build had to leave as they were.
+    pub fn showing(&self, gone: &BTreeSet<AnyId>) -> Result<Vec<String>, ProjectionError> {
+        let (manifest, lost) = self.manifest()?;
+        let manifest = manifest.unwrap_or_default();
+        let shows = |b: &Base| b.sources.iter().any(|s| gone.contains(s));
+        let pages = manifest.pages.into_iter();
+        let pages = pages.filter(|(_, texts)| texts.iter().any(shows));
+        let aside = manifest.aside.into_iter().filter(|(_, a)| shows(&a.base));
+        let aside = aside.map(|(name, _)| format!("../{WORK}/{name}"));
+        let lost = lost.then(|| format!("../{MANIFEST}"));
+        Ok(pages.map(|(p, _)| p).chain(aside).chain(lost).collect())
+    }
+
     /// The files that may still hold the words of one of `gone`: those that
-    /// are not as Rikuri wrote them and have its ID in them or in their name,
-    /// as its page did, those that cannot be read, and what was moved aside
+    /// are not as Rikuri wrote them and have its ID in them or the end of it
+    /// in their name or in a link, as its page or a link to it did, those that cannot be read, and what was moved aside
     /// and changed since if nothing says what it was. Folders somebody made
     /// among the pages are looked through too, hidden files and links are not.
     pub fn left(&self, gone: &BTreeSet<AnyId>) -> Result<Vec<String>, ProjectionError> {
@@ -941,12 +958,17 @@ impl Traces {
 
     fn are_in(&self, path: &str, bytes: &[u8]) -> bool {
         let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
-        let any = |bytes: &[u8], of: &HashSet<String>| {
+        let words = |bytes: &'_ [u8], is_it: &dyn Fn(&str) -> bool| {
             let mut words = bytes.split(|b| !word(b));
-            words.any(|w| std::str::from_utf8(w).is_ok_and(|w| of.contains(w)))
+            words.any(|w| std::str::from_utf8(w).is_ok_and(is_it))
+        };
+        // a link names the page's file, with `%20` before the tag
+        let is_tag = |w: &str| {
+            let after_space = w.strip_prefix("20").unwrap_or(w);
+            self.tags.contains(w) || self.tags.contains(after_space)
         };
         let name = path.rsplit('/').next().unwrap_or(path);
-        any(name.as_bytes(), &self.tags) || any(bytes, &self.ids)
+        words(name.as_bytes(), &is_tag) || words(bytes, &|w| self.ids.contains(w) || is_tag(w))
     }
 }
 

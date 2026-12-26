@@ -191,7 +191,7 @@ pub(crate) fn check(
 
 /// Checks that a unit's key is gone, and that its row and its items say so.
 /// How many items it has.
-fn forgotten(
+pub(super) fn forgotten(
     tx: &Tx<'_>,
     was: &UnitRow,
     items: &[ItemRow],

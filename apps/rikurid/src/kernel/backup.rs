@@ -19,7 +19,7 @@ use rikuri_domain::{BackupFolderId, BackupId, ContentId, DeletionUnitId, Timesta
 use rikuri_storage::Tx;
 use serde_json::{Value, json};
 
-use super::{Kernel, migrations};
+use super::{Fail, Kernel, migrations};
 use crate::health::{ComponentHealth, HealthState};
 
 const DAY_CHARS: usize = "2026-12-25".len();
@@ -139,14 +139,31 @@ fn behind(tx: &Tx<'_>, content: &ContentStore) -> Result<Vec<KnownFolder>, Backu
 }
 
 /// What is known to be forgotten elsewhere, and was not here.
-fn still_here(tx: &Tx<'_>) -> Result<Vec<DeletionUnitId>, BackupError> {
-    let mut here = vec![];
+struct StillHere {
+    texts: Vec<DeletionUnitId>,
+    /// The units of concepts, claims and relations.
+    rows: BTreeSet<DeletionUnitId>,
+}
+
+fn still_here(tx: &Tx<'_>) -> Result<StillHere, BackupError> {
+    let mut texts = vec![];
+    let mut unknown = BTreeSet::new();
     for unit in rikuri_backup::forgotten_elsewhere(tx)? {
-        if rikuri_content::unit(tx, unit)?.is_some_and(|u| u.forgotten_at.is_none()) {
-            here.push(unit);
+        match rikuri_content::unit(tx, unit)? {
+            Some(u) if u.forgotten_at.is_none() => texts.push(unit),
+            Some(_) => {}
+            None => {
+                unknown.insert(unit);
+            }
         }
     }
-    Ok(here)
+    let rows = match crate::candidate::scope(tx)? {
+        // it reads every row, so not without need
+        Some(scope) if !unknown.is_empty() => rikuri_knowledge::units_here(tx, &scope, &unknown)
+            .map_err(crate::candidate::knowledge_failure)?,
+        _ => BTreeSet::new(),
+    };
+    Ok(StillHere { texts, rows })
 }
 
 impl Kernel {
@@ -462,7 +479,7 @@ impl Kernel {
             .map_err(|_| self.no_content().to_string())?;
         let mut done = 0;
         let here = self.store.read(still_here).map_err(|e| e.to_string())?;
-        for unit in here {
+        for unit in here.texts {
             // asked again: forgetting a chat also forgets edits of its page
             let row = self
                 .store
@@ -479,12 +496,21 @@ impl Kernel {
             }
             done += 1;
         }
+        if !here.rows.is_empty() {
+            step().map_err(|e| e.to_string())?;
+            let rows = here.rows.len();
+            self.forget_units(here.rows).map_err(|e| match e {
+                Fail::Api(e) => e.message,
+                Fail::Crashed(c) => format!("stopped at {}", c.point),
+            })?;
+            done += rows;
+        }
         let waiting = self
             .store
             .read(|tx| content.pending_purge(tx))
             .map_err(|e| e.to_string())?;
         match waiting.first() {
-            Some(unit) => Err(format!("the key of {unit} could not be erased")),
+            Some(unit) => Err(format!("{unit} could not be erased")),
             None => Ok(done),
         }
     }
@@ -559,7 +585,10 @@ impl Kernel {
                 folders: rikuri_backup::folders(tx)?,
                 behind: behind(tx, content)?,
                 origin: rikuri_backup::origin(tx)?,
-                still_here: still_here(tx)?.len(),
+                still_here: {
+                    let here = still_here(tx)?;
+                    here.texts.len() + here.rows.len()
+                },
             })
         };
         look().map_err(|e| e.to_string())

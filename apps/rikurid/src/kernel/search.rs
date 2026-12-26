@@ -70,6 +70,12 @@ impl Service {
         self.with_index(|index| index.forget(unit));
     }
 
+    /// Empties the index, which the next search builds again: a forgotten
+    /// name can be in the entry of the concept it was merged into.
+    pub(super) fn forget_all(&self) {
+        self.with_index(|index| *index = SearchIndex::default());
+    }
+
     pub(super) fn health(&self) -> ComponentHealth {
         self.health
             .lock()

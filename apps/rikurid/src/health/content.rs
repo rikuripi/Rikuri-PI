@@ -12,6 +12,8 @@ use rikuri_storage::{StorageError, Tx};
 
 use crate::candidate::{content_failure, differing};
 
+use crate::kernel::forget::EVENTS;
+
 /// The rows the ledger's events add up to.
 #[derive(Default)]
 pub(super) struct ContentHistory {
@@ -25,7 +27,8 @@ impl ContentHistory {
     /// Applies `e` if it is a content event. An event that cannot follow the
     /// ones before it is a problem.
     pub(super) fn apply(&mut self, e: &Event, problems: &mut Vec<String>) {
-        if e.event_type.starts_with("content.") && self.step(e).is_none() {
+        let ours = e.event_type.starts_with("content.") || EVENTS.contains(&e.event_type.as_str());
+        if ours && self.step(e).is_none() {
             problems.push(format!(
                 "{} event {} does not follow from the events before it",
                 e.event_type, e.event_id
@@ -56,23 +59,45 @@ impl ContentHistory {
                 // a chat's or note's, then those of the kept edits of its page
                 let mut erased = 0;
                 for id in &e.subject_ids {
-                    let unit = self.units.get_mut(&id.downcast().ok()?)?;
-                    if unit.forgotten_at.is_some() {
-                        return None;
-                    }
-                    unit.has_key = false;
-                    unit.forgotten_at = Some(e.recorded_at);
-                    let held = self.held.get(&unit.id)?;
-                    for id in held {
-                        self.items.get_mut(id)?.erased = true;
-                    }
-                    erased += u64::try_from(held.len()).ok()?;
+                    erased += self.forget(id.downcast().ok()?, e)?;
                 }
                 let counted = e.metadata.get("items").and_then(|v| v.as_u64());
                 (!e.subject_ids.is_empty() && counted == Some(erased)).then_some(())
             }
+            // a concept or claim, and all that went with it: each in a unit
+            // that held no content; then the kept edits of their pages
+            kind if EVENTS.contains(&kind) => {
+                let space_id = text("space_id")?.parse().ok()?;
+                let (rows, edits) = e.result_refs.split_at_checked(e.subject_ids.len())?;
+                for id in rows {
+                    let id = id.downcast().ok()?;
+                    self.new_unit(id, space_id, e)?;
+                    let unit = self.units.get_mut(&id)?;
+                    unit.has_key = false;
+                    unit.forgotten_at = Some(e.recorded_at);
+                }
+                for id in edits {
+                    self.forget(id.downcast().ok()?, e)?;
+                }
+                Some(())
+            }
             _ => None,
         }
+    }
+
+    /// `e` forgot `unit`, which held something. How many items.
+    fn forget(&mut self, unit: DeletionUnitId, e: &Event) -> Option<u64> {
+        let unit = self.units.get_mut(&unit)?;
+        if unit.forgotten_at.is_some() {
+            return None;
+        }
+        unit.has_key = false;
+        unit.forgotten_at = Some(e.recorded_at);
+        let held = self.held.get(&unit.id)?;
+        for id in held {
+            self.items.get_mut(id)?.erased = true;
+        }
+        u64::try_from(held.len()).ok()
     }
 
     /// `e` made `unit`, which must be new.
