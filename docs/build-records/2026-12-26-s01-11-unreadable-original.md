@@ -24,3 +24,22 @@ Before it takes a folder for one it knows, the home looks at every place where i
 - **Anything else** (a read error, a damaged list): it may be there. Refused, with the place and the reason.
 
 The way out is always open: disconnect what is at that place, or say `--copy`, which looks nowhere and forgets nothing.
+
+## 3. Implement
+
+- `same_folder` in `apps/rikurid/src/kernel/backup.rs` looks at the place of every known folder. A place that holds the original is named before one that cannot be read.
+- `BackupError::MaybeTwice` names the place and the reason; `BackupFolder::at` looks at another place with the same key.
+- ADR 0014 §4 no longer names the case as open.
+- No existing test was changed.
+
+## 4. Verify
+
+- **Red first:** the first commit adds both tests, and both fail there.
+
+| Case | Test |
+| --- | --- |
+| The original's list gives a read error, or is damaged; the way out with `--copy`; the original is told afterwards | `an_original_that_cannot_be_read_is_not_given_up` |
+| The original at the place of another known folder, readable or not | `the_original_is_looked_for_at_every_known_place` |
+
+- After the fix: `backup_service` 31 passed, `rikuri-backup` 14 passed.
+- **Mutants** on the changed lines: 9, of which 2 did not compile and 7 were caught.
