@@ -503,6 +503,75 @@ fn the_owners_words_stay_out_of_history() {
     assert!(!history.contains("word"), "{history}");
 }
 
+/// A record of a command is never deleted, so a hash of its words would
+/// confirm a guess after they are forgotten (ADR 0020 §2).
+#[test]
+fn no_hash_of_the_owners_words_is_kept() {
+    let w = world();
+    let concept = json!({"label": "Anna"});
+    let id = w.done(command::CONCEPT_CREATE, concept.clone())["concept_id"].clone();
+    let alias = json!({"concept_id": id, "alias": "Annie"});
+    w.done(command::CONCEPT_ALIAS, alias.clone());
+    let claim = json!({"text": "Anna is ill.", "claim_type": "fact", "subjects": [id]});
+    w.done(command::CLAIM_CREATE, claim.clone());
+    let kept = w.rows("SELECT request_hash FROM idempotency");
+    for (cmd, params) in [
+        (command::CONCEPT_CREATE, concept),
+        (command::CONCEPT_ALIAS, alias),
+        (command::CLAIM_CREATE, claim),
+    ] {
+        let guess = rikuri_ledger::request_hash(cmd, &params);
+        assert!(!kept.contains(&guess), "{cmd} confirms a guess");
+    }
+}
+
+/// What the hash leaves out is compared with what was stored.
+#[test]
+fn a_retry_with_other_words_is_a_conflict() {
+    let w = world();
+    let id = w.concept("Anna");
+    w.done(
+        command::CONCEPT_ALIAS,
+        json!({"concept_id": id, "alias": "Anne"}),
+    );
+    // names are told apart by when they were added, to the millisecond
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let cases = [
+        (command::CONCEPT_CREATE, "label", json!({"label": "Bob"})),
+        (
+            command::CONCEPT_ALIAS,
+            "alias",
+            json!({"concept_id": id, "alias": "Annie"}),
+        ),
+        (
+            command::CLAIM_CREATE,
+            "text",
+            json!({"text": "Anna sings.", "claim_type": "fact", "subjects": [id]}),
+        ),
+    ];
+    for (n, (cmd, words, params)) in cases.into_iter().enumerate() {
+        let send = |params: &Value| {
+            let key = format!("retry-words-{n}");
+            w.k.handle(&Request::new(cmd, params.clone()).with_idempotency_key(&key))
+        };
+        let first = ok(send(&params));
+        // spaces around the words are typing
+        let mut spaced = params.clone();
+        spaced[words] = json!(format!(" {} ", params[words].as_str().unwrap()));
+        for same in [&params, &spaced] {
+            let again = send(same);
+            assert!(again.replayed && again.result.as_ref() == Some(&first));
+        }
+        // another name the concept has is still another name
+        for other in ["Anne", "Zoe"] {
+            let mut changed = params.clone();
+            changed[words] = json!(other);
+            assert_eq!(code(&send(&changed)), "idempotency_conflict", "{cmd}");
+        }
+    }
+    w.clean();
+}
+
 #[test]
 fn refusals_have_a_reason_and_change_nothing() {
     let w = initialized();
