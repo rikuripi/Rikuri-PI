@@ -61,6 +61,6 @@ Template A, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
   - `forget_all` of the search does nothing: every search compares with the stored rows first, so it finds the same. The call only takes the words out of memory sooner.
   - The check does not look for a relation listed by itself: one never is without one of its ends.
   - The replay lets a claim stay that is about nothing else: the comparison with the stored rows reports it instead.
-  - Two that only cost time: looking for units when none is unknown.
+  - One that only costs time: looking for units when none is unknown.
 - **Cost:** 2,000 claims forgotten with one concept, in a home of 6,000: 1.5 s (release build).
 - **Full gate:** GATE
