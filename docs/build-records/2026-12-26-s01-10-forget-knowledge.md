@@ -66,7 +66,7 @@ Template A, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
   - One that only costs time: looking for units when none is unknown.
   - In the content replay, a guard that only matters for a `content.*` event that does not exist.
 - **Cost:** 2,000 claims forgotten with one concept, in a home of 6,000: 1.5 s (release build).
-- **Full gate** (`9956496`): PASS, 15 steps. An earlier run stopped at a lint in the crash matrix, which only the gate builds with that feature.
+- **Full gate** (`9956496`): PASS, 15 steps. An earlier run stopped at a lint in the crash matrix, which only the gate builds with that feature. Again after the review's repairs (`d81c0cf`): PASS, 15 steps. Only documents changed after that.
 
 ### Independent verifier, round 1, at `40e47d2`: FAIL, three Important findings
 
@@ -74,4 +74,32 @@ It tried the real programs: 12 homes with 70 random commands each against its ow
 
 - **I1: a home of an earlier build kept hashes of the forgotten words.** Leaving the words out helped new commands only. Fixed with ledger migration 3, red test first (`an_older_homes_hashes_of_the_words_are_gone_too`).
 - **I2, I3: two mutants in the replay survived**, and this record gave a wrong reason why that did no harm. The line is the only one that finds a forget that kept a claim it should have taken. The code was right, the test was missing: added to `the_replay_finds_a_forget_that_does_not_add_up`, which fails with either mutant.
-- **Nits:** a claim that only a second home with the same key has stays there, about nothing, and is not listed: now said in ADR 0014 §4 and ADR 0017 §9. The chance failure of the backup property: corrected, see §3. The unlisted mutant: listed above.
+- **Nits:** a claim that only a second home with the same key has stays there, about nothing, and is not listed: now said in ADR 0014 §4 and ADR 0017 §9. The chance failure of the backup property: corrected for the order it found, see §3. The unlisted mutant: listed above.
+
+### Independent verifier, round 2, at `d81c0cf`: PASS, no Important finding
+
+It checked the corrections only. The build on `main` wrote a home with 107 hashes of words. After the upgrade and the forgets, none of them was in any file, also after 30 kills during the upgrade, 30 during a forget, and a restore of a backup that the old build made. Both mutants fail now. Five nits:
+
+- ADR 0003 named a test for the refused retry that does not retry, and said elsewhere that rows are never rewritten. Both corrected. The refusal was checked by hand; no test covers it.
+- The README of `rikurid` said that only `claim.list` shows a claim left about nothing. Corrected: search and the pages show it too.
+- The backup property can still fail by chance in another order, on `main` too. Deferred, below.
+- The second full gate was not recorded. It is now.
+
+Not yet proven: that nothing can be recovered from the disk itself. An SSD or a file system with snapshots may keep old blocks, as for everything Rikuri forgets.
+
+## 5. Close Out
+
+- **Outcome:** the owner can forget a concept or a claim. The words, and hashes that would confirm a guess, are gone from the home's files, and a managed restore does not bring them back.
+- **Evidence:** the tests in §4; the full gate at `d81c0cf`; two independent checks.
+- **Safety:** no live node, no new package. A forget cannot be undone. Opening a home upgrades the knowledge and the ledger schema to version 3, and an older build then refuses it.
+- **Limits used:** one repair cycle; two review rounds.
+- **Status:** done. The owner merged it as pull request 131 (`68dd7cb`), at exactly the revision that the gate and round 2 checked, while round 2 was still running. S01.10 and S01.11 are complete. The corrections from round 2 are in documents only and follow in their own pull request.
+- **Next:** the next open item of Stage 01.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| The names of spaces, projects and tasks are still in the hashes of their commands | Deferred | None of these can be forgotten yet | With the command that forgets one |
+| The backup property fails by chance when `--drop` names a path where two folders were last used | Deferred | The refusal is right, the test does not expect it; rare, and older than this change | Next change to `backup_service.rs` |
+| `--record-lost` with no record learns folders from newer backups beside it | Deferred | As in the record of S01.11 | If seen in use |
