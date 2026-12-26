@@ -392,6 +392,25 @@ impl Store {
         cleared
     }
 
+    /// Writes the whole database file anew and empties the log, so that
+    /// nothing deleted before this call is left in unused page space either.
+    /// It takes as long as copying the file, and holds it in memory: the
+    /// copy SQLite makes on the way must not be a readable file elsewhere.
+    pub fn rewrite(&self) -> Result<(), StorageError> {
+        let done = self.vacuum().and_then(|()| self.empty_log());
+        if let Some(error) = done.as_ref().err().and_then(StoreFailure::store_failure) {
+            self.record(self.clock.now(), false, Outcome::Failed(error));
+        }
+        done
+    }
+
+    fn vacuum(&self) -> Result<(), StorageError> {
+        self.refuse_reentry()?;
+        let conn = self.conn.lock().map_err(|_| StorageError::Poisoned)?;
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
+        Ok(conn.execute_batch("VACUUM")?)
+    }
+
     /// The whole database as the bytes of one SQLite file, with every
     /// committed change and no log, for a backup. It is made in memory, so
     /// that no second, readable copy is ever on the disk.

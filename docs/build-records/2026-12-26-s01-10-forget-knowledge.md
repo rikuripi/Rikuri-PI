@@ -17,3 +17,4 @@ Template A, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
 ## 2. Design
 
 - **Words are not in the history's request hash.** The records of past commands are never deleted. For a concept, another name and a claim they held a hash of the request with its words, which would confirm a guess after a forget. The words are left out, as for texts (ADR 0020 §2), and a retry is compared with the stored row instead.
+- **The database file is written anew after such a forget** (`Store::rewrite`). Names and claims are plain text in the database. `secure_delete` zeroes a deleted row, but a row that SQLite had moved can leave a copy in unused page space (found on 2026-12-23 for keys). Rewriting drops those too. It takes a copy of the file in time and memory. A system-call trace showed no temporary file.
