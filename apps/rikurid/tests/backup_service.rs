@@ -1268,6 +1268,84 @@ fn the_same_folder_cannot_be_in_two_places() {
     }
 }
 
+/// Review of V1, I2-b: an original that cannot be read just now may still be
+/// there, and is not given up for a copy.
+#[test]
+fn an_original_that_cannot_be_read_is_not_given_up() {
+    let break_it: [fn(&Path); 2] = [
+        // reading it is an error
+        |record| fs::create_dir(record).unwrap(),
+        |record| fs::write(record, "nothing that Rikuri wrote").unwrap(),
+    ];
+    for break_it in break_it {
+        let w = world();
+        let k = open(&w.home());
+        let x = w.put(&k, "x");
+        drop(k);
+        let a = w.backup();
+        let [copied, whole] = ["copied", "whole"].map(|n| w.dir.path().join(n));
+        copy(&w.folder(), &copied);
+        let record = w.folder().join(RECORD);
+        fs::rename(&record, &whole).unwrap();
+        break_it(&record);
+        for args in [&["backup"][..], &["backup", "--same"]] {
+            let args = [args, &[copied.to_str().unwrap()]].concat();
+            let said = w.refused(&args, "cannot be read now");
+            assert!(said.contains(w.folder().to_str().unwrap()), "{said}");
+            assert!(said.contains("backup --copy"), "{said}");
+        }
+        // the original is still asked for, also once the copy is in use
+        w.good(&["backup", "--copy", copied.to_str().unwrap()]);
+        let k = open(&w.home());
+        let said = w.forget(&k, &x);
+        let behind = said["backups_behind"].as_array().unwrap();
+        assert_eq!(behind.len(), 1, "{said}");
+        assert_eq!(component(&k)["state"], "degraded");
+        drop(k);
+        if record.is_dir() {
+            fs::remove_dir(&record).unwrap();
+        }
+        fs::rename(&whole, &record).unwrap();
+        w.good(&["backup", "--same", w.folder().to_str().unwrap()]);
+        assert_eq!(component(&open(&w.home()))["state"], "healthy");
+        w.wipe();
+        w.restore(&a);
+        w.assert_text(&open(&w.home()), &x, None);
+    }
+}
+
+/// Two sticks that changed places: the original is where the other one was.
+#[test]
+fn the_original_is_looked_for_at_every_known_place() {
+    let w = world();
+    drop(open(&w.home()));
+    w.backup();
+    let [second, copied, away] = ["second", "copied", "away"].map(|n| w.dir.path().join(n));
+    fs::create_dir(&second).unwrap();
+    w.good(&["backup", second.to_str().unwrap()]);
+    copy(&w.folder(), &copied);
+    fs::rename(&second, &away).unwrap();
+    fs::rename(w.folder(), &second).unwrap();
+    let same = ["backup", "--same", copied.to_str().unwrap()];
+    let said = w.refused(&same, "one of the two is a copy");
+    assert!(said.contains(second.to_str().unwrap()), "{said}");
+    // what is certain is said before what is not
+    fs::create_dir_all(w.folder().join(RECORD)).unwrap();
+    w.refused(&same, "one of the two is a copy");
+    fs::remove_dir_all(w.folder()).unwrap();
+    // and it may be there if that place cannot be read
+    let [record, whole] = [second.join(RECORD), w.dir.path().join("whole")];
+    fs::rename(&record, &whole).unwrap();
+    fs::create_dir(&record).unwrap();
+    w.refused(&same, "cannot be read now");
+    fs::remove_dir(&record).unwrap();
+    fs::rename(&whole, &record).unwrap();
+    // each in its own place again, and the original gone: the word counts
+    fs::rename(&second, w.dir.path().join("gone")).unwrap();
+    fs::rename(&away, &second).unwrap();
+    w.good(&same);
+}
+
 /// Review of V1, I3: what a folder was told is what its list says, also when
 /// the list could then not be written.
 #[test]

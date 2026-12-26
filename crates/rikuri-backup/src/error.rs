@@ -57,6 +57,9 @@ pub enum BackupError {
     NotRecognised { last: String },
     #[error("this backup folder is also connected at {other}: one of the two is a copy")]
     Twice { other: String },
+    /// What is at `other` may be that folder: it is there, and unreadable.
+    #[error("this backup folder may also be connected at {other}, which cannot be read now: {why}")]
+    MaybeTwice { other: String, why: String },
     /// The path cannot be remembered as text.
     #[error("the folder {path} cannot be used: its name is not plain text")]
     Name { path: String },

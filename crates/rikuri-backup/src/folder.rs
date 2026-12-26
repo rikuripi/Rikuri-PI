@@ -107,6 +107,11 @@ impl<'a> BackupFolder<'a> {
         }
     }
 
+    /// Another place, looked at with the same key.
+    pub fn at(&self, dir: &Path) -> BackupFolder<'a> {
+        BackupFolder::new(dir, self.key, self.step)
+    }
+
     /// The record as it is in the folder. `Missing` if there is none, which
     /// is also so where the folder's disk is not connected.
     pub fn record(&self) -> Result<Forgotten, BackupError> {

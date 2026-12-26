@@ -295,7 +295,7 @@ impl Kernel {
                 if let Some(f) = before(record.folder)
                     && (f.path != path || !is_it(f, record, &backups))
                 {
-                    self.same_folder(f, (path, record), said, &backups, &key)?;
+                    self.same_folder(f, &knows.folders, (path, record), said, &backups)?;
                 }
                 Some(record.folder)
             }
@@ -378,22 +378,38 @@ impl Kernel {
     }
 
     /// Takes what is connected at `path`, with this record, for the folder
-    /// `f`, if the owner says that it is and `f` is not elsewhere too.
+    /// `f`, if the owner says that it is and `f` is at no place where one of
+    /// the `known` folders was.
     fn same_folder(
         &self,
         f: &KnownFolder,
+        known: &[KnownFolder],
         (path, record): (&str, &Forgotten),
         said: Said,
         here: &BackupFolder<'_>,
-        key: &BackupKey,
     ) -> Result<(), BackupError> {
         let mark = here.mark()?;
-        // which of two is the copy may not be known, but that one of them is
-        let last = BackupFolder::new(Path::new(&f.path), key, &|| Ok(()));
-        if last.record().is_ok_and(|r| r.folder == f.id) && !last.is(here) {
-            return Err(BackupError::Twice {
-                other: f.path.clone(),
-            });
+        let mut unread = None;
+        for k in known {
+            let there = here.at(Path::new(&k.path));
+            if there.is(here) {
+                continue;
+            }
+            match there.record() {
+                // which of two is the copy may not be known, but that one of
+                // them is
+                Ok(r) if r.folder == f.id => {
+                    return Err(BackupError::Twice {
+                        other: k.path.clone(),
+                    });
+                }
+                Ok(_) | Err(BackupError::Missing { .. }) => {}
+                // something is there, and it may be `f`
+                Err(e) => unread = Some((k.path.clone(), e.to_string())),
+            }
+        }
+        if let Some((other, why)) = unread {
+            return Err(BackupError::MaybeTwice { other, why });
         }
         if said != Said::Same {
             return Err(BackupError::NotRecognised {
