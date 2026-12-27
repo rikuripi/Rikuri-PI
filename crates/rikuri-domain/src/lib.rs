@@ -23,8 +23,8 @@ pub use crash::{CrashHook, CrashPoint, Crashed, Progress};
 pub use deletion::ContentRef;
 pub use id::{
     ActorId, AnyId, BackupFolderId, BackupId, ClaimId, ConceptId, ContentId, ConversationId,
-    CostRecordId, DeletionUnitId, EventId, IdError, IdSource, LocationId, MessageId, ProjectId,
-    ProjectionEditId, RelationId, RunId, SecurityDecisionId, SourceId, SourceSpanId,
+    CostRecordId, DeletionUnitId, EventId, GrantId, IdError, IdSource, LocationId, MessageId,
+    ProjectId, ProjectionEditId, RelationId, RunId, SecurityDecisionId, SourceId, SourceSpanId,
     SourceVersionId, SpaceId, SystemIdSource, TaskId,
 };
 pub use privacy::{ExecutionIntent, PrivacyClass};

@@ -372,7 +372,11 @@ pub(crate) fn source_of(
 
 /// The strictest class among `nodes` (`normal` when there are none): what a
 /// row about them inherits.
-fn strictest(tx: &Tx<'_>, scope: &SpaceScope, nodes: &[Node]) -> Result<PrivacyClass, Fail> {
+pub(super) fn strictest(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    nodes: &[Node],
+) -> Result<PrivacyClass, Fail> {
     let mut class = PrivacyClass::Normal;
     for n in nodes {
         class = class.combine(match *n {

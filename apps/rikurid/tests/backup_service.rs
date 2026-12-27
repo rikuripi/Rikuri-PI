@@ -63,6 +63,7 @@ mod support {
             read(k, command::CLAIM_LIST, json!({})),
             read(k, command::PROJECT_LIST, json!({})),
             read(k, command::PROJECTION_EDITS, json!({})),
+            read(k, command::GRANT_LIST, json!({})),
         ])
     }
 
@@ -270,6 +271,13 @@ fn everything_comes_back() {
     w.write(&k, command::CLAIM_CREATE, params);
     w.write(&k, command::PROJECT_CREATE, json!({"name": "Fleet"}));
     let task = w.write(&k, command::TASK_CREATE, json!({"title": "Sail"}));
+    // one grant stands and one was taken back
+    let params = json!({"recipient_kind": "person", "uses": ["read"], "until_revoked": true,
+        "recipient": "actor_01ARZ3NDEKTSV4RRFFQ69G5FAV", "objects": concepts});
+    w.write(&k, command::GRANT_CREATE, params.clone());
+    let taken = w.write(&k, command::GRANT_CREATE, params);
+    let taken = json!({"grant_id": taken["grant_id"]});
+    w.write(&k, command::GRANT_REVOKE, taken);
     // an edited page is kept as an edit
     read(&k, command::PROJECTION_BUILD, json!({}));
     let page = files(&w.home().join("knowledge/projection/concepts"))[0]
@@ -286,6 +294,7 @@ fn everything_comes_back() {
     assert!(!found["hits"].as_array().unwrap().is_empty(), "{found}");
     assert_eq!(before[6]["edits"].as_array().unwrap().len(), 1);
     assert_ne!(before.to_string().find("Fleet"), None);
+    assert_eq!(before[7]["grants"].as_array().unwrap().len(), 2);
     let health = component(&k);
     assert_eq!(health["state"], "healthy", "{health}");
     assert!(

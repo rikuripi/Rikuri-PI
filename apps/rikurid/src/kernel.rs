@@ -37,6 +37,7 @@ use crate::health::{self, ComponentHealth, ConsistencyReport};
 pub(crate) mod backup;
 pub(crate) mod content;
 pub(crate) mod forget;
+pub(crate) mod grants;
 pub(crate) mod imports;
 pub(crate) mod knowledge;
 pub(crate) mod projection;
@@ -106,6 +107,7 @@ enum Asked<'a> {
     Sources(&'a ContentStore, &'a sources::Write),
     Import(&'a ContentStore, &'a imports::Run<'a>),
     Projects(&'a projects::Write),
+    Grants(&'a grants::Write),
     Projection(&'a ContentStore, &'a projection::Keep),
 }
 
@@ -130,6 +132,7 @@ enum Before<'a> {
         crate::candidate::ImportBefore,
     ),
     Projects(&'a projects::Write, crate::candidate::ProjectsBefore),
+    Grants(&'a grants::Write, crate::candidate::GrantsBefore),
     Projection(
         &'a ContentStore,
         &'a projection::Keep,
@@ -156,6 +159,7 @@ impl<'a> Asked<'a> {
             Asked::Projects(w) => {
                 Before::Projects(w, crate::candidate::ProjectsBefore::read(tx, w)?)
             }
+            Asked::Grants(w) => Before::Grants(w, crate::candidate::GrantsBefore::read(tx, w)?),
             Asked::Projection(c, w) => {
                 Before::Projection(c, w, crate::candidate::ProjectionBefore::read(tx, w)?)
             }
@@ -193,7 +197,11 @@ impl<'a> Asked<'a> {
             Asked::Sources(..) => sources::WORDS,
             // an import's words are its payload, which is not a parameter
             // and a kept edit's are not in its request at all
-            Asked::Task | Asked::Import(..) | Asked::Projects(_) | Asked::Projection(..) => &[],
+            Asked::Task
+            | Asked::Import(..)
+            | Asked::Projects(_)
+            | Asked::Grants(_)
+            | Asked::Projection(..) => &[],
         };
         rikuri_ledger::request_hash(command, &content::without(words, params))
     }
@@ -528,6 +536,11 @@ impl Kernel {
             command::MESSAGE_SHOW => self.read_texts(req, sources::show_message),
             command::SPAN_SHOW => self.read_texts(req, sources::show_span),
             command::IMPORT_RUN => self.import(req, payload),
+            command::GRANT_CREATE => self.write_grants(req, grants::create),
+            command::GRANT_REVOKE => self.write_grants(req, |p: command::GrantRef| {
+                Ok(grants::Write::Revoke { grant: p.grant_id })
+            }),
+            command::GRANT_LIST => self.read(req, grants::list),
             command::PROJECT_CREATE => self.write_projects(req, projects::create),
             command::LOCATION_ADD => self.write_projects(req, projects::add),
             command::LOCATION_CHOOSE => self.write_projects(req, |p: command::LocationRef| {
@@ -646,6 +659,19 @@ impl Kernel {
         let key = client_key(req)?;
         self.consequential(req, &key, Asked::Projects(&write), |tx, now| {
             self.plan_projects(tx, now, &key, &write)
+        })
+    }
+
+    /// A grant write, as [`Kernel::write`].
+    fn write_grants<P: DeserializeOwned>(
+        &self,
+        req: &Request,
+        parse: impl FnOnce(P) -> Result<grants::Write, Fail>,
+    ) -> Result<Applied, Fail> {
+        let write = parse(params(req)?)?;
+        let key = client_key(req)?;
+        self.consequential(req, &key, Asked::Grants(&write), |tx, now| {
+            self.plan_grants(tx, now, &key, &write)
         })
     }
 
@@ -857,6 +883,9 @@ impl Kernel {
                     )?,
                     Before::Projects(write, before) => {
                         crate::candidate::check_projects(tx, write, before, &done, &planned.result)?
+                    }
+                    Before::Grants(write, before) => {
+                        crate::candidate::check_grants(tx, write, before, &done, &planned.result)?
                     }
                     Before::Projection(content, keep, before) => {
                         crate::candidate::check_projection(
@@ -1523,6 +1552,8 @@ pub(crate) mod plant {
             const { RefCell::new(None) };
         static SWAPPED_PROJECTS: RefCell<Option<super::projects::Write>> =
             const { RefCell::new(None) };
+        static SWAPPED_GRANTS: RefCell<Option<super::grants::Write>> =
+            const { RefCell::new(None) };
         static CHANGED_PROJECTION: RefCell<Option<KeepChange>> = const { RefCell::new(None) };
         static CHANGED_IMPORT: RefCell<Option<Change>> = const { RefCell::new(None) };
         static ALTERED: RefCell<Option<Alteration>> = const { RefCell::new(None) };
@@ -1562,6 +1593,15 @@ pub(crate) mod plant {
 
     pub(crate) fn swapped_projects() -> Option<super::projects::Write> {
         SWAPPED_PROJECTS.with(|s| s.borrow().clone())
+    }
+
+    /// The next grant plans carry out `w`, whatever was asked.
+    pub(crate) fn swap_grants(w: super::grants::Write) {
+        SWAPPED_GRANTS.with(|s| *s.borrow_mut() = Some(w));
+    }
+
+    pub(crate) fn swapped_grants() -> Option<super::grants::Write> {
+        SWAPPED_GRANTS.with(|s| s.borrow().clone())
     }
 
     /// The next kept edits are kept changed by `f`.
@@ -1619,6 +1659,7 @@ pub(crate) mod plant {
         SWAPPED_CONTENT.with(|s| *s.borrow_mut() = None);
         SWAPPED_SOURCES.with(|s| *s.borrow_mut() = None);
         SWAPPED_PROJECTS.with(|s| *s.borrow_mut() = None);
+        SWAPPED_GRANTS.with(|s| *s.borrow_mut() = None);
         CHANGED_PROJECTION.with(|s| *s.borrow_mut() = None);
         CHANGED_IMPORT.with(|c| *c.borrow_mut() = None);
         ALTERED.with(|a| *a.borrow_mut() = None);
@@ -1637,6 +1678,8 @@ pub(crate) mod plant {
 
 #[cfg(test)]
 mod content_check_tests;
+#[cfg(test)]
+mod grants_check_tests;
 #[cfg(test)]
 mod imports_check_tests;
 #[cfg(test)]

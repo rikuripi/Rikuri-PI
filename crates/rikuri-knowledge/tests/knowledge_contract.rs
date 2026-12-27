@@ -2012,7 +2012,7 @@ fn rows_whose_columns_disagree_are_reported_as_corrupt() {
 fn the_migration_is_recorded_and_reopening_is_a_no_op() {
     let w = world().unwrap();
     let v = w.store.read(|tx| tx.schema_version("knowledge")).unwrap();
-    assert_eq!(v, Some(4));
+    assert_eq!(v, Some(5));
     let c = concept(&w, &scope_of(&w, w.a), w.space_a, "kept", w.a);
     let path = w._dir.path().join("state/rikuri.db");
     let World { store, _dir, .. } = w;
@@ -2570,7 +2570,7 @@ fn acceptance_needs_a_reviewer_and_a_review_cannot_be_erased() {
 #[test]
 fn every_knowledge_table_names_a_space_and_an_author() {
     let w = world().unwrap();
-    for table in ["concept", "concept_alias", "claim", "rel"] {
+    for table in ["concept", "concept_alias", "claim", "rel", "grant"] {
         let cols = w.store.read(|tx| columns(tx, table)).unwrap();
         for needed in ["space_id", "created_by"] {
             assert!(cols.iter().any(|(c, _)| c == needed), "{table}.{needed}");

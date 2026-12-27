@@ -16,7 +16,7 @@ Keeps what Rikuri was given: the original of a conversation or note as captured,
 - The text locator, and checking that a span is a real passage.
 - Provenance of what it reads: a user's message is `user_authored`, an assistant's `model_output`, a tool's `tool_output`, everything else `imported`. None carries instruction authority.
 
-- What a relation of `rikuri-knowledge` may name as evidence: a source or span that exists, in the relation's space, no more private than the relation (trigger `rel_evidence` on its table `rel`, schema version 2).
+- What a relation of `rikuri-knowledge` may name as evidence: a source or span that exists, in the relation's space, no more private than the relation (trigger `rel_evidence` on its table `rel`, schema version 2). The same for a source or span that a grant names (trigger `grant_object_evidence` on `grant_object`, schema version 3).
 
 ## Must not own
 
@@ -71,7 +71,7 @@ Architecture §19.1, §20.1, §20.3.1, §21–22; ADR 0017 §2 and §7; [ADR 002
 - Threat: private text or a title in the clear. Control: only content IDs in rows. Tests: `no_imported_text_is_in_the_database_or_its_log`, `debug_output_never_shows_text`.
 - Threat: part of a conversation survives a forget. Control: one deletion unit per source, held by the schema. Tests: `forgetting_a_source_takes_all_its_text_and_nothing_else`, `the_schema_refuses_links_that_do_not_belong_together`.
 - Threat: another space's records are seen or counted. Control: scope on every call, before the limit. Tests: `another_space_looks_exactly_like_nothing`, `lists_apply_the_scope_before_the_limit_and_page_by_id`.
-- Threat: a claim rests on something that does not exist, or shows that a more private source does. Control: `rel_evidence`. Test: `evidence_must_exist_in_the_same_space_and_be_no_more_private`.
+- Threat: a claim rests on something that does not exist, or shows that a more private source does. Control: `rel_evidence`. Test: `evidence_must_exist_in_the_same_space_and_be_no_more_private`; for a grant, `grant_object_evidence` and `a_grant_names_sources_of_its_own_space_and_is_no_less_private`.
 - Threat: history is rewritten. Control: write-once rows. Tests: `no_row_can_be_changed_deleted_or_replaced`, `replace_is_refused_on_any_connection`.
 - Threat: an import duplicates, or brings back what was forgotten. Control: one live source for each mark, held by the schema; forgotten marks are skipped. Tests: `a_repeated_import_never_adds_anything`, `what_was_forgotten_stays_forgotten_until_asked_for`, `bringing_one_back_leaves_the_others_forgotten`, `the_order_of_an_export_does_not_matter`, `the_schema_keeps_the_identities_on_any_connection`.
 - Threat: part of a failed import stays. Control: one transaction. Test: `a_failed_import_leaves_no_row`.
@@ -87,7 +87,7 @@ Architecture §19.1, §20.1, §20.3.1, §21–22; ADR 0017 §2 and §7; [ADR 002
 
 ## Documentation / help entry points
 
-This file; rustdoc; the Build Records on [sources](../../docs/build-records/2026-12-23-s01-02-sources-and-messages.md) and [evidence](../../docs/build-records/2026-12-26-s01-02-evidence-links.md).
+This file; rustdoc; the Build Records on [sources](../../docs/build-records/2026-12-23-s01-02-sources-and-messages.md), [evidence](../../docs/build-records/2026-12-26-s01-02-evidence-links.md) and [grants](../../docs/build-records/2026-12-27-s01-15-inert-grants.md).
 
 ## Known limitations / explicit debt
 

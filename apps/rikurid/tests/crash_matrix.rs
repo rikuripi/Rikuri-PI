@@ -13,7 +13,8 @@
 //!   Each stop also checks the progress the daemon printed, so a crash
 //!   point that moved fails here (W1 placement, 2026-10-09).
 //! - **S01.14**: the same for each knowledge write (`space.create` to
-//!   `relation.correct`: 44 cells), with every row and event compared before
+//!   `relation.correct`: 52 cells) and, S01.15, for `grant.create` and
+//!   `grant.revoke` (8 cells), with every row and event compared before
 //!   and after, and the owner's words absent from the ledger.
 //! - **S01.03**: the same for `import.run`, over an export that brings a new
 //!   chat, a new version of a known one, and one brought back after a forget.
@@ -520,7 +521,7 @@ fn t00_07_kill_9_at_every_point_of_every_command_then_one_effect() -> TestResult
 }
 
 /// The knowledge writes, each at least once, in an order each can follow.
-const KNOWLEDGE: [&str; 16] = [
+const KNOWLEDGE: [&str; 18] = [
     command::SPACE_CREATE,
     command::CONCEPT_CREATE,
     command::CONCEPT_CREATE,
@@ -535,6 +536,8 @@ const KNOWLEDGE: [&str; 16] = [
     command::RELATION_CORRECT,
     command::CLAIM_SUPERSEDE,
     command::CONCEPT_MERGE,
+    command::GRANT_CREATE,
+    command::GRANT_REVOKE,
     command::CLAIM_FORGET,
     command::CONCEPT_FORGET,
 ];
@@ -557,9 +560,12 @@ fn knowledge_request(i: usize, results: &[Value]) -> TestResult<Request> {
         11 => json!({"relation_id": id(9, "relation_id"), "strength_permille": 5}),
         12 => json!({"old_claim_id": x, "new_claim_id": y}),
         13 => json!({"from": b, "into": a}),
+        14 => json!({"recipient_kind": "person", "recipient": "actor_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+                     "objects": [b, x], "uses": ["read"], "until_revoked": true}),
+        15 => json!({"grant_id": id(14, "grant_id")}),
         // x holds again, then goes with both concepts
-        14 => json!({ "claim_id": y }),
-        15 => json!({ "concept_id": a }),
+        16 => json!({ "claim_id": y }),
+        17 => json!({ "concept_id": a }),
         other => return Err(format!("no step {other}").into()),
     };
     let key = format!("crash-knowledge-{i:02}");
@@ -579,6 +585,7 @@ fn knowledge_state(d: &Daemon) -> TestResult<Value> {
         all.push(read(command::RELATION_LIST, json!({"of": c["id"]}))?);
     }
     all.push(claims);
+    all.push(read(command::GRANT_LIST, json!({}))?);
     Ok(json!(all))
 }
 
@@ -592,7 +599,7 @@ fn s01_14_kill_9_at_every_point_of_every_knowledge_write_then_one_effect() -> Te
             }
         }
     }
-    assert_eq!(cells.len(), 52);
+    assert_eq!(cells.len(), 60);
     for (point, target) in cells {
         knowledge_cell(point, target)?;
     }

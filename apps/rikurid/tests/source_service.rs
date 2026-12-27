@@ -1071,13 +1071,13 @@ fn an_older_home_gains_sources_and_stays_healthy() {
     let mut w = world();
     let put = ok(w.write(command::CONTENT_PUT, json!({"text": "older"})));
     w.sql(
-        "DROP TRIGGER rel_evidence; DROP TABLE source_span; DROP TABLE message; DROP TABLE conversation;
+        "DROP TRIGGER rel_evidence; DROP TRIGGER grant_object_evidence; DROP TABLE source_span; DROP TABLE message; DROP TABLE conversation;
          DROP TABLE source_version; DROP TABLE source;
          DELETE FROM schema_migrations WHERE component = 'sources';",
     );
     w.restart(|_| {});
     let state = ok(w.read(command::STATE_SHOW, json!({})));
-    assert_eq!(state["schema"]["sources"], 2, "{state}");
+    assert_eq!(state["schema"]["sources"], 3, "{state}");
     let shown = w.read(
         command::CONTENT_SHOW,
         json!({"content_id": put["content_id"]}),
@@ -1377,7 +1377,7 @@ fn an_older_home_with_relations_and_chats_gains_evidence() {
     let state = ok(w.read(command::STATE_SHOW, json!({})));
     assert_eq!(
         (&state["schema"]["knowledge"], &state["schema"]["sources"]),
-        (&json!(4), &json!(2))
+        (&json!(5), &json!(3))
     );
     assert_eq!(all(&w), before);
     w.clean();

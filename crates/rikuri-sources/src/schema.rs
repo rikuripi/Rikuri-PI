@@ -190,5 +190,23 @@ CREATE TRIGGER rel_evidence BEFORE INSERT ON rel
                                      WHEN 'local_only' THEN 2 ELSE 3 END)
     BEGIN SELECT RAISE(ABORT, 'evidence is a source or passage of the same space, no more private than the relation'); END;
 ",
+    }, Migration {
+        version: 3,
+        name: "sources and passages named by a grant",
+        // As `rel_evidence`, for the knowledge component's `grant_object`.
+        sql: "
+CREATE TRIGGER grant_object_evidence BEFORE INSERT ON grant_object
+    WHEN (NEW.object_id GLOB 'span_*' OR NEW.object_id GLOB 'source_*')
+     AND NOT EXISTS (SELECT 1 FROM source s JOIN grant g ON g.grant_id = NEW.grant_id
+        WHERE s.source_id = COALESCE(
+                (SELECT source_id FROM source_span WHERE source_span_id = NEW.object_id),
+                NEW.object_id)
+          AND s.space_id = NEW.space_id
+          AND CASE s.privacy_class WHEN 'normal' THEN 0 WHEN 'private' THEN 1
+                                   WHEN 'local_only' THEN 2 ELSE 3 END
+           <= CASE g.privacy_class WHEN 'normal' THEN 0 WHEN 'private' THEN 1
+                                   WHEN 'local_only' THEN 2 ELSE 3 END)
+    BEGIN SELECT RAISE(ABORT, 'a grant names sources and passages of its own space, no more private than itself'); END;
+",
     }],
 };

@@ -17,11 +17,13 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 mod content;
+mod grants;
 mod knowledge;
 mod projection;
 mod projects;
 mod sources;
 use content::ContentHistory;
+use grants::GrantHistory;
 use knowledge::KnowledgeHistory;
 use projection::ProjectionHistory;
 use projects::ProjectHistory;
@@ -242,6 +244,7 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
     let mut content = ContentHistory::default();
     let mut sources = SourceHistory::default();
     let mut projects = ProjectHistory::default();
+    let mut grants = GrantHistory::default();
     let mut projection = ProjectionHistory::default();
     let replayed = rikuri_ledger::replay(tx, |e| {
         if let Some(task) = e.task_id {
@@ -267,6 +270,7 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
         content.apply(e, &mut problems);
         sources.apply(e, &mut content, &mut problems);
         projects.apply(e, &mut problems);
+        grants.apply(e, &mut problems);
         projection.apply(e, &mut content, &mut problems);
         events.insert(e.event_id, e.clone());
         Ok::<(), rikuri_ledger::LedgerError>(())
@@ -305,6 +309,7 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
     content.check(tx, &mut problems)?;
     sources.check(tx, &mut problems)?;
     projects.check(tx, &mut problems)?;
+    grants.check(tx, &mut problems)?;
     projection.check(tx, &mut problems)?;
     Ok(ConsistencyReport {
         events: replayed,
