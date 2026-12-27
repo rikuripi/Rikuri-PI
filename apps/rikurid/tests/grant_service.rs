@@ -142,6 +142,7 @@ mod support {
         pub message: Value,
         pub span: Value,
         pub content: Value,
+        pub idea: Value,
         pub edit: Value,
         pub project: Value,
     }
@@ -191,6 +192,8 @@ mod support {
             json!({"text": "tea words"}),
             "content_id",
         );
+        let idea = json!({"text": "a tea clock"});
+        let idea = id(command::IDEA_CAPTURE, idea, "idea_id");
         let project = id(
             command::PROJECT_CREATE,
             json!({"name": "Kettle"}),
@@ -218,6 +221,7 @@ mod support {
             message,
             span,
             content,
+            idea,
             edit,
             project,
         }
@@ -268,6 +272,8 @@ mod support {
             (command::CLAIM_LIST, c(&t.concepts[0])),
             (command::RELATION_SHOW, json!({"relation_id": t.relation})),
             (command::CONTENT_SHOW, json!({"content_id": t.content})),
+            (command::IDEA_SHOW, json!({"idea_id": t.idea})),
+            (command::IDEA_LIST, json!({})),
             (command::SOURCE_LIST, json!({})),
             (command::SOURCE_LIST, json!({"limit": 1})),
             (

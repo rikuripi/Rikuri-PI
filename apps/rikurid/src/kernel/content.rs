@@ -72,7 +72,7 @@ pub(super) fn without(words: &[&str], params: &Value) -> Value {
     Value::Object(kept)
 }
 
-/// Whether a retry of a `content.put` carries the text its first run stored.
+/// Whether a retry of a `content.put` or `idea.capture` carries the text its first run stored.
 /// Once that is forgotten nothing is left to compare, and the answer is yes.
 pub(super) fn same_text(
     tx: &Tx<'_>,
@@ -80,12 +80,8 @@ pub(super) fn same_text(
     record: &IdempotencyRecord,
     text: &str,
 ) -> Result<bool, Fail> {
-    let id = serde_json::from_value(record.response["content_id"].clone()).map_err(|_| {
-        ApiError::new(
-            ErrorCode::Internal,
-            "the stored answer of content.put names no content",
-        )
-    })?;
+    let id = serde_json::from_value(record.response["content_id"].clone())
+        .map_err(|_| ApiError::new(ErrorCode::Internal, "the stored answer names no content"))?;
     let space = personal_space(&owner_scope(tx)?.1)?;
     match content.materialize(tx, space, id) {
         Ok(stored) => Ok(stored.bytes() == text.as_bytes()),

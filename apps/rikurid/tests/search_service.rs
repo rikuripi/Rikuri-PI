@@ -224,8 +224,9 @@ fn a_result_has_one_privacy_label() {
     w.note("harbour", "harbour");
     w.chat("harbour", "harbour");
     ok(w.write(command::CONTENT_PUT, json!({"text": "harbour"})));
+    ok(w.write(command::IDEA_CAPTURE, json!({"text": "harbour"})));
     let hits = w.hits("harbour");
-    assert_eq!(hits.len(), 5);
+    assert_eq!(hits.len(), 6);
     for h in hits {
         assert!(h["privacy_class"].is_string(), "{h}");
         assert_eq!(h["privacy_class"], h["provenance"]["privacy_class"]);

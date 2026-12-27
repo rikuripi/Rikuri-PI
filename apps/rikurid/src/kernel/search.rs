@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use super::knowledge::{listed, not_found, owner_scope};
 use super::sources::{title, with};
-use super::{Applied, Fail, Kernel, brief, no_client_key, params, read_only};
+use super::{Applied, Fail, Kernel, brief, ideas, no_client_key, params, read_only};
 use crate::health::{ComponentHealth, HealthState};
 
 impl From<SearchError> for Fail {
@@ -154,6 +154,10 @@ fn hit(tx: &Tx<'_>, view: &View<'_, '_>, hit: Hit) -> Result<Value, Fail> {
                 found,
             )
         }
+        Item::Idea(id) => {
+            let row = ideas::get(tx, scope, id)?.ok_or_else(|| not_found("idea"))?;
+            with(row.value, found)
+        }
         Item::Concept(id) => {
             let row = knowledge::get_concept(tx, scope, id)?.ok_or_else(|| not_found("concept"))?;
             with(row, found)
@@ -208,10 +212,12 @@ fn search(
     let limit = listed(p.limit)?;
     let query = Query::parse(&p.query)?;
     let scope = owner_scope(tx)?.1;
+    let ideas = ideas::searchable(tx, &scope)?;
     let view = View {
         tx,
         scope: &scope,
         content,
+        ideas: &ideas,
         state: rikuri_ledger::tail(tx, 1)?.last().map_or(0, |e| e.seq),
     };
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);

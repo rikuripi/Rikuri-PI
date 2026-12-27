@@ -64,6 +64,7 @@ mod support {
             read(k, command::PROJECT_LIST, json!({})),
             read(k, command::PROJECTION_EDITS, json!({})),
             read(k, command::GRANT_LIST, json!({})),
+            read(k, command::IDEA_LIST, json!({})),
         ])
     }
 
@@ -271,6 +272,11 @@ fn everything_comes_back() {
     w.write(&k, command::CLAIM_CREATE, params);
     w.write(&k, command::PROJECT_CREATE, json!({"name": "Fleet"}));
     let task = w.write(&k, command::TASK_CREATE, json!({"title": "Sail"}));
+    // an idea that was marked
+    let idea = json!({"text": format!("a boat for {word}")});
+    let idea = w.write(&k, command::IDEA_CAPTURE, idea);
+    let params = json!({"idea_id": idea["idea_id"], "state": "promising"});
+    w.write(&k, command::IDEA_MARK, params);
     // one grant stands and one was taken back
     let params = json!({"recipient_kind": "person", "uses": ["read"], "until_revoked": true,
         "recipient": "actor_01ARZ3NDEKTSV4RRFFQ69G5FAV", "objects": concepts});
@@ -295,6 +301,7 @@ fn everything_comes_back() {
     assert_eq!(before[6]["edits"].as_array().unwrap().len(), 1);
     assert_ne!(before.to_string().find("Fleet"), None);
     assert_eq!(before[7]["grants"].as_array().unwrap().len(), 2);
+    assert_eq!(before[8]["ideas"][0]["begins"], "a boat for zanzibar");
     let health = component(&k);
     assert_eq!(health["state"], "healthy", "{health}");
     assert!(
@@ -330,7 +337,7 @@ fn everything_comes_back() {
 
     w.wipe();
     let said = w.restore(&dir);
-    assert!(said.contains("6 text(s)"), "{said}");
+    assert!(said.contains("7 text(s)"), "{said}");
     assert!(!said.contains("other folder"), "{said}");
     assert!(
         said.contains("from the backup of 20") && said.contains(" UTC"),
@@ -415,6 +422,31 @@ fn what_was_forgotten_stays_forgotten() {
     w.wipe();
     w.restore(&c);
     w.assert_text(&open(&w.home()), &x, None);
+}
+
+/// T01.10 for an idea: its row comes back, and no word of it.
+#[test]
+fn a_forgotten_idea_stays_forgotten() {
+    let w = world();
+    let k = open(&w.home());
+    let idea = w.write(&k, command::IDEA_CAPTURE, json!({"text": "secret idea"}));
+    drop(k);
+    let old = w.backup();
+    let k = open(&w.home());
+    w.forget(&k, &idea);
+    drop(k);
+    w.backup();
+    w.wipe();
+    let said = w.restore(&old);
+    assert!(said.contains("1 thing(s) forgotten"), "{said}");
+    let k = open(&w.home());
+    let shown = read(&k, command::IDEA_SHOW, json!({"idea_id": idea["idea_id"]}));
+    assert_eq!(shown["text"], Value::Null);
+    assert!(shown["forgotten_at"].is_i64(), "{shown}");
+    assert_eq!(files(&w.home().join("content")).len(), 0);
+    let found = read(&k, command::SEARCH_RUN, json!({"query": "idea"}));
+    assert_eq!(found["hits"], json!([]));
+    assert!(k.check_consistency().problems.is_empty());
 }
 
 /// T01.10 for a concept and a claim: also when the backup is from before what

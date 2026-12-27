@@ -1,12 +1,12 @@
-//! The kernel's own entities: the owner, projects and their locations, kept
-//! edits of generated pages, sample tasks and their runs. They live in the object registry
+//! The kernel's own entities: the owner, projects and their locations, ideas,
+//! kept edits of generated pages, sample tasks and their runs. They live in the object registry
 //! (`rikuri-storage`); their history lives in the ledger.
 
 use rikuri_api::command::{Outcome, VerificationStatus};
 use rikuri_domain::{
-    ActorId, AnyId, ContentId, DeletionUnitId, EventId, ExecutionIntent, LocationId, PrivacyClass,
-    ProjectId, ProjectTrust, ProjectionEditId, RunId, SchemaVersion, SpaceId, TaskId, Timestamp,
-    wire_enum,
+    ActorId, AnyId, ContentId, DeletionUnitId, EventId, ExecutionIntent, IdeaId, LocationId,
+    PrivacyClass, ProjectId, ProjectTrust, ProjectionEditId, RunId, SchemaVersion, SpaceId, TaskId,
+    Timestamp, wire_enum,
 };
 use rikuri_projects::Place;
 use rikuri_storage::Entity;
@@ -86,6 +86,50 @@ impl Entity for Location {
     /// A path says much about its owner, and nobody has classified it.
     fn privacy_class(&self) -> PrivacyClass {
         PrivacyClass::UNCLASSIFIED
+    }
+    fn deletion_unit(&self) -> Option<DeletionUnitId> {
+        Some(self.deletion_unit_id)
+    }
+}
+
+wire_enum! {
+    /// How far an idea has come (Architecture §20.2). None of them makes it a
+    /// decision or a fact. "Attached" comes with `idea.attach` (S05.03).
+    pub enum IdeaState {
+        Captured => "captured",
+        Exploring => "exploring",
+        Promising => "promising",
+        Adopted => "adopted",
+        Implemented => "implemented",
+        Rejected => "rejected",
+        Superseded => "superseded",
+    }
+}
+
+/// An idea in the owner's words, which never change and are encrypted
+/// content in a deletion unit of its own. Forgetting that unit leaves this
+/// row, without a word of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Idea {
+    pub id: IdeaId,
+    pub space_id: SpaceId,
+    pub content_id: ContentId,
+    pub state: IdeaState,
+    pub created_by: ActorId,
+    pub privacy_class: PrivacyClass,
+    pub deletion_unit_id: DeletionUnitId,
+}
+
+impl Entity for Idea {
+    type Id = IdeaId;
+    const KIND: &'static str = "idea";
+    const SCHEMA: SchemaVersion = SchemaVersion::V1;
+    fn id(&self) -> IdeaId {
+        self.id
+    }
+    fn privacy_class(&self) -> PrivacyClass {
+        self.privacy_class
     }
     fn deletion_unit(&self) -> Option<DeletionUnitId> {
         Some(self.deletion_unit_id)

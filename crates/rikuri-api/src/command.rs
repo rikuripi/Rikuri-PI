@@ -1,5 +1,5 @@
 //! The kernel's commands and their parameters: Stage 00, then knowledge
-//! (Stage Plan S01.14), encrypted content (S01.01), sources (S01.02),
+//! (Stage Plan S01.14), encrypted content (S01.01), sources and ideas (S01.02),
 //! imports (S01.03), projects (S01.06), search (S01.07), the Markdown
 //! projection (S01.08) and inert grants (S01.15). Every parameter struct refuses unknown fields, so a
 //! misspelled or injected field is an error rather than silently ignored.
@@ -41,6 +41,10 @@
 //! | `content.put` | yes | [`ContentPut`] |
 //! | `content.show` | no | [`ContentShow`] |
 //! | `content.forget` | yes | [`ContentForget`] |
+//! | `idea.capture` | yes | [`IdeaCapture`] |
+//! | `idea.mark` | yes | [`IdeaMark`] |
+//! | `idea.show` | no | [`IdeaRef`] |
+//! | `idea.list` | no | [`IdeaList`] |
 //! | `source.capture` | yes | [`SourceCapture`] |
 //! | `source.update` | yes | [`SourceUpdate`] |
 //! | `source.list` | no | [`SourceList`] |
@@ -68,8 +72,8 @@
 use std::collections::BTreeSet;
 
 use rikuri_domain::{
-    AnyId, ClaimId, ConceptId, ContentId, ConversationId, DeletionUnitId, GrantId, LocationId,
-    MessageId, PrivacyClass, ProjectId, ProjectionEditId, RelationId, RunId, SourceId,
+    AnyId, ClaimId, ConceptId, ContentId, ConversationId, DeletionUnitId, GrantId, IdeaId,
+    LocationId, MessageId, PrivacyClass, ProjectId, ProjectionEditId, RelationId, RunId, SourceId,
     SourceSpanId, SourceVersionId, TaskId, Timestamp, wire_enum,
 };
 use serde::{Deserialize, Serialize};
@@ -109,6 +113,10 @@ pub const GRANT_LIST: &str = "grant.list";
 pub const CONTENT_PUT: &str = "content.put";
 pub const CONTENT_SHOW: &str = "content.show";
 pub const CONTENT_FORGET: &str = "content.forget";
+pub const IDEA_CAPTURE: &str = "idea.capture";
+pub const IDEA_MARK: &str = "idea.mark";
+pub const IDEA_SHOW: &str = "idea.show";
+pub const IDEA_LIST: &str = "idea.list";
 pub const SOURCE_CAPTURE: &str = "source.capture";
 pub const SOURCE_UPDATE: &str = "source.update";
 pub const SOURCE_LIST: &str = "source.list";
@@ -170,6 +178,10 @@ pub const ALL: &[&str] = &[
     CONTENT_PUT,
     CONTENT_SHOW,
     CONTENT_FORGET,
+    IDEA_CAPTURE,
+    IDEA_MARK,
+    IDEA_SHOW,
+    IDEA_LIST,
     SOURCE_CAPTURE,
     SOURCE_UPDATE,
     SOURCE_LIST,
@@ -223,6 +235,8 @@ pub fn is_consequential(command: &str) -> bool {
             | GRANT_REVOKE
             | CONTENT_PUT
             | CONTENT_FORGET
+            | IDEA_CAPTURE
+            | IDEA_MARK
             | SOURCE_CAPTURE
             | SOURCE_UPDATE
             | MESSAGE_ADD
@@ -608,6 +622,66 @@ pub struct ContentForget {
     pub deletion_unit_id: DeletionUnitId,
 }
 
+// --------------------------------------------------------------- ideas
+
+/// `idea.capture`: an idea in the owner's words, stored encrypted in the
+/// owner's space with a deletion unit of its own. `content.forget` of that
+/// unit forgets it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdeaCapture {
+    /// Something other than spaces; stored exactly as given. Nothing else is
+    /// asked for (PRD IDEA-001).
+    pub text: String,
+    /// Defaults to `local_only`, the class of content nobody has classified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_class: Option<PrivacyClass>,
+}
+
+/// Never shows the words.
+impl std::fmt::Debug for IdeaCapture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdeaCapture")
+            .field("bytes", &self.text.len())
+            .field("privacy_class", &self.privacy_class)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `idea.mark`: how far an idea has come. Any other state may follow any, as
+/// people change their minds; the history has them all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdeaMark {
+    pub idea_id: IdeaId,
+    /// `captured`, `exploring`, `promising`, `adopted`, `implemented`,
+    /// `rejected` or `superseded`.
+    pub state: String,
+}
+
+/// `idea.show`: one idea with its words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdeaRef {
+    pub idea_id: IdeaId,
+}
+
+/// `idea.list`: the owner's ideas with how each begins, oldest first,
+/// forgotten ones too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdeaList {
+    /// Only those in this state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// Start after this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<IdeaId>,
+    /// 1–200; default 50.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
 // ------------------------------------------------------------- sources
 //
 // A source is one chat or one note. Its text and titles are encrypted under
@@ -921,6 +995,8 @@ mod tests {
                 &GRANT_REVOKE,
                 &CONTENT_PUT,
                 &CONTENT_FORGET,
+                &IDEA_CAPTURE,
+                &IDEA_MARK,
                 &SOURCE_CAPTURE,
                 &SOURCE_UPDATE,
                 &MESSAGE_ADD,
@@ -957,6 +1033,18 @@ mod tests {
         assert_eq!(
             format!("{p:?}"),
             "ContentPut { bytes: 6, privacy_class: None, .. }"
+        );
+    }
+
+    #[test]
+    fn printing_an_idea_never_shows_its_words() {
+        let idea = IdeaCapture {
+            text: "secret".into(),
+            privacy_class: None,
+        };
+        assert_eq!(
+            format!("{idea:?}"),
+            "IdeaCapture { bytes: 6, privacy_class: None, .. }"
         );
     }
 

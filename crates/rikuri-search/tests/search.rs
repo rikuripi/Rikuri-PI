@@ -5,7 +5,7 @@
 use proptest::prelude::*;
 use rikuri_content::{ContentStore, NewContent, SecretKey};
 use rikuri_domain::{
-    ActorId, ClaimId, ConceptId, ContentId, DeletionUnitId, InstructionAuthority, Origin,
+    ActorId, ClaimId, ConceptId, ContentId, DeletionUnitId, IdeaId, InstructionAuthority, Origin,
     PrivacyClass, SpaceId, Timestamp,
 };
 use rikuri_knowledge::{
@@ -32,6 +32,8 @@ mod support {
         /// Stands for the ledger: every write moves it.
         pub state: std::cell::Cell<u64>,
         pub index: std::cell::RefCell<SearchIndex>,
+        /// Of both spaces, as a careless caller would give them.
+        pub ideas: std::cell::RefCell<Vec<IdeaWords>>,
     }
 
     pub struct Space {
@@ -74,6 +76,7 @@ mod support {
             theirs,
             state: 1.into(),
             index: SearchIndex::default().into(),
+            ideas: vec![].into(),
         }
     }
 
@@ -176,6 +179,28 @@ mod support {
             (stored.content_id, stored.deletion_unit_id)
         }
 
+        /// An idea, whose text an object of the caller names.
+        pub fn idea(&self, of: &Space, text: &str) -> IdeaWords {
+            let (content_id, deletion_unit_id) = self.loose(of, text);
+            let idea = IdeaWords {
+                id: IdeaId::generate(&self.ids).unwrap(),
+                space_id: of.id,
+                content_id,
+                deletion_unit_id,
+            };
+            self.change(|tx| {
+                tx.execute(
+                    "INSERT INTO objects (id, kind, schema_version, version, created_at_ms,
+                        updated_at_ms, privacy_class, deletion_unit_id, body)
+                     VALUES (?1, 'idea', 1, 1, 1, 1, 'secret', ?2, '{}')",
+                    [idea.id.to_string(), deletion_unit_id.to_string()],
+                )
+                .map_err(StorageError::from)
+            });
+            self.ideas.borrow_mut().push(idea);
+            idea
+        }
+
         pub fn concept(&self, of: &Space, label: &str) -> ConceptId {
             self.concept_as(of, label, PrivacyClass::Normal, of.owner)
         }
@@ -232,6 +257,7 @@ mod support {
                         tx,
                         scope: &of.scope,
                         content: &self.content,
+                        ideas: &self.ideas.borrow(),
                         state: self.state.get(),
                     };
                     let found = index.search(&view, &query(q), k);
@@ -292,6 +318,7 @@ fn every_kind_is_found_with_its_passage_and_origin() {
     );
     let note = w.note(me, "Camp/Lantern", "# Camp\nBring the lantern\n");
     let (loose, _) = w.loose(me, "my lantern code is 1234");
+    let idea = w.idea(me, "a lantern kite");
     let concept = w.concept(me, "lantern");
     let claim = w.claim(me, concept, "A lantern needs oil");
 
@@ -346,6 +373,12 @@ fn every_kind_is_found_with_its_passage_and_origin() {
         (
             Item::Content(loose),
             "my lantern code is 1234",
+            user,
+            PrivacyClass::Secret,
+        ),
+        (
+            Item::Idea(idea.id),
+            "a lantern kite",
             user,
             PrivacyClass::Secret,
         ),
@@ -543,9 +576,10 @@ fn another_space_cannot_be_told_from_an_empty_one() {
             }
             w.chat(them, "rare", &[(MessageRole::User, "rare")]);
             w.loose(them, "common");
+            w.idea(them, "common");
             let concept = w.concept(them, "common");
             w.claim(them, concept, "rare common");
-            assert_eq!(w.found(them, "common", 100).hits.len(), 63);
+            assert_eq!(w.found(them, "common", 100).hits.len(), 64);
         }
         let mut seen = vec![];
         for q in ["rare", "common", "common rare", "theirs"] {
@@ -750,6 +784,7 @@ fn a_failure_of_more_than_one_text_fails_the_search() {
                 tx,
                 scope: &w.mine.scope,
                 content: &w.content,
+                ideas: &[],
                 state: w.state.get(),
             };
             let found = w.index.borrow_mut().search(&view, &query("harbour"), 9);

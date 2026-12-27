@@ -38,6 +38,7 @@ pub(crate) mod backup;
 pub(crate) mod content;
 pub(crate) mod forget;
 pub(crate) mod grants;
+pub(crate) mod ideas;
 pub(crate) mod imports;
 pub(crate) mod knowledge;
 pub(crate) mod projection;
@@ -108,6 +109,7 @@ enum Asked<'a> {
     Import(&'a ContentStore, &'a imports::Run<'a>),
     Projects(&'a projects::Write),
     Grants(&'a grants::Write),
+    Ideas(&'a ContentStore, &'a ideas::Write),
     Projection(&'a ContentStore, &'a projection::Keep),
 }
 
@@ -133,6 +135,11 @@ enum Before<'a> {
     ),
     Projects(&'a projects::Write, crate::candidate::ProjectsBefore),
     Grants(&'a grants::Write, crate::candidate::GrantsBefore),
+    Ideas(
+        &'a ContentStore,
+        &'a ideas::Write,
+        crate::candidate::IdeasBefore,
+    ),
     Projection(
         &'a ContentStore,
         &'a projection::Keep,
@@ -160,6 +167,7 @@ impl<'a> Asked<'a> {
                 Before::Projects(w, crate::candidate::ProjectsBefore::read(tx, w)?)
             }
             Asked::Grants(w) => Before::Grants(w, crate::candidate::GrantsBefore::read(tx, w)?),
+            Asked::Ideas(c, w) => Before::Ideas(c, w, crate::candidate::IdeasBefore::read(tx, w)?),
             Asked::Projection(c, w) => {
                 Before::Projection(c, w, crate::candidate::ProjectionBefore::read(tx, w)?)
             }
@@ -171,6 +179,7 @@ impl<'a> Asked<'a> {
     fn replays(self, tx: &Tx<'_>, record: &IdempotencyRecord) -> Result<(), Fail> {
         match self {
             Asked::Content(c, content::Write::Put { text, .. })
+            | Asked::Ideas(c, ideas::Write::Capture { text, .. })
                 if !content::same_text(tx, c, record, text)? =>
             {
                 Err(idempotency_conflict(record))
@@ -192,7 +201,7 @@ impl<'a> Asked<'a> {
     /// forget, and would confirm a guess (ADR 0020 §2).
     fn hash(self, command: &str, params: &Value) -> String {
         let words = match self {
-            Asked::Content(..) => content::WORDS,
+            Asked::Content(..) | Asked::Ideas(..) => content::WORDS,
             Asked::Knowledge(_) => knowledge::WORDS,
             Asked::Sources(..) => sources::WORDS,
             // an import's words are its payload, which is not a parameter
@@ -525,6 +534,10 @@ impl Kernel {
             command::CONTENT_PUT => self.write_content(req, content::put),
             command::CONTENT_FORGET => self.write_content(req, content::forget),
             command::CONTENT_SHOW => self.read_texts(req, content::show),
+            command::IDEA_CAPTURE => self.write_ideas(req, ideas::capture),
+            command::IDEA_MARK => self.write_ideas(req, ideas::mark),
+            command::IDEA_SHOW => self.read_texts(req, ideas::show),
+            command::IDEA_LIST => self.read_texts(req, ideas::list),
             command::SOURCE_CAPTURE => self.write_sources(req, sources::capture),
             command::SOURCE_UPDATE => self.write_sources(req, sources::update),
             command::MESSAGE_ADD => self.write_sources(req, sources::message),
@@ -672,6 +685,22 @@ impl Kernel {
         let key = client_key(req)?;
         self.consequential(req, &key, Asked::Grants(&write), |tx, now| {
             self.plan_grants(tx, now, &key, &write)
+        })
+    }
+
+    /// An idea write, as [`Kernel::write_content`].
+    fn write_ideas<P: DeserializeOwned>(
+        &self,
+        req: &Request,
+        parse: impl FnOnce(P) -> Result<ideas::Write, Fail>,
+    ) -> Result<Applied, Fail> {
+        let write = parse(params(req)?)?;
+        let key = client_key(req)?;
+        let content = self
+            .content
+            .for_write(matches!(write, ideas::Write::Capture { .. }))?;
+        self.consequential(req, &key, Asked::Ideas(content, &write), |tx, now| {
+            self.plan_ideas(tx, now, &key, content, &write)
         })
     }
 
@@ -887,6 +916,14 @@ impl Kernel {
                     Before::Grants(write, before) => {
                         crate::candidate::check_grants(tx, write, before, &done, &planned.result)?
                     }
+                    Before::Ideas(content, write, before) => crate::candidate::check_ideas(
+                        tx,
+                        content,
+                        write,
+                        before,
+                        &done,
+                        &planned.result,
+                    )?,
                     Before::Projection(content, keep, before) => {
                         crate::candidate::check_projection(
                             tx,
@@ -1554,6 +1591,8 @@ pub(crate) mod plant {
             const { RefCell::new(None) };
         static SWAPPED_GRANTS: RefCell<Option<super::grants::Write>> =
             const { RefCell::new(None) };
+        static SWAPPED_IDEAS: RefCell<Option<super::ideas::Write>> =
+            const { RefCell::new(None) };
         static CHANGED_PROJECTION: RefCell<Option<KeepChange>> = const { RefCell::new(None) };
         static CHANGED_IMPORT: RefCell<Option<Change>> = const { RefCell::new(None) };
         static ALTERED: RefCell<Option<Alteration>> = const { RefCell::new(None) };
@@ -1602,6 +1641,15 @@ pub(crate) mod plant {
 
     pub(crate) fn swapped_grants() -> Option<super::grants::Write> {
         SWAPPED_GRANTS.with(|s| s.borrow().clone())
+    }
+
+    /// The next idea plans carry out `w`, whatever was asked.
+    pub(crate) fn swap_ideas(w: super::ideas::Write) {
+        SWAPPED_IDEAS.with(|s| *s.borrow_mut() = Some(w));
+    }
+
+    pub(crate) fn swapped_ideas() -> Option<super::ideas::Write> {
+        SWAPPED_IDEAS.with(|s| s.borrow().clone())
     }
 
     /// The next kept edits are kept changed by `f`.
@@ -1660,6 +1708,7 @@ pub(crate) mod plant {
         SWAPPED_SOURCES.with(|s| *s.borrow_mut() = None);
         SWAPPED_PROJECTS.with(|s| *s.borrow_mut() = None);
         SWAPPED_GRANTS.with(|s| *s.borrow_mut() = None);
+        SWAPPED_IDEAS.with(|s| *s.borrow_mut() = None);
         CHANGED_PROJECTION.with(|s| *s.borrow_mut() = None);
         CHANGED_IMPORT.with(|c| *c.borrow_mut() = None);
         ALTERED.with(|a| *a.borrow_mut() = None);
@@ -1680,6 +1729,8 @@ pub(crate) mod plant {
 mod content_check_tests;
 #[cfg(test)]
 mod grants_check_tests;
+#[cfg(test)]
+mod ideas_check_tests;
 #[cfg(test)]
 mod imports_check_tests;
 #[cfg(test)]

@@ -69,6 +69,9 @@ enum Command {
     /// cannot share yet, and nothing reads them.
     #[command(subcommand)]
     Grant(GrantCommand),
+    /// Ideas in your own words, stored encrypted.
+    #[command(subcommand)]
+    Idea(IdeaCommand),
     /// Private texts, stored encrypted.
     #[command(subcommand)]
     Content(ContentCommand),
@@ -456,6 +459,47 @@ enum GrantCommand {
     /// Your grants, oldest first, also revoked and expired ones.
     List {
         /// Start after this grant.
+        #[arg(long)]
+        after: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+}
+
+#[derive(Subcommand)]
+enum IdeaCommand {
+    /// Store the idea on standard input, exactly as given. Nothing else is
+    /// needed.
+    Capture {
+        /// normal, private, local_only or secret (default: local_only).
+        #[arg(long)]
+        privacy: Option<String>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Say how far an idea has come. It stays an idea, not a decision.
+    Mark {
+        #[arg(long)]
+        idea: String,
+        /// captured, exploring, promising, adopted, implemented, rejected or
+        /// superseded.
+        #[arg(long)]
+        state: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// An idea with its words. To forget it, give its deletion_unit_id to
+    /// `content forget`.
+    Show {
+        #[arg(long)]
+        idea: String,
+    },
+    /// Your ideas and how each begins, oldest first, also forgotten ones.
+    List {
+        /// Only those in this state.
+        #[arg(long)]
+        state: Option<String>,
+        /// Start after this idea.
         #[arg(long)]
         after: Option<String>,
         #[arg(long, default_value_t = 50)]
@@ -891,6 +935,7 @@ fn request(cmd: &Command) -> Result<Request, String> {
         Command::Claim(c) => claim(c),
         Command::Relation(c) => relation(c),
         Command::Grant(c) => grant(c),
+        Command::Idea(c) => idea(c),
         Command::Content(c) => content(c),
         Command::Source(c) => source(c),
         Command::Message(c) => message(c),
@@ -1156,6 +1201,45 @@ fn grant(cmd: &GrantCommand) -> Result<Request, String> {
                 params["after"] = json!(grant);
             }
             Ok(Request::new(command::GRANT_LIST, params))
+        }
+    }
+}
+
+fn idea(cmd: &IdeaCommand) -> Result<Request, String> {
+    match cmd {
+        IdeaCommand::Capture {
+            privacy,
+            idempotency_key,
+        } => write(
+            command::IDEA_CAPTURE,
+            json!({"text": stdin("the idea")?, "privacy_class": privacy}),
+            idempotency_key,
+        ),
+        IdeaCommand::Mark {
+            idea,
+            state,
+            idempotency_key,
+        } => write(
+            command::IDEA_MARK,
+            json!({"idea_id": idea, "state": state}),
+            idempotency_key,
+        ),
+        IdeaCommand::Show { idea } => {
+            Ok(Request::new(command::IDEA_SHOW, json!({"idea_id": idea})))
+        }
+        IdeaCommand::List {
+            state,
+            after,
+            limit,
+        } => {
+            let mut params = json!({"limit": limit});
+            if let Some(state) = state {
+                params["state"] = json!(state);
+            }
+            if let Some(idea) = after {
+                params["after"] = json!(idea);
+            }
+            Ok(Request::new(command::IDEA_LIST, params))
         }
     }
 }
