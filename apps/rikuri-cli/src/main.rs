@@ -7,6 +7,7 @@
 //! 0 success, 2 usage, 3 request refused, 4 daemon unavailable, 5 daemon
 //! failure.
 
+mod copy;
 mod folder;
 mod live;
 
@@ -72,6 +73,10 @@ enum Command {
     /// Ideas in your own words, stored encrypted.
     #[command(subcommand)]
     Idea(IdeaCommand),
+    /// Finished files, such as a report or an image: an encrypted copy of
+    /// each, inside Rikuri.
+    #[command(subcommand)]
+    Artifact(ArtifactCommand),
     /// Private texts, stored encrypted.
     #[command(subcommand)]
     Content(ContentCommand),
@@ -91,7 +96,7 @@ enum Command {
     #[command(subcommand)]
     Location(LocationCommand),
     /// Find messages, notes, titles, texts, ideas, concepts and claims that
-    /// hold every word, best match first.
+    /// hold every word, and artifacts by their name, best match first.
     Search {
         /// Words, and phrases in double quotes: '"blue suitcase" piano'.
         #[arg(required = true)]
@@ -508,6 +513,38 @@ enum IdeaCommand {
 }
 
 #[derive(Subcommand)]
+enum ArtifactCommand {
+    /// Keep an encrypted copy of FILE and its name, up to 64 MiB. FILE itself
+    /// stays as it is and is not looked at again.
+    Save {
+        file: PathBuf,
+        /// normal, private, local_only or secret (default: local_only).
+        #[arg(long)]
+        privacy: Option<String>,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Your artifacts by name, oldest first, also forgotten ones. To forget
+    /// one, give its deletion_unit_id to `content forget`.
+    List {
+        /// Start after this artifact.
+        #[arg(long)]
+        after: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+    /// Write a copy of what is kept to a new file. That copy is not
+    /// encrypted, and forgetting the artifact does not reach it.
+    Copy {
+        #[arg(long)]
+        artifact: String,
+        /// The file to make. One that exists is not overwritten.
+        #[arg(long)]
+        to: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
 enum ContentCommand {
     /// Store the text on standard input, exactly as given.
     Put {
@@ -752,6 +789,7 @@ fn main() -> ExitCode {
             name_the_note(&response, &message.2);
             match &cli.command {
                 Command::Project(ProjectCommand::Resolve { .. }) => live::checked(response),
+                Command::Artifact(ArtifactCommand::Copy { to, .. }) => copy::copied(response, to),
                 _ => response,
             }
         }
@@ -806,8 +844,20 @@ fn name_the_note(response: &Response, notes: &[String]) {
 }
 
 /// The request, the bytes that follow it, and the notes in them: only an
-/// import has any bytes, and only that of a folder has notes.
+/// import and an artifact have any bytes, and only a folder has notes.
 fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>, Vec<String>), String> {
+    if let Command::Artifact(ArtifactCommand::Save {
+        file,
+        privacy,
+        idempotency_key,
+    }) = cmd
+    {
+        let read = named_files(std::slice::from_ref(file))?;
+        let params = json!({ "privacy_class": privacy });
+        let req = write(command::ARTIFACT_SAVE, params, idempotency_key)?;
+        let (req, payload) = with_files(req, &read)?;
+        return Ok((req, payload, vec![]));
+    }
     let Command::Import {
         importer,
         files,
@@ -831,24 +881,30 @@ fn message_for(cmd: &Command) -> Result<(Request, Vec<u8>, Vec<String>), String>
         Some(folder) => folder::notes(folder, vault.as_deref())?,
         None => named_files(files)?,
     };
-    let export: Vec<PayloadFile<'_>> = read
+    let params = json!({"importer": importer, "captured_at": captured_at_ms,
+                        "privacy_class": privacy,
+                        "bring_back": (!bring_back.is_empty()).then_some(bring_back)});
+    let req = write(command::IMPORT_RUN, params, idempotency_key)?;
+    let (req, payload) = with_files(req, &read)?;
+    let notes = match one_folder {
+        Some(_) => read.into_iter().map(|(path, _)| path).collect(),
+        None => vec![],
+    };
+    Ok((req, payload, notes))
+}
+
+/// `req` with `files` as its payload.
+fn with_files(mut req: Request, files: &[(String, Vec<u8>)]) -> Result<(Request, Vec<u8>), String> {
+    let files: Vec<PayloadFile<'_>> = files
         .iter()
         .map(|(name, bytes)| PayloadFile {
             path: name.clone(),
             bytes,
         })
         .collect();
-    let payload = payload::join(&export).map_err(|e| e.message)?;
-    let params = json!({"importer": importer, "captured_at": captured_at_ms,
-                        "privacy_class": privacy,
-                        "bring_back": (!bring_back.is_empty()).then_some(bring_back)});
-    let mut req = write(command::IMPORT_RUN, params, idempotency_key)?;
+    let payload = payload::join(&files).map_err(|e| e.message)?;
     req.payload_bytes = Some(u64::try_from(payload.len()).map_err(|e| e.to_string())?);
-    let notes = match one_folder {
-        Some(_) => read.into_iter().map(|(path, _)| path).collect(),
-        None => vec![],
-    };
-    Ok((req, payload, notes))
+    Ok((req, payload))
 }
 
 /// Each file with its own name, without its folder's.
@@ -936,6 +992,7 @@ fn request(cmd: &Command) -> Result<Request, String> {
         Command::Relation(c) => relation(c),
         Command::Grant(c) => grant(c),
         Command::Idea(c) => idea(c),
+        Command::Artifact(c) => artifact(c),
         Command::Content(c) => content(c),
         Command::Source(c) => source(c),
         Command::Message(c) => message(c),
@@ -1241,6 +1298,23 @@ fn idea(cmd: &IdeaCommand) -> Result<Request, String> {
             }
             Ok(Request::new(command::IDEA_LIST, params))
         }
+    }
+}
+
+fn artifact(cmd: &ArtifactCommand) -> Result<Request, String> {
+    match cmd {
+        ArtifactCommand::Save { .. } => Err("a file is sent with its request".into()),
+        ArtifactCommand::List { after, limit } => {
+            let mut params = json!({"limit": limit});
+            if let Some(artifact) = after {
+                params["after"] = json!(artifact);
+            }
+            Ok(Request::new(command::ARTIFACT_LIST, params))
+        }
+        ArtifactCommand::Copy { artifact, .. } => Ok(Request::new(
+            command::ARTIFACT_READ,
+            json!({"artifact_id": artifact}),
+        )),
     }
 }
 

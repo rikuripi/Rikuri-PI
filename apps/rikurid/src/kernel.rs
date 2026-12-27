@@ -34,6 +34,7 @@ use crate::crash::{CrashHook, CrashPoint, Crashed, Progress};
 use crate::entities::{Owner, Project, Run, RunStatus, Task, TaskStatus};
 use crate::health::{self, ComponentHealth, ConsistencyReport};
 
+pub(crate) mod artifacts;
 pub(crate) mod backup;
 pub(crate) mod content;
 pub(crate) mod forget;
@@ -110,6 +111,7 @@ enum Asked<'a> {
     Projects(&'a projects::Write),
     Grants(&'a grants::Write),
     Ideas(&'a ContentStore, &'a ideas::Write),
+    Artifact(&'a ContentStore, &'a artifacts::Save<'a>),
     Projection(&'a ContentStore, &'a projection::Keep),
 }
 
@@ -140,6 +142,11 @@ enum Before<'a> {
         &'a ideas::Write,
         crate::candidate::IdeasBefore,
     ),
+    Artifact(
+        &'a ContentStore,
+        &'a artifacts::Save<'a>,
+        crate::candidate::ArtifactBefore,
+    ),
     Projection(
         &'a ContentStore,
         &'a projection::Keep,
@@ -168,6 +175,9 @@ impl<'a> Asked<'a> {
             }
             Asked::Grants(w) => Before::Grants(w, crate::candidate::GrantsBefore::read(tx, w)?),
             Asked::Ideas(c, w) => Before::Ideas(c, w, crate::candidate::IdeasBefore::read(tx, w)?),
+            Asked::Artifact(c, w) => {
+                Before::Artifact(c, w, crate::candidate::ArtifactBefore::read(tx)?)
+            }
             Asked::Projection(c, w) => {
                 Before::Projection(c, w, crate::candidate::ProjectionBefore::read(tx, w)?)
             }
@@ -193,6 +203,9 @@ impl<'a> Asked<'a> {
             Asked::Import(c, run) if !imports::same_export(tx, c, record, run)? => {
                 Err(idempotency_conflict(record))
             }
+            Asked::Artifact(c, w) if !artifacts::same_file(tx, c, record, w)? => {
+                Err(idempotency_conflict(record))
+            }
             _ => Ok(()),
         }
     }
@@ -204,10 +217,11 @@ impl<'a> Asked<'a> {
             Asked::Content(..) | Asked::Ideas(..) => content::WORDS,
             Asked::Knowledge(_) => knowledge::WORDS,
             Asked::Sources(..) => sources::WORDS,
-            // an import's words are its payload, which is not a parameter
-            // and a kept edit's are not in its request at all
+            // the words of an import and an artifact are their payload, which
+            // is not a parameter, and a kept edit's are not in its request at all
             Asked::Task
             | Asked::Import(..)
+            | Asked::Artifact(..)
             | Asked::Projects(_)
             | Asked::Grants(_)
             | Asked::Projection(..) => &[],
@@ -538,6 +552,9 @@ impl Kernel {
             command::IDEA_MARK => self.write_ideas(req, ideas::mark),
             command::IDEA_SHOW => self.read_texts(req, ideas::show),
             command::IDEA_LIST => self.read_texts(req, ideas::list),
+            command::ARTIFACT_SAVE => self.save_artifact(req, payload),
+            command::ARTIFACT_LIST => self.read_texts(req, artifacts::list),
+            command::ARTIFACT_READ => self.read_texts(req, artifacts::read),
             command::SOURCE_CAPTURE => self.write_sources(req, sources::capture),
             command::SOURCE_UPDATE => self.write_sources(req, sources::update),
             command::MESSAGE_ADD => self.write_sources(req, sources::message),
@@ -920,6 +937,14 @@ impl Kernel {
                         tx,
                         content,
                         write,
+                        before,
+                        &done,
+                        &planned.result,
+                    )?,
+                    Before::Artifact(content, save, before) => crate::candidate::check_artifact(
+                        tx,
+                        content,
+                        save,
                         before,
                         &done,
                         &planned.result,
@@ -1593,6 +1618,8 @@ pub(crate) mod plant {
             const { RefCell::new(None) };
         static SWAPPED_IDEAS: RefCell<Option<super::ideas::Write>> =
             const { RefCell::new(None) };
+        static SWAPPED_ARTIFACT: RefCell<Option<super::artifacts::Save<'static>>> =
+            const { RefCell::new(None) };
         static CHANGED_PROJECTION: RefCell<Option<KeepChange>> = const { RefCell::new(None) };
         static CHANGED_IMPORT: RefCell<Option<Change>> = const { RefCell::new(None) };
         static ALTERED: RefCell<Option<Alteration>> = const { RefCell::new(None) };
@@ -1652,6 +1679,15 @@ pub(crate) mod plant {
         SWAPPED_IDEAS.with(|s| s.borrow().clone())
     }
 
+    /// The next artifact plans carry out `w`, whatever was asked.
+    pub(crate) fn swap_artifact(w: super::artifacts::Save<'static>) {
+        SWAPPED_ARTIFACT.with(|s| *s.borrow_mut() = Some(w));
+    }
+
+    pub(crate) fn swapped_artifact() -> Option<super::artifacts::Save<'static>> {
+        SWAPPED_ARTIFACT.with(|s| s.borrow().clone())
+    }
+
     /// The next kept edits are kept changed by `f`.
     pub(crate) fn change_projection(f: impl Fn(&mut super::projection::Keep) + 'static) {
         CHANGED_PROJECTION.with(|c| *c.borrow_mut() = Some(Box::new(f)));
@@ -1709,6 +1745,7 @@ pub(crate) mod plant {
         SWAPPED_PROJECTS.with(|s| *s.borrow_mut() = None);
         SWAPPED_GRANTS.with(|s| *s.borrow_mut() = None);
         SWAPPED_IDEAS.with(|s| *s.borrow_mut() = None);
+        SWAPPED_ARTIFACT.with(|s| *s.borrow_mut() = None);
         CHANGED_PROJECTION.with(|s| *s.borrow_mut() = None);
         CHANGED_IMPORT.with(|c| *c.borrow_mut() = None);
         ALTERED.with(|a| *a.borrow_mut() = None);
@@ -1725,6 +1762,8 @@ pub(crate) mod plant {
     }
 }
 
+#[cfg(test)]
+mod artifacts_check_tests;
 #[cfg(test)]
 mod content_check_tests;
 #[cfg(test)]

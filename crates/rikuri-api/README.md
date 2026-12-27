@@ -12,7 +12,8 @@ The agent-facing contract of the Rikuri kernel: a versioned JSON envelope (one r
 - The error vocabulary: `ErrorCode` with stable wire names, each with an exit code and a retryable flag; `ApiError` (code, message, retryable, optional details).
 - The command list (Stage 00, the Knowledge Service's since S01.14, stored content's since S01.01, sources' since S01.02, imports' since S01.03, projects' since S01.06, search's since S01.07 and the projection's since S01.08) and their parameter types (`command`), each refusing unknown fields.
 - The local-socket client (`client::{send, send_with}`, Unix only), so every caller speaks the protocol the same way.
-- The payload (`payload`): the files of an export, which follow the request line of a command that takes them (only `import.run`). `Request::payload_bytes` announces their length.
+- The payload (`payload`): files that follow the request line of a command that takes them (`import.run`, `artifact.save`). `Request::payload_bytes` announces their length.
+- `base64`: bytes that are not text, inside an answer (`artifact.read`).
 - Limits: `ENVELOPE_VERSION`, `MAX_REQUEST_BYTES`, `payload::{MAX_PAYLOAD_BYTES, MAX_PATH_BYTES}`, `client::{RESPONSE_TIMEOUT, PAYLOAD_RESPONSE_TIMEOUT}`.
 
 ## Must not own

@@ -15,7 +15,8 @@ use super::knowledge::{Done, Effect, knowledge_failure};
 use super::ledger_failure;
 use super::projects::row;
 use crate::entities::{Idea, IdeaState, Owner};
-use crate::kernel::ideas::{Write, forgotten_at};
+use crate::kernel::content::forgotten_at;
+use crate::kernel::ideas::Write;
 
 /// The owner, their space and the idea a command names, before it runs.
 pub(crate) struct Before {
@@ -45,7 +46,7 @@ impl Before {
         if let Write::Mark { idea, .. } = w
             && let Some(found) = SqliteRepository::<Idea>::new().get(tx, *idea)?
             && found.value.space_id == space
-            && forgotten_at(tx, &found.value)
+            && forgotten_at(tx, found.value.deletion_unit_id)
                 .map_err(content_failure)?
                 .is_none()
         {

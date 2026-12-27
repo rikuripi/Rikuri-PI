@@ -3,11 +3,12 @@
 //! error states, stable error codes and documented CLI exit codes. Human
 //! rendering is a layer above this; machines read these shapes.
 //!
-//! One request per line in, one response per line out. An import's files
-//! follow its request line as a [`payload`]. The same envelope
-//! goes through the daemon's socket and the in-process adapter, and both
-//! must give the same answers (T00.09).
+//! One request per line in, one response per line out. The files of an
+//! import or an artifact follow the request line as a [`payload`]. The same
+//! envelope goes through the daemon's socket and the in-process adapter, and
+//! both must give the same answers (T00.09).
 
+pub mod base64;
 #[cfg(unix)]
 pub mod client;
 pub mod command;

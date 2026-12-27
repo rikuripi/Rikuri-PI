@@ -67,7 +67,7 @@ fn start_daemon(home: PathBuf, socket: PathBuf) -> TestResult {
 struct Step {
     args: Vec<String>,
     request: Request,
-    /// What follows the request: an import's files.
+    /// What follows the request: the files of an import or an artifact.
     payload: Vec<u8>,
     stdin: Option<String>,
 }
@@ -940,6 +940,131 @@ fn idea_subcommands_give_the_same_envelopes() {
     let params = json!({"limit": 5, "after": kite, "state": "captured"});
     let args = ["--state", "captured", "--after", &kite, "--limit", "5"];
     assert_eq!(list(&args, params), 1);
+}
+
+/// Artifacts (S01.02): saving and listing are the same through both adapters.
+/// Copying prints the same envelope with the bytes in a file instead, made
+/// for the owner alone, and overwrites nothing.
+#[test]
+fn an_artifact_goes_in_and_comes_back_out() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let cli_home = dir.path().join("cli-home");
+    let socket = server::socket_path(&cli_home);
+    start_daemon(cli_home, socket.clone()).unwrap();
+    let inproc = Kernel::open(&dir.path().join("inproc-home"), deterministic()).unwrap();
+    let run = |s: &Step| {
+        let r = same(&socket, &inproc, s).unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        r
+    };
+    run(&step(
+        &["init"],
+        Request::new(command::SYSTEM_INIT, json!({})),
+    ));
+    let key = "key-file-space";
+    run(&step(
+        &["space", "create", "--name", "P", "--idempotency-key", key],
+        Request::new(command::SPACE_CREATE, json!({"name": "P"})).with_idempotency_key(key),
+    ));
+    let bytes: Vec<u8> = (0..=255).chain(*b"\r\n\0").collect();
+    let source = dir.path().join("a report.pdf");
+    std::fs::write(&source, &bytes).unwrap();
+    let save = |options: &[&str], class: Value, key: &str| {
+        let from = source.to_str().unwrap();
+        let args = [
+            &["artifact", "save", from, "--idempotency-key", key],
+            options,
+        ]
+        .concat();
+        let file = PayloadFile {
+            path: "a report.pdf".into(),
+            bytes: &bytes,
+        };
+        let sent = payload::join(&[file]).unwrap();
+        let params = json!({ "privacy_class": class });
+        let mut req = Request::new(command::ARTIFACT_SAVE, params).with_idempotency_key(key);
+        req.payload_bytes = Some(sent.len().try_into().unwrap());
+        let mut s = step(&args, req);
+        s.payload = sent;
+        run(&s)
+    };
+    let made = save(&["--privacy", "private"], json!("private"), "key-file-0001");
+    let id = str_at(&made, "artifact_id").to_owned();
+    let plain = save(&[], Value::Null, "key-file-0002");
+    assert_eq!(plain["result"]["privacy_class"], "local_only");
+    let list = |args: &[&str], params: Value| {
+        let args = [&["artifact", "list"], args].concat();
+        let r = run(&step(&args, Request::new(command::ARTIFACT_LIST, params)));
+        r["result"]["artifacts"].as_array().unwrap().len()
+    };
+    assert_eq!(list(&[], json!({"limit": 50})), 2);
+    let args = ["--after", &id, "--limit", "5"];
+    assert_eq!(list(&args, json!({"limit": 5, "after": id})), 1);
+
+    // the original is not needed any more
+    std::fs::remove_file(&source).unwrap();
+    let copy = |id: &str, to: &Path| {
+        let to = to.to_str().unwrap();
+        let args = ["artifact", "copy", "--artifact", id, "--to", to];
+        let (out, code) = run_cli(&socket, &step(&args, Request::new("", json!({})))).unwrap();
+        (serde_json::from_str::<Value>(&out).unwrap(), code)
+    };
+    let to = dir.path().join("copy.pdf");
+    let (said, code) = copy(&id, &to);
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(std::fs::read(&to).unwrap(), bytes);
+    let mode = std::fs::metadata(&to).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let read = Request::new(command::ARTIFACT_READ, json!({"artifact_id": id}));
+    let mut expected = serde_json::to_value(inproc.handle(&read)).unwrap();
+    let fields = expected["result"].as_object_mut().unwrap();
+    assert!(fields.remove("base64").unwrap().is_string());
+    fields.insert("copied_to".into(), json!(to.to_str().unwrap()));
+    assert_eq!(said, expected);
+
+    // what is there stays, also when it is a link to nothing
+    std::fs::write(&to, "mine").unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(dir.path().join("elsewhere"), &link).unwrap();
+    for to in [&to, &link, &dir.path().join("no-folder/copy")] {
+        let (said, code) = copy(&id, to);
+        assert_eq!(code, 3, "{said}");
+        assert_eq!(said["error"]["code"], "invalid_request");
+        assert!(!said.to_string().contains("base64"), "{said}");
+    }
+    assert_eq!(std::fs::read(&to).unwrap(), b"mine");
+    assert!(!dir.path().join("elsewhere").exists());
+
+    // neither an unknown artifact nor a forgotten one makes a file
+    let unit = str_at(&made, "deletion_unit_id");
+    let key = "key-file-0003";
+    run(&step(
+        &[
+            "content",
+            "forget",
+            "--unit",
+            unit,
+            "--idempotency-key",
+            key,
+        ],
+        Request::new(command::CONTENT_FORGET, json!({"deletion_unit_id": unit}))
+            .with_idempotency_key(key),
+    ));
+    let to = dir.path().join("nothing");
+    let (said, code) = copy(&id, &to);
+    assert_eq!(
+        (said["error"]["code"].as_str(), code),
+        (Some("invalid_state"), 3)
+    );
+    let ghost = "artifact_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    let (said, code) = copy(ghost, &to);
+    assert_eq!(
+        (said["error"]["code"].as_str(), code),
+        (Some("not_found"), 3)
+    );
+    assert!(!to.exists());
 }
 
 /// Sources, messages and spans (S01.02): every subcommand and option, with

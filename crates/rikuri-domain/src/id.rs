@@ -210,6 +210,8 @@ define_ids! {
     GrantId => "grant",
     /// An idea: a possibility in the owner's words, not taken for a fact.
     IdeaId => "idea",
+    /// A finished file, such as a report or an image, kept as it was.
+    ArtifactId => "artifact",
     /// An edit of a generated page, kept before the page was replaced.
     ProjectionEditId => "pedit",
     /// One backup of a Rikuri home (ADR 0014).

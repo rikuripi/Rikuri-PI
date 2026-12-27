@@ -14,10 +14,11 @@ use rikuri_domain::{
 };
 use rikuri_knowledge::SpaceScope;
 use rikuri_ledger::IdempotencyKey;
-use rikuri_search::IdeaWords;
+use rikuri_search::{Item, ObjectWords};
 use rikuri_storage::{Repository, SqliteRepository, StorageError, Tx, Versioned};
 use serde_json::{Value, json};
 
+use super::content::forgotten_at;
 use super::knowledge::{about, listed, not_found, owner_scope, page, personal_space, word};
 use super::sources::with;
 use super::{Fail, Kernel, Planned, id_failure, invalid};
@@ -72,23 +73,14 @@ fn all(tx: &Tx<'_>, scope: &SpaceScope) -> Result<Vec<Versioned<Idea>>, StorageE
     Ok(all)
 }
 
-/// When the idea was forgotten, if it was.
-pub(crate) fn forgotten_at(tx: &Tx<'_>, idea: &Idea) -> Result<Option<Timestamp>, ContentError> {
-    match rikuri_content::unit(tx, idea.deletion_unit_id)? {
-        Some(unit) => Ok(unit.forgotten_at),
-        None => Err(ContentError::NotFound {
-            kind: "deletion unit of an idea",
-        }),
-    }
-}
-
 /// Where the words of every idea are that can still be read, for search.
-pub(super) fn searchable(tx: &Tx<'_>, scope: &SpaceScope) -> Result<Vec<IdeaWords>, Fail> {
+pub(super) fn searchable(tx: &Tx<'_>, scope: &SpaceScope) -> Result<Vec<ObjectWords>, Fail> {
     let mut found = vec![];
     for Versioned { value: idea, .. } in all(tx, scope)? {
-        if forgotten_at(tx, &idea)?.is_none() {
-            found.push(IdeaWords {
-                id: idea.id,
+        if forgotten_at(tx, idea.deletion_unit_id)?.is_none() {
+            found.push(ObjectWords {
+                item: Item::Idea(idea.id),
+                origin: Origin::UserAuthored,
                 space_id: idea.space_id,
                 content_id: idea.content_id,
                 deletion_unit_id: idea.deletion_unit_id,
@@ -155,7 +147,7 @@ impl Kernel {
             Write::Mark { idea: id, state } => {
                 let old = get(tx, &scope, *id)?.ok_or_else(|| not_found("idea"))?;
                 let was = old.value.state;
-                if forgotten_at(tx, &old.value)?.is_some() {
+                if forgotten_at(tx, old.value.deletion_unit_id)?.is_some() {
                     return Err(refuse("this idea was forgotten", *id));
                 }
                 if was == *state {
@@ -214,7 +206,7 @@ fn row(tx: &Tx<'_>, idea: &Versioned<Idea>) -> Result<Value, Fail> {
     with(
         &idea.value,
         json!({"created_at": idea.created_at, "updated_at": idea.updated_at,
-               "forgotten_at": forgotten_at(tx, &idea.value)?}),
+               "forgotten_at": forgotten_at(tx, idea.value.deletion_unit_id)?}),
     )
 }
 

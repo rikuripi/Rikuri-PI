@@ -12,6 +12,7 @@ use std::process::{Command, Output};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use proptest::prelude::*;
+use rikuri_api::payload::{self, PayloadFile};
 use rikuri_api::{Request, Response, command};
 use rikuri_domain::{SystemClock, SystemIdSource};
 use rikuri_storage::rusqlite;
@@ -65,6 +66,7 @@ mod support {
             read(k, command::PROJECTION_EDITS, json!({})),
             read(k, command::GRANT_LIST, json!({})),
             read(k, command::IDEA_LIST, json!({})),
+            read(k, command::ARTIFACT_LIST, json!({})),
         ])
     }
 
@@ -112,6 +114,18 @@ mod support {
         }
         pub fn put(&self, k: &Kernel, text: &str) -> Value {
             self.write(k, command::CONTENT_PUT, json!({"text": text}))
+        }
+        pub fn save(&self, k: &Kernel, name: &str, bytes: &[u8]) -> Value {
+            let file = PayloadFile {
+                path: name.into(),
+                bytes,
+            };
+            let sent = payload::join(&[file]).unwrap();
+            self.n.set(self.n.get() + 1);
+            let key = format!("backup-{:06}", self.n.get());
+            let mut req = Request::new(command::ARTIFACT_SAVE, json!({}));
+            req.payload_bytes = Some(sent.len().try_into().unwrap());
+            ok(k.handle_with(&req.with_idempotency_key(&key), &sent))
         }
         pub fn forget(&self, k: &Kernel, stored: &Value) -> Value {
             let unit = json!({"deletion_unit_id": stored["deletion_unit_id"]});
@@ -277,6 +291,7 @@ fn everything_comes_back() {
     let idea = w.write(&k, command::IDEA_CAPTURE, idea);
     let params = json!({"idea_id": idea["idea_id"], "state": "promising"});
     w.write(&k, command::IDEA_MARK, params);
+    let file = w.save(&k, &format!("{word}.png"), b"\x89PNG\0");
     // one grant stands and one was taken back
     let params = json!({"recipient_kind": "person", "uses": ["read"], "until_revoked": true,
         "recipient": "actor_01ARZ3NDEKTSV4RRFFQ69G5FAV", "objects": concepts});
@@ -302,6 +317,10 @@ fn everything_comes_back() {
     assert_ne!(before.to_string().find("Fleet"), None);
     assert_eq!(before[7]["grants"].as_array().unwrap().len(), 2);
     assert_eq!(before[8]["ideas"][0]["begins"], "a boat for zanzibar");
+    assert_eq!(before[9]["artifacts"][0]["name"], "zanzibar.png");
+    let file = json!({"artifact_id": file["artifact_id"]});
+    let kept = read(&k, command::ARTIFACT_READ, file.clone());
+    assert_eq!(kept["bytes"], 5);
     let health = component(&k);
     assert_eq!(health["state"], "healthy", "{health}");
     assert!(
@@ -337,7 +356,7 @@ fn everything_comes_back() {
 
     w.wipe();
     let said = w.restore(&dir);
-    assert!(said.contains("7 text(s)"), "{said}");
+    assert!(said.contains("9 text(s)"), "{said}");
     assert!(!said.contains("other folder"), "{said}");
     assert!(
         said.contains("from the backup of 20") && said.contains(" UTC"),
@@ -445,6 +464,36 @@ fn a_forgotten_idea_stays_forgotten() {
     assert!(shown["forgotten_at"].is_i64(), "{shown}");
     assert_eq!(files(&w.home().join("content")).len(), 0);
     let found = read(&k, command::SEARCH_RUN, json!({"query": "idea"}));
+    assert_eq!(found["hits"], json!([]));
+    assert!(k.check_consistency().problems.is_empty());
+}
+
+/// T01.10 for an artifact: its row comes back, and neither its name nor its
+/// file.
+#[test]
+fn a_forgotten_artifact_stays_forgotten() {
+    let w = world();
+    let k = open(&w.home());
+    let file = w.save(&k, "secret file", b"secret");
+    drop(k);
+    let old = w.backup();
+    let k = open(&w.home());
+    w.forget(&k, &file);
+    drop(k);
+    w.backup();
+    w.wipe();
+    let said = w.restore(&old);
+    assert!(said.contains("1 thing(s) forgotten"), "{said}");
+    let k = open(&w.home());
+    let id = json!({"artifact_id": file["artifact_id"]});
+    let kept = read(&k, command::ARTIFACT_READ, id);
+    assert_eq!(
+        (&kept["name"], &kept["base64"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert!(kept["forgotten_at"].is_i64(), "{kept}");
+    assert_eq!(files(&w.home().join("content")).len(), 0);
+    let found = read(&k, command::SEARCH_RUN, json!({"query": "secret"}));
     assert_eq!(found["hits"], json!([]));
     assert!(k.check_consistency().problems.is_empty());
 }

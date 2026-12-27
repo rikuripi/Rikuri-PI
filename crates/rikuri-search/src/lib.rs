@@ -13,6 +13,6 @@ mod query;
 mod vector;
 
 pub use error::SearchError;
-pub use index::{Found, Hit, IdeaWords, Item, Passage, SearchIndex, Status, View};
+pub use index::{Found, Hit, Item, ObjectWords, Passage, SearchIndex, Status, View};
 pub use query::{MAX_QUERY_CHARS, Query};
 pub use vector::*;
