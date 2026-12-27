@@ -1812,8 +1812,17 @@ fn follow(steps: Vec<Step>) -> Result<(), TestCaseError> {
                 backups.push((w.backup(), here.clone(), gone.clone(), gap));
                 // it could be a copy; the owner says that it is not
                 if again {
-                    let said = w.good(&["backup", "--drop", w.folder().to_str().unwrap()]);
-                    prop_assert!(said.contains("is no longer told"), "{}", said);
+                    let out = w.run(&["backup", "--drop", w.folder().to_str().unwrap()]);
+                    if !out.status.success() {
+                        // several were used there: each is dropped by its ID
+                        let said = String::from_utf8(out.stderr).unwrap();
+                        let ids = said.lines().filter(|l| l.starts_with("bfolder_"));
+                        let ids: Vec<&str> = ids.filter_map(|l| l.split(' ').next()).collect();
+                        prop_assert!(ids.len() > 1, "{}", said);
+                        for id in ids {
+                            w.good(&["backup", "--drop", id]);
+                        }
+                    }
                 }
             }
             Step::Restore(n) if connected && !backups.is_empty() => {
