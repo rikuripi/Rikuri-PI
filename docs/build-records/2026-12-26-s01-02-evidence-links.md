@@ -25,7 +25,7 @@ Template A, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
 - **Whether the evidence exists** is known only to `rikuri-sources`, which depends on `rikuri-knowledge` and not the other way round. So its migration 2 puts a trigger on `rel`: the source exists, is in the same space, and is no more private than the relation. A foreign key was not possible in that direction, and is not needed: a source or span is never deleted.
 - **A forgotten source** takes no new link: the command and the check before the commit refuse it. Links that exist stay, and can be reviewed and corrected.
 - **Reading.** `claim.show` lists the accepted evidence with its source, and when that was forgotten. The words come from `span.show` and `source.read`, which stay the only way to them. `relation.list` of a source includes its passages.
-- **Pages** name evidence by kind and ID, never by title or words: those are on the chat's own page only, and go with it.
+- **Pages** name evidence by kind and by the ID of the link, never by title or words: those are on the chat's own page only, and go with it. Nor by the chat's ID, which marks a file that may have its words (second defect in §3).
 
 It is a one-way upgrade of the home. Going back needs a backup made before.
 
@@ -35,12 +35,15 @@ As in §1. No new command, no new event and no new package.
 
 **Defect found on the way** (in this change): a link asked to be less private than its chat was refused by the trigger, so the owner got `storage_failure` ("try again") and the store's health counted a failure. The command now refuses it as `invalid_request`. Test: `a_link_to_evidence_that_cannot_stand_is_refused`.
 
+**Defect found by the independent check** (in this change): after a chat was forgotten, a claim linked to the whole of it raised a false alarm at the next build. The claim's page had shown the chat's ID, and that ID is how Rikuri looks for files that may still have the forgotten words. So it named its own old page as suspect and said `degraded` until the build after that. If the owner had edited the page, the forget also said that it had not reached everything. A page now shows the link's ID instead, and `relation show` leads from there to the evidence. Test: `a_page_that_names_forgotten_evidence_raises_no_alarm`, in its own commit before the fix, where it fails: with its look at the page's wording left out, at `erased: false` and `still_in: 1`.
+
 **Changes to existing tests:**
 
 - `relation_rules_and_validation`: `cites` and `derived_from` between two claims were `Unsupported` until there were sources. Now they are `Invalid`, since a claim is no evidence. `decided_in` is still `Unsupported`.
 - `claim_to_claim_and_source_needing_types_are_classified` tested two functions that are gone. `each_type_joins_only_its_own_kinds_of_ends` replaces it and tries every type with every pair of ends.
 - `the_migration_is_recorded…`, `an_older_home_gains_the_tables…`, `an_older_home_gains_sources…`: the new version numbers. The last one also drops the new trigger, which no older home has.
 - `every_column_is_immutable_except_the_named_ones`: four more columns.
+- `crates/rikuri-knowledge/tests/forget.rs`: a helper has an arm for the two new kinds of end.
 - `every_crash_point_of_every_write_recovers_with_one_effect` (sources): one more command. A page's generator is now `rikuri-projection/3`.
 
 ## 4. Verify
@@ -53,7 +56,7 @@ As in §1. No new command, no new event and no new package.
 | Evidence missing, another owner's, or more private | `evidence_must_exist_in_the_same_space_and_be_no_more_private`, `a_link_to_evidence_that_cannot_stand_is_refused` |
 | Once per edge, corrected, rebuilt | `evidence_is_an_end_like_any_other` |
 | Crash points; a defect in the plan; a changed row | `every_crash_point_of_every_write…`, `a_link_to_evidence_that_differs_from_its_spec_is_refused`, `the_replay_finds_evidence_that_was_swapped` |
-| Pages | `evidence_is_named_without_its_words` |
+| Pages | `evidence_is_named_without_its_words`, `a_page_that_names_forgotten_evidence_raises_no_alarm` |
 | Older homes, with chains of corrections and chats | `a_version_3_store_upgrades_with_its_corrections_unchanged`, `a_version_1_store_upgrades…`, `an_older_home_with_relations_and_chats_gains_evidence` |
 
 **T01.12, a real migration through backup, upgrade and restore** (by hand, 2026-12-26, in a cloud container with made-up data). The programs were `main` at `494ced0` and this change, each driven through its own command line:

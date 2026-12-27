@@ -260,6 +260,8 @@ struct Site {
     subjects: BTreeMap<Node, Subject>,
     /// What to call each source or passage that a relation names. Never its
     /// title or words: those are on its own page only, and go when that goes.
+    /// Nor its ID, by which [`crate::Folder::left`] finds copies of that page:
+    /// the relation's stands there, and leads to it.
     evidence: BTreeMap<Node, String>,
 }
 
@@ -336,7 +338,7 @@ impl<'a> Draft<'a> {
             let outward = self.site.now(r.from) == here;
             let other = if outward { r.to } else { r.from };
             let other = match self.site.evidence.get(&other) {
-                Some(name) => name.clone(),
+                Some(name) => format!("{name} (`{}`)", r.id),
                 None => match self.link(other) {
                     Some(link) => link,
                     None => continue,
@@ -429,8 +431,7 @@ impl Site {
                 Some(_) => " that was forgotten",
                 None => "",
             };
-            let name = format!("{passage}{kind}{gone} (`{}`)", node.id());
-            self.evidence.insert(node, name);
+            self.evidence.insert(node, format!("{passage}{kind}{gone}"));
         }
         Ok(())
     }

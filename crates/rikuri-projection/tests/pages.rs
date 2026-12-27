@@ -752,7 +752,7 @@ fn a_secret_or_forgotten_source_has_no_page() {
     assert_eq!((all.pages.len(), all.withheld), (1, 1));
 }
 
-/// A page names the chat or passage a claim rests on by its ID alone: the
+/// A page names the chat or passage a claim rests on by the link's ID alone: the
 /// chat's title and words are on the chat's page, and go when that goes.
 #[test]
 fn evidence_is_named_without_its_words() {
@@ -777,36 +777,41 @@ fn evidence_is_named_without_its_words() {
     let c = w.concept("Treasure", Normal);
     let claim = Node::Claim(k);
     let (chat_n, note_n) = (Node::Source(chat.source.id), Node::Source(note.source.id));
-    w.relate(
+    let supports = w.relate(
         Node::Span(in_chat),
         RelationType::Supports,
         claim,
         LocalOnly,
     );
-    w.relate(claim, RelationType::Cites, Node::Span(in_note), LocalOnly);
-    w.relate(chat_n, RelationType::Contradicts, claim, LocalOnly);
+    let cited = w.relate(claim, RelationType::Cites, Node::Span(in_note), LocalOnly);
+    let whole = w.relate(chat_n, RelationType::Contradicts, claim, LocalOnly);
     let secret = Node::Source(hidden.source.id);
     w.relate(secret, RelationType::Supports, claim, Secret);
-    w.relate(
+    let derived = w.relate(
         Node::Concept(c),
         RelationType::DerivedFrom,
         note_n,
         LocalOnly,
     );
 
+    let [supports, cited, whole, derived] = [supports, cited, whole, derived].map(|r| r.id);
+
     let lines = |gone: &str| {
         [
-            format!("a passage of a chat{gone} (`{in_chat}`) supports this"),
-            format!("cites a passage of a note (`{in_note}`)"),
-            format!("contradicts a chat{gone} (`{}`)", chat.source.id),
+            format!("a passage of a chat{gone} (`{supports}`) supports this"),
+            format!("cites a passage of a note (`{cited}`)"),
+            format!("contradicts a chat{gone} (`{whole}`)"),
         ]
     };
     let page = w.page(k);
     assert_eq!(section(&page, "Relations"), lines(""));
     assert_eq!(page.privacy_class, LocalOnly, "as private as its evidence");
     assert!(!page.text.contains("oak") && !page.text.contains("Gold"));
-    assert!(!page.text.contains(&hidden.source.id.to_string()));
-    let from_note = [format!("derived from a note (`{}`)", note.source.id)];
+    // a chat's ID marks its own page: one with it may hold the words
+    for source in [&chat, &note, &hidden] {
+        assert!(!page.text.contains(&source.source.id.to_string()));
+    }
+    let from_note = [format!("derived from a note (`{derived}`)")];
     assert_eq!(section(&w.page(c), "Relations"), from_note);
 
     w.source_write(|s| {
