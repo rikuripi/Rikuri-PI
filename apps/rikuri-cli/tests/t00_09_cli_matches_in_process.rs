@@ -848,6 +848,100 @@ fn content_subcommands_give_the_same_envelopes() {
     assert_eq!(run(&show)["error"]["code"], "invalid_state");
 }
 
+/// Ideas (S01.02): every subcommand and option, with the words on standard
+/// input, against the request it stands for.
+#[test]
+fn idea_subcommands_give_the_same_envelopes() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli_home = dir.path().join("cli-home");
+    let socket = server::socket_path(&cli_home);
+    start_daemon(cli_home, socket.clone()).unwrap();
+    let inproc = Kernel::open(&dir.path().join("inproc-home"), deterministic()).unwrap();
+    let run = |args: &[&str], req: Request, text: Option<&str>| {
+        let mut s = step(args, req);
+        s.stdin = text.map(str::to_owned);
+        let r = same(&socket, &inproc, &s).unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        r
+    };
+    run(
+        &["init"],
+        Request::new(command::SYSTEM_INIT, json!({})),
+        None,
+    );
+    let key = "key-idea-space";
+    run(
+        &["space", "create", "--name", "P", "--idempotency-key", key],
+        Request::new(command::SPACE_CREATE, json!({"name": "P"})).with_idempotency_key(key),
+        None,
+    );
+    let words = "  a kite,\n\tas given \u{1f512}\n";
+    let key = "key-idea-0001";
+    let kite = run(
+        &[
+            "idea",
+            "capture",
+            "--privacy",
+            "private",
+            "--idempotency-key",
+            key,
+        ],
+        Request::new(
+            command::IDEA_CAPTURE,
+            json!({"text": words, "privacy_class": "private"}),
+        )
+        .with_idempotency_key(key),
+        Some(words),
+    );
+    let kite = str_at(&kite, "idea_id").to_owned();
+    // the words are all it takes
+    let key = "key-idea-0002";
+    let plain = run(
+        &["idea", "capture", "--idempotency-key", key],
+        Request::new(
+            command::IDEA_CAPTURE,
+            json!({"text": "b", "privacy_class": null}),
+        )
+        .with_idempotency_key(key),
+        Some("b"),
+    );
+    assert_eq!(plain["result"]["privacy_class"], "local_only");
+    let key = "key-idea-0003";
+    run(
+        &[
+            "idea",
+            "mark",
+            "--idea",
+            &kite,
+            "--state",
+            "exploring",
+            "--idempotency-key",
+            key,
+        ],
+        Request::new(
+            command::IDEA_MARK,
+            json!({"idea_id": kite, "state": "exploring"}),
+        )
+        .with_idempotency_key(key),
+        None,
+    );
+    let shown = run(
+        &["idea", "show", "--idea", &kite],
+        Request::new(command::IDEA_SHOW, json!({"idea_id": kite})),
+        None,
+    );
+    assert_eq!(str_at(&shown, "text"), words);
+    let list = |args: &[&str], params: Value| {
+        let args = [&["idea", "list"], args].concat();
+        let r = run(&args, Request::new(command::IDEA_LIST, params), None);
+        r["result"]["ideas"].as_array().unwrap().len()
+    };
+    assert_eq!(list(&[], json!({"limit": 50})), 2);
+    let params = json!({"limit": 5, "after": kite, "state": "captured"});
+    let args = ["--state", "captured", "--after", &kite, "--limit", "5"];
+    assert_eq!(list(&args, params), 1);
+}
+
 /// Sources, messages and spans (S01.02): every subcommand and option, with
 /// the text on standard input, against the request it stands for.
 #[test]

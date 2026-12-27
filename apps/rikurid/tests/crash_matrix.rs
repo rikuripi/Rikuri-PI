@@ -16,6 +16,7 @@
 //!   `relation.correct`: 52 cells) and, S01.15, for `grant.create` and
 //!   `grant.revoke` (8 cells), with every row and event compared before
 //!   and after, and the owner's words absent from the ledger.
+//! - **S01.02**: the same for both idea writes (8 cells).
 //! - **S01.03**: the same for `import.run`, over an export that brings a new
 //!   chat, a new version of a known one, and one brought back after a forget.
 //! - **S01.06**: the same for each registry write (`project.create` to
@@ -773,6 +774,76 @@ fn content_cell(point: CrashPoint, target: &str) -> TestResult {
     }
     let log = d.lines.iter().collect::<Vec<_>>().join("\n");
     assert!(!log.contains(TITLE), "{at}: the text was logged: {log}");
+    Ok(())
+}
+
+/// S01.02: SIGKILL at every crash point of both idea writes. After the
+/// restart and the retry there is one effect, and the words are nowhere in
+/// the home or the log.
+#[test]
+fn s01_02_kill_9_at_every_point_of_every_idea_write_then_one_effect() -> TestResult {
+    for &point in CrashPoint::ALL {
+        for target in [command::IDEA_CAPTURE, command::IDEA_MARK] {
+            idea_cell(point, target)?;
+        }
+    }
+    Ok(())
+}
+
+fn idea_cell(point: CrashPoint, target: &str) -> TestResult {
+    let at = format!("{point}@{target}");
+    let dir = scratch()?;
+    let home = dir.path().join("home");
+    let mut d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
+    ok(
+        &d.send(&Request::new(command::SYSTEM_INIT, json!({}))),
+        "init",
+    )?;
+    let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+        .with_idempotency_key("idea-space");
+    ok(&d.send(&space), "space")?;
+    let ideas = |d: &Daemon| -> TestResult<Value> {
+        let all = d.send(&Request::new(command::IDEA_LIST, json!({})));
+        Ok(ok(&all, "ideas")?["ideas"].clone())
+    };
+    let mut req = Request::new(command::IDEA_CAPTURE, json!({"text": TITLE}))
+        .with_idempotency_key("idea-capture");
+    let marking = target == command::IDEA_MARK;
+    if marking {
+        let idea = ok(&d.send(&req), "capture")?;
+        let params = json!({"idea_id": idea["idea_id"], "state": "adopted"});
+        req = Request::new(target, params).with_idempotency_key("idea-mark");
+    }
+    let (before, events) = (ideas(&d)?, ledger(&d)?.len());
+    let lost = send_and_kill(&mut d, &req, point, true)?;
+    assert_eq!(code(&lost), "daemon_unavailable", "{at}: {lost:?}");
+
+    d = Daemon::start(&home, &[])?;
+    assert_clean(&d, &format!("{at} after restart"))?;
+    assert_eq!(ideas(&d)? != before, after_commit(point), "{at}");
+    let retried = d.send(&req);
+    let result = ok(&retried, &format!("{at} retry"))?;
+    assert_eq!(retried.replayed, after_commit(point), "{at}");
+    let again = d.send(&req);
+    assert!(
+        again.replayed && again.result.as_ref() == Some(&result),
+        "{at}: {again:?}"
+    );
+    let now = ideas(&d)?;
+    assert_eq!(now.as_array().map(Vec::len), Some(1), "{at}: {now}");
+    assert_eq!(now[0]["begins"], TITLE, "{at}");
+    let state = if marking { "adopted" } else { "captured" };
+    assert_eq!(now[0]["state"], state, "{at}");
+    assert_eq!(ledger(&d)?.len(), events + 1, "{at}");
+    assert_clean(&d, &format!("{at} at the end"))?;
+
+    d.kill9()?;
+    for (path, bytes) in files_under(&home)? {
+        let found = bytes.windows(TITLE.len()).any(|w| w == TITLE.as_bytes());
+        assert!(!found, "{at}: the words are in {}", path.display());
+    }
+    let log = d.lines.iter().collect::<Vec<_>>().join("\n");
+    assert!(!log.contains(TITLE), "{at}: the words were logged: {log}");
     Ok(())
 }
 

@@ -132,7 +132,7 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 **Build**
 
 - [ ] S01.01 `rikuri-content`: encrypted blobs, per-deletion-unit DEK, key registry, materialize/forget lifecycle
-- [ ] S01.02 Canonical object families: project, source, source\_version, conversation, message, source\_span, idea, artifact, relation, version, tombstone. December 26, 2026 note: a `relation` can now join a claim or concept to a source or a passage of one ([Build Record](../docs/build-records/2026-12-26-s01-02-evidence-links.md)). Open: `idea` and `artifact`
+- [ ] S01.02 Canonical object families: project, source, source\_version, conversation, message, source\_span, idea, artifact, relation, version, tombstone. December 26, 2026 note: a `relation` can now join a claim or concept to a source or a passage of one ([Build Record](../docs/build-records/2026-12-26-s01-02-evidence-links.md)). December 27, 2026 note: an `idea` can be captured, marked with a state, listed, found and forgotten ([Build Record](../docs/build-records/2026-12-27-s01-02-ideas.md)); `idea.attach` and the Inbox stay in S05.03. Open: `artifact`
 - [x] S01.03 Importer contract: source → validated candidates + provenance + hashes; parser cannot write canonical DB; all-or-nothing transaction
 - [x] S01.04 ChatGPT importer (minimum + representative + changed-schema fixtures)
 - [x] S01.05 Markdown/Obsidian snapshot importer (links, frontmatter, Unicode/CJK)

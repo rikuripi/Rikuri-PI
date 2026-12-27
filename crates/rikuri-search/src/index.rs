@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use rikuri_content::{ContentError, ContentStore};
 use rikuri_domain::{
-    ActorId, ClaimId, ConceptId, ContentId, ContentRef, DeletionUnitId, MessageId, Origin,
+    ActorId, ClaimId, ConceptId, ContentId, ContentRef, DeletionUnitId, IdeaId, MessageId, Origin,
     PrivacyClass, Provenance, SourceVersionId, SpaceId,
 };
 use rikuri_knowledge::{self as knowledge, SpaceScope};
@@ -35,6 +35,7 @@ pub enum Item {
     /// A concept by its label, its aliases, and those merged into it.
     Concept(ConceptId),
     Claim(ClaimId),
+    Idea(IdeaId),
 }
 
 impl Item {
@@ -46,6 +47,7 @@ impl Item {
             Item::Content(id) => ("content", id.to_string()),
             Item::Concept(id) => ("concept", id.to_string()),
             Item::Claim(id) => ("claim", id.to_string()),
+            Item::Idea(id) => ("idea", id.to_string()),
         }
     }
 
@@ -62,6 +64,7 @@ impl Item {
             "content" => Item::Content(id.parse().ok()?),
             "concept" => Item::Concept(id.parse().ok()?),
             "claim" => Item::Claim(id.parse().ok()?),
+            "idea" => Item::Idea(id.parse().ok()?),
             _ => return None,
         })
     }
@@ -99,12 +102,24 @@ pub struct Status {
     pub unreadable: usize,
 }
 
+/// Where the words of an idea are. Ideas are the caller's objects, not a
+/// table this crate can read.
+#[derive(Debug, Clone, Copy)]
+pub struct IdeaWords {
+    pub id: IdeaId,
+    pub space_id: SpaceId,
+    pub content_id: ContentId,
+    pub deletion_unit_id: DeletionUnitId,
+}
+
 /// What a search reads: one transaction, a scope and the encrypted content.
 #[derive(Clone, Copy)]
 pub struct View<'a, 'c> {
     pub tx: &'a Tx<'c>,
     pub scope: &'a SpaceScope,
     pub content: &'a ContentStore,
+    /// Every idea of the scope that is not forgotten.
+    pub ideas: &'a [IdeaWords],
     /// A number that has changed whenever canonical state has: the ledger's
     /// newest sequence number. The same number means nothing to update.
     pub state: u64,
@@ -451,6 +466,16 @@ fn wanted(
             text: Text::Encrypted(row.content_id),
         });
     })?;
+    // a space outside the scope has none, whatever the caller gives
+    let ideas = view.ideas.iter().filter(|i| i.space_id == space);
+    for idea in ideas {
+        each(Wanted {
+            item: Item::Idea(idea.id),
+            unit: Some(idea.deletion_unit_id),
+            stamp: String::new(),
+            text: Text::Encrypted(idea.content_id),
+        });
+    }
     // the names of each concept that stands for itself, its own label first
     let mut found_by: BTreeMap<ConceptId, (Vec<String>, PrivacyClass, ActorId)> = BTreeMap::new();
     let concepts = knowledge::list_concepts(view.tx, view.scope, u32::MAX)?;
@@ -503,6 +528,26 @@ fn wanted(
     Ok(concepts)
 }
 
+/// A text that belongs to no source, and who wrote it.
+fn by_itself(
+    view: &View<'_, '_>,
+    space: SpaceId,
+    id: ContentId,
+) -> Result<(String, Provenance), SearchError> {
+    let row = rikuri_content::item(view.tx, id)?;
+    let row = row.ok_or_else(|| SearchError::Index("it holds a text that is not stored".into()))?;
+    let text = view.content.materialize(view.tx, space, id)?;
+    let provenance =
+        written(view.scope, text.created_by, text.privacy_class).with_content(ContentRef {
+            content_id: id,
+            deletion_unit_id: row.deletion_unit_id,
+        });
+    Ok((
+        String::from_utf8_lossy(text.bytes()).into_owned(),
+        provenance,
+    ))
+}
+
 /// The text of `item` from the canonical store, and where it came from.
 fn read(
     view: &View<'_, '_>,
@@ -520,18 +565,10 @@ fn read(
         Item::Message(id) => reader.read_message(id)?,
         Item::Note(id) => reader.read_original(id)?,
         Item::Title(id) => reader.read_title(id)?.ok_or_else(gone)?,
-        Item::Content(id) => {
-            let row = rikuri_content::item(view.tx, id)?.ok_or_else(gone)?;
-            let text = view.content.materialize(view.tx, space, id)?;
-            let provenance =
-                written(view.scope, text.created_by, text.privacy_class).with_content(ContentRef {
-                    content_id: id,
-                    deletion_unit_id: row.deletion_unit_id,
-                });
-            return Ok((
-                String::from_utf8_lossy(text.bytes()).into_owned(),
-                provenance,
-            ));
+        Item::Content(id) => return by_itself(view, space, id),
+        Item::Idea(id) => {
+            let idea = view.ideas.iter().find(|i| i.id == id).ok_or_else(gone)?;
+            return by_itself(view, space, idea.content_id);
         }
         Item::Concept(id) => {
             let names = parts.get(&space).and_then(|p| p.concepts.get(&id));
@@ -650,6 +687,7 @@ mod tests {
             Item::Content(ContentId::generate(&ids).unwrap()),
             Item::Concept(ConceptId::generate(&ids).unwrap()),
             Item::Claim(ClaimId::generate(&ids).unwrap()),
+            Item::Idea(IdeaId::generate(&ids).unwrap()),
         ] {
             let (kind, id) = item.key();
             assert_eq!(Item::from_key(kind, &id), Some(item));

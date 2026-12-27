@@ -208,6 +208,8 @@ define_ids! {
     RelationId => "rel",
     /// A permission to share objects of one space, not honored yet (ADR 0017 §6).
     GrantId => "grant",
+    /// An idea: a possibility in the owner's words, not taken for a fact.
+    IdeaId => "idea",
     /// An edit of a generated page, kept before the page was replaced.
     ProjectionEditId => "pedit",
     /// One backup of a Rikuri home (ADR 0014).
