@@ -1582,3 +1582,170 @@ fn an_audit_gives_every_row_of_every_space() {
     w.tamper("UPDATE source_span SET source_id = 'x'");
     assert!(matches!(audited(), Err(SourceError::Corrupt(_))));
 }
+
+/// A relation of the knowledge component whose evidence is a source or a
+/// passage here: it must exist, be of the relation's space and be no more
+/// private than it, whatever writes the row.
+#[test]
+fn evidence_must_exist_in_the_same_space_and_be_no_more_private() {
+    use rikuri_knowledge::{self as knowledge, Node, RelationOrigin, RelationType};
+    let w = world();
+    let mine = w.chat(); // local only
+    let theirs = w.chat_of(w.other, w.other_space, &w.other_scope);
+    let claim = |privacy_class| {
+        let new = knowledge::NewClaim {
+            space_id: w.space,
+            text: "It is blue.",
+            claim_type: knowledge::ClaimType::Fact,
+            subjects: &[],
+            asserted_by: w.owner,
+            created_by: w.owner,
+            origin_node: None,
+            confidence_permille: None,
+            confidence_by: None,
+            valid_from: None,
+            valid_to: None,
+            observed_at: T0_TIME,
+            privacy_class,
+            deletion_unit: None,
+        };
+        w.store
+            .write(|tx| knowledge::create_claim(tx, &w.scope, &w.ids, T0_TIME, &new))
+            .unwrap()
+            .id
+    };
+    let k = claim(PrivacyClass::Normal);
+    let relate = |kind, from, to, privacy_class| {
+        let new = knowledge::NewRelation {
+            space_id: w.space,
+            kind,
+            from,
+            to,
+            strength_permille: None,
+            origin: RelationOrigin::Human,
+            asserted_by: w.owner,
+            created_by: w.owner,
+            derived_by: None,
+            valid_from: None,
+            valid_to: None,
+            privacy_class,
+            deletion_unit: None,
+        };
+        w.store
+            .write(|tx| knowledge::add_relation(tx, &w.scope, &w.ids, T0_TIME, &new))
+    };
+    let both_ways = |evidence, privacy_class| {
+        [
+            relate(
+                RelationType::Supports,
+                evidence,
+                Node::Claim(k),
+                privacy_class,
+            ),
+            relate(RelationType::Cites, Node::Claim(k), evidence, privacy_class),
+        ]
+    };
+    let rule = "evidence is a source or passage of the same space";
+    for (what, evidence, class) in [
+        (
+            "no such source",
+            Node::Source(SourceId::generate(&w.ids).unwrap()),
+            PrivacyClass::Secret,
+        ),
+        (
+            "no such passage",
+            Node::Span(rikuri_domain::SourceSpanId::generate(&w.ids).unwrap()),
+            PrivacyClass::Secret,
+        ),
+        (
+            "another owner's source",
+            Node::Source(theirs.source.id),
+            PrivacyClass::Secret,
+        ),
+        (
+            "another owner's passage",
+            Node::Span(theirs.span.id),
+            PrivacyClass::Secret,
+        ),
+        (
+            "a more private source",
+            Node::Source(mine.source.id),
+            PrivacyClass::Private,
+        ),
+        (
+            "a more private passage",
+            Node::Span(mine.span.id),
+            PrivacyClass::Normal,
+        ),
+    ] {
+        for r in both_ways(evidence, class) {
+            let e = r.expect_err(what).to_string();
+            assert!(e.contains(rule), "{what}: {e}");
+        }
+    }
+    assert_eq!(w.count("rel"), 0);
+
+    // as private as its evidence, or more so
+    for (evidence, class) in [
+        (Node::Span(mine.span.id), PrivacyClass::LocalOnly),
+        (Node::Source(mine.source.id), PrivacyClass::Secret),
+    ] {
+        for r in both_ways(evidence, class) {
+            assert_eq!(r.unwrap().privacy_class, class);
+        }
+    }
+    // every class against every other
+    for source in PrivacyClass::ALL {
+        let new = NewSource {
+            privacy_class: *source,
+            ..w.new_source(SourceKind::MarkdownNote)
+        };
+        let note = w
+            .write(|w_| w_.capture_source(&new, &version("a note", w.owner)))
+            .unwrap();
+        for class in PrivacyClass::ALL {
+            let from = Node::Source(note.source.id);
+            let to = Node::Claim(claim(PrivacyClass::Normal));
+            let r = relate(RelationType::Qualifies, from, to, *class);
+            assert_eq!(
+                r.is_ok(),
+                source.combine(*class) == *class,
+                "{source} for {class}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_sources_passages_are_listed_for_its_owner_only() {
+    let w = world();
+    let (chat, other) = (w.chat(), w.chat());
+    let second = w
+        .write(|to| {
+            to.create_span(&NewSpan {
+                target: SpanTarget::Version(chat.version.id),
+                start: 2,
+                end: 7,
+                created_by: w.owner,
+            })
+        })
+        .unwrap();
+    let of = |scope: &SpaceScope, id| w.store.read(|tx| spans_of(tx, scope, id));
+    let expected = [chat.span.clone(), second];
+    assert_eq!(of(&w.scope, chat.source.id).unwrap(), expected);
+    assert_eq!(
+        of(&w.scope, other.source.id).unwrap(),
+        std::slice::from_ref(&other.span)
+    );
+    let note = w.capture(SourceKind::MarkdownNote);
+    assert_eq!(of(&w.scope, note.source.id).unwrap(), []);
+    let hidden = of(&w.other_scope, chat.source.id).unwrap_err().to_string();
+    assert!(hidden.contains(NOT_FOUND), "{hidden}");
+    let plan = w
+        .rows(|tx, _| {
+            let sql = "EXPLAIN QUERY PLAN SELECT * FROM source_span WHERE source_id = ?1";
+            Ok(tx.query_row(sql, ["x"], |r| r.get::<_, String>(3))?)
+        })
+        .unwrap();
+    assert!(plan.contains("source_span_by_source"), "{plan}");
+}

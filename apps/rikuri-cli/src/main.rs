@@ -62,7 +62,7 @@ enum Command {
     /// Claims: statements about concepts.
     #[command(subcommand)]
     Claim(ClaimCommand),
-    /// Relations: links between concepts or claims.
+    /// Relations: links between concepts, claims and their evidence.
     #[command(subcommand)]
     Relation(RelationCommand),
     /// Private texts, stored encrypted.
@@ -342,14 +342,17 @@ enum ClaimCommand {
 #[derive(Subcommand)]
 enum RelationCommand {
     Create {
-        /// supports, contradicts, qualifies, supersedes (between claims);
+        /// supports, contradicts, qualifies (from a claim, passage, chat or
+        /// note to a claim); cites, derived_from (from a concept or claim to
+        /// a passage, chat or note); supersedes (between claims);
         /// instance_of, part_of, broader_than, related_to, uses,
         /// depends_on, applies_to.
         #[arg(long = "type")]
         relation_type: String,
-        /// A concept or claim ID.
+        /// A concept, claim, span or source ID.
         #[arg(long)]
         from: String,
+        /// A concept, claim, span or source ID.
         #[arg(long)]
         to: String,
         /// 0 to 1000.
@@ -397,7 +400,8 @@ enum RelationCommand {
         #[arg(long)]
         relation: String,
     },
-    /// List the relations of one concept or claim.
+    /// List the relations of one concept, claim, span or source. Those of a
+    /// source include those of its spans.
     List {
         #[arg(long)]
         of: String,

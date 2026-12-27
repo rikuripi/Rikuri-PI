@@ -441,15 +441,18 @@ pub struct ClaimList {
     pub limit: u32,
 }
 
-/// `relation.create`: the owner's own link between two concepts or claims.
+/// `relation.create`: the owner's own link between two concepts or claims, or
+/// between one of those and its evidence: a source, or a passage of one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RelationCreate {
     /// For example `supports`, `contradicts` or `part_of`.
     pub relation_type: String,
-    /// A concept or claim ID.
+    /// A concept or claim ID; for `supports`, `contradicts` and `qualifies` a
+    /// claim, span or source ID.
     pub from: AnyId,
-    /// A concept or claim ID.
+    /// A concept or claim ID; for `cites` and `derived_from` a span or source
+    /// ID.
     pub to: AnyId,
     /// 0–1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -499,11 +502,12 @@ pub struct RelationRef {
     pub relation_id: RelationId,
 }
 
-/// `relation.list`: the relations of one concept or claim.
+/// `relation.list`: the relations of one concept, claim, span or source. A
+/// source's include those of its spans.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RelationList {
-    /// A concept or claim ID.
+    /// A concept, claim, span or source ID.
     pub of: AnyId,
     /// 1–200; default 50.
     #[serde(default = "default_limit")]

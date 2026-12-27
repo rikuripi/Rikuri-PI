@@ -610,6 +610,11 @@ impl Kernel {
             let rest = self.forget_pages(&held);
             let units = std::iter::once(unit).chain(held.units());
             applied.result = self.with_erased(units.collect(), &rest, applied.result);
+            match self.store.read(|tx| knowledge::claims_resting_on(tx, unit)) {
+                Ok(left) if left.is_empty() => {}
+                Ok(left) => applied.result["claims_left"] = projection::some(&left),
+                Err(_) => applied.result["claims_left"] = json!("not known"),
+            }
             applied.result = self.with_backups_behind(applied.result);
         }
         Ok(applied)

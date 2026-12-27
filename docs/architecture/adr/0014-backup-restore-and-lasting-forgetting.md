@@ -121,4 +121,4 @@ Revert the change. An older program opens the home and ignores the four tables, 
 - T01.10 through the real program, and E3 over random orders of writing, forgetting, backing up, disconnecting and restoring.
 - SIGKILL and a failing disk before every change that a backup and a restore make (T01.14).
 - Every file of a backup changed or missing; a manifest, part or record from elsewhere.
-- T01.12, a real migration from backup through upgrade to restore, at the next change of the schema.
+- T01.12, a real migration from backup through upgrade to restore, at the next change of the schema. Done 2026-12-26 ([Build Record](../../build-records/2026-12-26-s01-02-evidence-links.md) §4).

@@ -7,6 +7,8 @@
 //! path as every other command (`Kernel::consequential`). Each appends one
 //! event that carries IDs and small facts, never the owner's words.
 
+use std::collections::BTreeSet;
+
 use rikuri_api::command as api;
 use rikuri_api::{ApiError, ErrorCode};
 use rikuri_domain::{
@@ -14,10 +16,12 @@ use rikuri_domain::{
     Timestamp,
 };
 use rikuri_knowledge::{
-    self as knowledge, ClaimType, ConceptStatus, Correction, Forget, KnowledgeError, NewClaim,
-    NewConcept, NewRelation, Node, RelationOrigin, RelationType, ReviewDecision, SpaceScope,
+    self as knowledge, Claim, ClaimType, ConceptStatus, Correction, Forget, KnowledgeError,
+    NewClaim, NewConcept, NewRelation, Node, Relation, RelationOrigin, RelationStatus,
+    RelationType, ReviewDecision, SpaceScope,
 };
 use rikuri_ledger::{IdempotencyKey, IdempotencyRecord, NewEvent};
+use rikuri_sources::{self as sources, Source, SourceError};
 use rikuri_storage::Tx;
 use serde_json::{Value, json};
 
@@ -133,21 +137,13 @@ pub(super) fn word<T: std::str::FromStr + Copy>(
     })
 }
 
-/// An ID that must name a concept or a claim.
+/// An ID that must name something a relation can join.
 fn node(field: &str, id: AnyId) -> Result<Node, Fail> {
-    if let Ok(c) = id.downcast::<ConceptId>() {
-        return Ok(Node::Concept(c));
-    }
-    id.downcast::<ClaimId>()
-        .map(Node::Claim)
-        .map_err(|_| invalid(format!("{field} must be a concept or claim ID, got {id}")).into())
-}
-
-fn node_id(node: Node) -> AnyId {
-    match node {
-        Node::Concept(id) => id.into(),
-        Node::Claim(id) => id.into(),
-    }
+    let refused = || {
+        let must = "must be a concept, claim, span or source ID";
+        invalid(format!("{field} {must}, got {id}")).into()
+    };
+    Node::of(id).ok_or_else(refused)
 }
 
 /// Spaces around a name are typing, not meaning, and would hide the concept
@@ -360,6 +356,20 @@ pub(super) fn personal_space(scope: &SpaceScope) -> Result<SpaceId, Fail> {
     })
 }
 
+/// The source that `node` is, or is a passage of; none for a concept or claim.
+pub(crate) fn source_of(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    node: Node,
+) -> Result<Option<Source>, SourceError> {
+    let id = match node {
+        Node::Concept(_) | Node::Claim(_) => return Ok(None),
+        Node::Span(id) => sources::get_span(tx, scope, id)?.source_id,
+        Node::Source(id) => id,
+    };
+    sources::get_source(tx, scope, id).map(Some)
+}
+
 /// The strictest class among `nodes` (`normal` when there are none): what a
 /// row about them inherits.
 fn strictest(tx: &Tx<'_>, scope: &SpaceScope, nodes: &[Node]) -> Result<PrivacyClass, Fail> {
@@ -374,6 +384,11 @@ fn strictest(tx: &Tx<'_>, scope: &SpaceScope, nodes: &[Node]) -> Result<PrivacyC
             Node::Claim(id) => {
                 knowledge::get_claim(tx, scope, id)?
                     .ok_or_else(|| not_found("claim"))?
+                    .privacy_class
+            }
+            Node::Span(_) | Node::Source(_) => {
+                source_of(tx, scope, *n)?
+                    .ok_or_else(|| not_found("source"))?
                     .privacy_class
             }
         });
@@ -568,6 +583,19 @@ impl Kernel {
                 privacy,
             } => {
                 let inherited = strictest(tx, &scope, &[*from, *to])?;
+                let class = privacy.unwrap_or(inherited);
+                // rikuri-knowledge says so of concepts and claims only
+                if class < inherited {
+                    let than = format!("({class}) than its ends ({inherited})");
+                    return Err(invalid(format!("a relation cannot be less private {than}")).into());
+                }
+                for end in [*from, *to] {
+                    let source = source_of(tx, &scope, end)?;
+                    if source.is_some_and(|s| s.forgotten_at.is_some()) {
+                        let why = format!("{} was forgotten, so it is no evidence", end.id());
+                        return Err(ApiError::new(ErrorCode::InvalidState, why).into());
+                    }
+                }
                 let r = knowledge::add_relation(
                     tx,
                     &scope,
@@ -585,12 +613,12 @@ impl Kernel {
                         derived_by: None,
                         valid_from: *valid_from,
                         valid_to: *valid_to,
-                        privacy_class: privacy.unwrap_or(inherited),
+                        privacy_class: class,
                         deletion_unit: Some(unit()?),
                     },
                 )?;
                 let mut e = event("relation.created")?;
-                let ends = vec![node_id(r.from), node_id(r.to)];
+                let ends = vec![r.from.id(), r.to.id()];
                 about(&mut e, vec![r.id.into()], ends, vec![r.id.into()]);
                 e.metadata.insert("space_id".into(), json!(space_id));
                 e.metadata.insert("status".into(), json!(r.status));
@@ -709,7 +737,7 @@ pub(super) fn list_concepts(tx: &Tx<'_>, p: &api::ListLimit) -> Result<Value, Fa
 }
 
 /// A claim with the claims an accepted `contradicts` relation sets against
-/// it.
+/// it, and the accepted relations that join it to a source or a passage.
 pub(super) fn show_claim(tx: &Tx<'_>, p: &api::ClaimRef) -> Result<Value, Fail> {
     let (_, scope) = owner_scope(tx)?;
     let claim = knowledge::get_claim(tx, &scope, p.claim_id)?.ok_or_else(|| not_found("claim"))?;
@@ -718,8 +746,71 @@ pub(super) fn show_claim(tx: &Tx<'_>, p: &api::ClaimRef) -> Result<Value, Fail> 
         knowledge::opposing_claims(tx, &scope, p.claim_id)?,
         MAX_LISTED,
     );
+    let mut evidence = vec![];
+    for r in knowledge::relations_of(tx, &scope, Node::Claim(claim.id), u32::MAX)? {
+        let end = if r.from.is_evidence() { r.from } else { r.to };
+        if r.status == RelationStatus::Accepted
+            && let Some(source) = source_of(tx, &scope, end)?
+        {
+            evidence.push(json!({"relation": r, "source_id": source.id,
+                                 "forgotten_at": source.forgotten_at}));
+        }
+    }
+    let evidence = page("evidence", evidence, MAX_LISTED);
+    if evidence["truncated"] == json!(true) {
+        shown["truncated"] = json!(true);
+    }
+    shown["evidence"] = evidence["evidence"].clone();
     shown["claim"] = json!(claim);
     Ok(shown)
+}
+
+/// The relations of `node`, oldest first; of a source, also those of its
+/// passages.
+fn relations_with(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    node: Node,
+    limit: u32,
+) -> Result<Vec<Relation>, Fail> {
+    let mut all = knowledge::relations_of(tx, scope, node, limit)?;
+    if let Node::Source(id) = node {
+        for span in sources::spans_of(tx, scope, id)? {
+            all.extend(knowledge::relations_of(
+                tx,
+                scope,
+                Node::Span(span.id),
+                limit,
+            )?);
+        }
+        all.sort_by_key(|r| r.id);
+        all.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    }
+    Ok(all)
+}
+
+/// The claims joined to the source whose text is in `unit`, or to a passage
+/// of it, by a relation nobody rejected. The owner's choice, 2026-12-26: they
+/// stay when the source is forgotten, and are listed.
+pub(super) fn claims_resting_on(tx: &Tx<'_>, unit: DeletionUnitId) -> Result<Vec<Claim>, Fail> {
+    let (_, scope) = owner_scope(tx)?;
+    let Some(source) = sources::source_of_unit(tx, &scope, unit)? else {
+        return Ok(vec![]);
+    };
+    let mut ids = BTreeSet::new();
+    for r in relations_with(tx, &scope, Node::Source(source.id), u32::MAX)? {
+        if r.status != RelationStatus::Rejected {
+            ids.extend([r.from, r.to].iter().filter_map(|n| match n {
+                Node::Claim(id) => Some(*id),
+                _ => None,
+            }));
+        }
+    }
+    let mut claims = vec![];
+    for id in ids {
+        claims.extend(knowledge::get_claim(tx, &scope, id)?);
+    }
+    Ok(claims)
 }
 
 pub(super) fn list_claims(tx: &Tx<'_>, p: &api::ClaimList) -> Result<Value, Fail> {
@@ -748,6 +839,6 @@ pub(super) fn list_relations(tx: &Tx<'_>, p: &api::RelationList) -> Result<Value
     let of = node("of", p.of)?;
     let (_, scope) = owner_scope(tx)?;
     require(tx, &scope, of)?;
-    let relations = knowledge::relations_of(tx, &scope, of, limit + 1)?;
+    let relations = relations_with(tx, &scope, of, limit + 1)?;
     Ok(page("relations", relations, limit))
 }

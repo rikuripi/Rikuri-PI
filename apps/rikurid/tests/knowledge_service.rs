@@ -730,7 +730,7 @@ fn refusals_have_a_reason_and_change_nothing() {
         (link("contradicts", &y, &x), "invalid_state"),
         (link("contradicts", &a, &x), "invalid_request"),
         (link("opposes", &x, &y), "invalid_request"),
-        // sources do not exist yet
+        // a claim is not evidence
         (link("cites", &x, &y), "invalid_request"),
         (link("uses", &a, &json!(task)), "invalid_request"),
         (link("uses", &json!(task), &a), "invalid_request"),
@@ -1666,7 +1666,7 @@ fn an_older_home_gains_the_tables_and_stays_healthy() {
     drop(k);
     let k = open_with(&home, Box::new(NoCrash));
     let state = ok(k.handle(&Request::new(command::STATE_SHOW, json!({}))));
-    assert_eq!(state["schema"]["knowledge"], 3, "{state}");
+    assert_eq!(state["schema"]["knowledge"], 4, "{state}");
     assert_eq!(state["tasks"][0]["title"], "t");
     lifecycle(&mut |req| ok(k.handle(&req)));
     let health = ok(k.handle(&Request::new(command::SYSTEM_HEALTH, json!({}))));

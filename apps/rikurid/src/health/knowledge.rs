@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rikuri_domain::{ActorId, AnyId, ConceptId, Timestamp};
-use rikuri_knowledge::{AuditRow, ConceptStatus, Node, RelationStatus};
+use rikuri_knowledge::{AuditRow, ConceptStatus, RelationStatus};
 use rikuri_ledger::Event;
 use rikuri_storage::{StorageError, Tx};
 use serde::Serialize;
@@ -420,26 +420,20 @@ fn known(row: AuditRow) -> (AnyId, Known) {
                 },
             },
         ),
-        AuditRow::Relation(r) => {
-            let end = |n: Node| match n {
-                Node::Concept(id) => AnyId::from(id),
-                Node::Claim(id) => AnyId::from(id),
-            };
-            (
-                r.id.into(),
-                Known {
-                    space: Some(r.space_id.into()),
-                    created_by: r.created_by,
-                    created_at: r.created_at,
-                    made_from: vec![end(r.from), end(r.to)],
-                    now: Now::Relation {
-                        status: r.status,
-                        reviewed_by: r.reviewed_by,
-                        reviewed_at: r.reviewed_at,
-                        corrects: r.corrects.map(AnyId::from),
-                    },
+        AuditRow::Relation(r) => (
+            r.id.into(),
+            Known {
+                space: Some(r.space_id.into()),
+                created_by: r.created_by,
+                created_at: r.created_at,
+                made_from: vec![r.from.id(), r.to.id()],
+                now: Now::Relation {
+                    status: r.status,
+                    reviewed_by: r.reviewed_by,
+                    reviewed_at: r.reviewed_at,
+                    corrects: r.corrects.map(AnyId::from),
                 },
-            )
-        }
+            },
+        ),
     }
 }

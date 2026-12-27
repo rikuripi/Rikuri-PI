@@ -306,7 +306,7 @@ fn an_edit_is_kept_before_its_page_is_replaced() {
     assert_eq!(shown["text"], MINE);
     assert_eq!(shown["base"]["text"], json!(before));
     assert_eq!(shown["base"]["sources"], json!([tea]));
-    assert_eq!(shown["base"]["generator"], "rikuri-projection/2");
+    assert_eq!(shown["base"]["generator"], "rikuri-projection/3");
     let kept = w.events();
     assert_eq!(kept.len(), events + 1);
     let event = kept.last().unwrap();
@@ -1294,4 +1294,33 @@ fn a_changed_page_that_mentions_the_concept_is_kept_first() {
     assert!(kept.to_string().contains("my gulls"), "{kept}");
     assert_eq!(w.holding(WORDS), Vec::<PathBuf>::new());
     w.assert_consistent();
+}
+
+/// A claim's page names the chat or note it rests on without its words, so
+/// when that is forgotten the page is no suspect: neither as Rikuri wrote it,
+/// nor moved aside, nor changed by the owner.
+#[test]
+fn a_page_that_names_forgotten_evidence_raises_no_alarm() {
+    let w = world();
+    let note = w.note("Plans", WORDS);
+    let params = json!({"text": "It floats.", "claim_type": "fact"});
+    let claim = ok(w.write(command::CLAIM_CREATE, params))["claim_id"].clone();
+    let link = json!({"relation_type": "supports", "from": note["source_id"], "to": claim});
+    ok(w.write(command::RELATION_CREATE, link));
+    w.build();
+    let page = w.only("claims");
+    let written = fs::read_to_string(&page).unwrap();
+    assert!(written.contains("a note (`rel_"), "{written}");
+    fs::write(&page, format!("{written}\nMine.\n")).unwrap();
+    let unit = json!({"deletion_unit_id": note["deletion_unit_id"]});
+    let done = ok(w.write(command::CONTENT_FORGET, unit));
+    assert_eq!(done["erased"], true, "{done}");
+    for kept in [1, 0] {
+        let built = w.build();
+        assert_eq!(built["blocked"]["count"], 0, "{built}");
+        assert_eq!(built["edits_kept"], kept, "{built}");
+        assert_eq!(w.component()["state"], "healthy");
+    }
+    let now = fs::read_to_string(&page).unwrap();
+    assert!(now.contains("a note that was forgotten (`rel_"), "{now}");
 }

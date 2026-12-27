@@ -57,6 +57,14 @@ pub(crate) const TOUCHING_CLAIM: &str =
      UNION
      SELECT rel_id FROM rel WHERE space_id = ?2 AND to_claim_id = ?1";
 
+const TOUCHING_SPAN: &str = "SELECT rel_id FROM rel WHERE space_id = ?2 AND from_span_id = ?1
+     UNION
+     SELECT rel_id FROM rel WHERE space_id = ?2 AND to_span_id = ?1";
+
+const TOUCHING_SOURCE: &str = "SELECT rel_id FROM rel WHERE space_id = ?2 AND from_source_id = ?1
+     UNION
+     SELECT rel_id FROM rel WHERE space_id = ?2 AND to_source_id = ?1";
+
 const CONTRADICTING: &str =
     "SELECT rel_id FROM rel WHERE space_id = ?2 AND from_claim_id = ?1 AND rel_type = 'contradicts'
      UNION
@@ -66,10 +74,8 @@ const CONTRADICTING: &str =
 /// those of the unique index `rel_one_edge`.
 const FIND_EDGE: &str = "SELECT rel_id FROM rel WHERE corrects IS NULL
        AND space_id = ?1 AND rel_type = ?2
-       AND COALESCE(from_concept_id, '') = COALESCE(?3, '')
-       AND COALESCE(from_claim_id, '') = COALESCE(?4, '')
-       AND COALESCE(to_concept_id, '') = COALESCE(?5, '')
-       AND COALESCE(to_claim_id, '') = COALESCE(?6, '')";
+       AND COALESCE(from_concept_id, from_claim_id, from_span_id, from_source_id) = ?3
+       AND COALESCE(to_concept_id, to_claim_id, to_span_id, to_source_id) = ?4";
 
 fn claims_about_sql() -> String {
     format!("{MERGE_TREE} {CLAIMS_ABOUT}")
@@ -79,6 +85,8 @@ fn relations_of_sql(node: Node) -> String {
     let (with, touching) = match node {
         Node::Concept(_) => (MERGE_TREE, TOUCHING_CONCEPT),
         Node::Claim(_) => ("", TOUCHING_CLAIM),
+        Node::Span(_) => ("", TOUCHING_SPAN),
+        Node::Source(_) => ("", TOUCHING_SOURCE),
     };
     format!(
         "{with} SELECT {REL_COLS} FROM rel WHERE rel_id IN ({touching}) ORDER BY rel_id LIMIT ?3"
@@ -131,25 +139,40 @@ fn limit_usize(limit: u32) -> usize {
     usize::try_from(limit).unwrap_or(usize::MAX)
 }
 
-fn node_columns(node: Node) -> (Option<String>, Option<String>) {
+/// The columns of one end of a relation, of which one is set: a concept, a
+/// claim, a passage, a source.
+type NodeColumns = [Option<String>; 4];
+
+fn node_columns(node: Node) -> NodeColumns {
+    let id = Some(node.id().to_string());
     match node {
-        Node::Concept(id) => (Some(id.to_string()), None),
-        Node::Claim(id) => (None, Some(id.to_string())),
+        Node::Concept(_) => [id, None, None, None],
+        Node::Claim(_) => [None, id, None, None],
+        Node::Span(_) => [None, None, id, None],
+        Node::Source(_) => [None, None, None, id],
     }
 }
 
-fn node_from(
-    what: &str,
-    concept: Option<String>,
-    claim: Option<String>,
-) -> Result<Node, KnowledgeError> {
-    match (concept, claim) {
-        (Some(c), None) => Ok(Node::Concept(parse(what, &c)?)),
-        (None, Some(k)) => Ok(Node::Claim(parse(what, &k)?)),
+fn node_from(what: &str, columns: NodeColumns) -> Result<Node, KnowledgeError> {
+    match columns {
+        [Some(c), None, None, None] => Ok(Node::Concept(parse(what, &c)?)),
+        [None, Some(k), None, None] => Ok(Node::Claim(parse(what, &k)?)),
+        [None, None, Some(s), None] => Ok(Node::Span(parse(what, &s)?)),
+        [None, None, None, Some(s)] => Ok(Node::Source(parse(what, &s)?)),
         _ => Err(KnowledgeError::Corrupt(format!(
-            "{what} must name exactly one of a concept and a claim"
+            "{what} must name exactly one of a concept, a claim, a span and a source"
         ))),
     }
+}
+
+/// The columns of an end that start at column `first` of a row.
+fn read_node(r: &Row<'_>, first: usize) -> rikuri_storage::rusqlite::Result<NodeColumns> {
+    Ok([
+        r.get(first)?,
+        r.get(first + 1)?,
+        r.get(first + 2)?,
+        r.get(first + 3)?,
+    ])
 }
 
 // -------------------------------------------------------------- spaces
@@ -891,18 +914,14 @@ pub fn supersede_claim(
 // ----------------------------------------------------------- relations
 
 const REL_COLS: &str = "rel_id, space_id, rel_type, from_concept_id, from_claim_id, \
-     to_concept_id, to_claim_id, strength_permille, origin, status, asserted_by, created_by, \
-     derived_by, reviewed_by, reviewed_at_ms, valid_from_ms, valid_to_ms, created_at_ms, \
-     privacy_class, deletion_unit_id, corrects";
+     from_span_id, from_source_id, to_concept_id, to_claim_id, to_span_id, to_source_id, \
+     strength_permille, origin, status, asserted_by, created_by, derived_by, reviewed_by, \
+     reviewed_at_ms, valid_from_ms, valid_to_ms, created_at_ms, privacy_class, \
+     deletion_unit_id, corrects";
 
 type RawRel = (
     (String, String, String),
-    (
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-    ),
+    (NodeColumns, NodeColumns),
     (Option<i64>, String, String, String, String),
     (Option<String>, Option<String>, Option<i64>),
     (Option<i64>, Option<i64>, i64, String, Option<String>),
@@ -912,18 +931,18 @@ type RawRel = (
 fn read_rel(r: &Row<'_>) -> rikuri_storage::rusqlite::Result<RawRel> {
     Ok((
         (r.get(0)?, r.get(1)?, r.get(2)?),
-        (r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?),
-        (r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?),
-        (r.get(12)?, r.get(13)?, r.get(14)?),
-        (r.get(15)?, r.get(16)?, r.get(17)?, r.get(18)?, r.get(19)?),
-        r.get(20)?,
+        (read_node(r, 3)?, read_node(r, 7)?),
+        (r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?),
+        (r.get(16)?, r.get(17)?, r.get(18)?),
+        (r.get(19)?, r.get(20)?, r.get(21)?, r.get(22)?, r.get(23)?),
+        r.get(24)?,
     ))
 }
 
 fn decode_rel(raw: RawRel) -> Result<Relation, KnowledgeError> {
     let (
         (id, space, kind),
-        (fc, fk, tc, tk),
+        (start, end),
         (strength, origin, status, asserted, created),
         (derived, reviewer, reviewed_at),
         (from, to, at, class, unit),
@@ -940,8 +959,8 @@ fn decode_rel(raw: RawRel) -> Result<Relation, KnowledgeError> {
         id: parse("relation ID", &id)?,
         space_id: parse("relation space", &space)?,
         kind: parse::<RelationType>("relation type", &kind)?,
-        from: node_from("relation start", fc, fk)?,
-        to: node_from("relation end", tc, tk)?,
+        from: node_from("relation start", start)?,
+        to: node_from("relation end", end)?,
         strength_permille: permille("relation strength", strength)?,
         origin,
         status: parse::<RelationStatus>("relation status", &status)?,
@@ -979,16 +998,18 @@ fn relation_in_scope(
     Ok(None)
 }
 
-/// The space and privacy class of an endpoint inside the scope.
+/// The space and privacy class of an endpoint inside the scope; none for
+/// evidence, which is another component's: its trigger on `rel` checks both.
 fn endpoint_info(
     tx: &Tx<'_>,
     scope: &SpaceScope,
     node: Node,
-) -> Result<(SpaceId, PrivacyClass), KnowledgeError> {
+) -> Result<Option<(SpaceId, PrivacyClass)>, KnowledgeError> {
     match node {
+        Node::Span(_) | Node::Source(_) => Ok(None),
         Node::Concept(id) => {
             let c = need_concept(tx, scope, id)?;
-            Ok((c.space_id, c.privacy_class))
+            Ok(Some((c.space_id, c.privacy_class)))
         }
         Node::Claim(id) => {
             for space in scope.spaces() {
@@ -1000,7 +1021,7 @@ fn endpoint_info(
                     )
                     .optional()?;
                 if let Some(class) = row {
-                    return Ok((space, parse("claim privacy class", &class)?));
+                    return Ok(Some((space, parse("claim privacy class", &class)?)));
                 }
             }
             Err(KnowledgeError::NotFound { kind: "claim" })
@@ -1015,9 +1036,9 @@ fn validate_relation(
     new: &NewRelation<'_>,
 ) -> Result<(), KnowledgeError> {
     scope.require(new.space_id)?;
-    if new.kind.needs_sources() {
+    if new.kind == RelationType::DecidedIn {
         return Err(KnowledgeError::Unsupported(format!(
-            "{} relations need sources or decisions as endpoints, which arrive with S01.02",
+            "{} relations need a decision as their end, and there are none yet",
             new.kind
         )));
     }
@@ -1037,13 +1058,9 @@ fn validate_relation(
     }
     check_permille("strength", new.strength_permille)?;
     check_period("relation", new.valid_from, new.valid_to)?;
-    if new.kind.is_claim_to_claim()
-        && !(matches!(new.from, Node::Claim(_)) && matches!(new.to, Node::Claim(_)))
-    {
-        return Err(KnowledgeError::Invalid(format!(
-            "{} joins two claims",
-            new.kind
-        )));
+    let (joins, fits) = new.kind.joins(new.from, new.to);
+    if !fits {
+        return Err(KnowledgeError::Invalid(format!("{} {joins}", new.kind)));
     }
     if new.from == new.to {
         return Err(KnowledgeError::Invalid(
@@ -1052,7 +1069,9 @@ fn validate_relation(
     }
     let mut floor = PrivacyClass::Normal;
     for node in [new.from, new.to] {
-        let (space, class) = endpoint_info(tx, scope, node)?;
+        let Some((space, class)) = endpoint_info(tx, scope, node)? else {
+            continue;
+        };
         if space != new.space_id {
             return Err(KnowledgeError::Invalid(
                 "a relation's ends must be in the relation's space".into(),
@@ -1094,12 +1113,11 @@ fn find_edge(
         directions.push((to, from));
     }
     for (from, to) in directions {
-        let (fc, fk) = node_columns(from);
-        let (tc, tk) = node_columns(to);
+        let (from, to) = (from.id().to_string(), to.id().to_string());
         let found: Option<String> = tx
             .query_row(
                 FIND_EDGE,
-                params![space.to_string(), kind.as_str(), fc, fk, tc, tk],
+                params![space.to_string(), kind.as_str(), from, to],
                 |r| r.get(0),
             )
             .optional()?;
@@ -1121,23 +1139,27 @@ fn insert_relation(
         RelationOrigin::Human => RelationStatus::Accepted,
         RelationOrigin::Imported | RelationOrigin::Derived => RelationStatus::Proposed,
     };
-    let (fc, fk) = node_columns(new.from);
-    let (tc, tk) = node_columns(new.to);
+    let [from_concept, from_claim, from_span, from_source] = node_columns(new.from);
+    let [to_concept, to_claim, to_span, to_source] = node_columns(new.to);
     tx.execute(
         "INSERT INTO rel (rel_id, space_id, rel_type, from_concept_id, from_claim_id,
-             to_concept_id, to_claim_id, strength_permille, origin, status, asserted_by,
-             created_by, derived_by, valid_from_ms, valid_to_ms, created_at_ms, privacy_class,
-             deletion_unit_id, corrects)
+             from_span_id, from_source_id, to_concept_id, to_claim_id, to_span_id, to_source_id,
+             strength_permille, origin, status, asserted_by, created_by, derived_by,
+             valid_from_ms, valid_to_ms, created_at_ms, privacy_class, deletion_unit_id, corrects)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-             ?19)",
+             ?19, ?20, ?21, ?22, ?23)",
         params![
             id.to_string(),
             new.space_id.to_string(),
             new.kind.as_str(),
-            fc,
-            fk,
-            tc,
-            tk,
+            from_concept,
+            from_claim,
+            from_span,
+            from_source,
+            to_concept,
+            to_claim,
+            to_span,
+            to_source,
             new.strength_permille.map(i64::from),
             new.origin.as_str(),
             status.as_str(),
@@ -1206,33 +1228,38 @@ pub fn get_relation(
 
 /// Relations touching `node` in either direction, oldest first. A concept
 /// stands for its whole merge: relations of every concept merged into the
-/// same survivor are included, each with the ends it was written with.
+/// same survivor are included, each with the ends it was written with. A
+/// source stands for itself only: its passages are asked for one by one.
 pub fn relations_of(
     tx: &Tx<'_>,
     scope: &SpaceScope,
     node: Node,
     limit: u32,
 ) -> Result<Vec<Relation>, KnowledgeError> {
-    let (space, id) = match node {
+    let (spaces, id) = match node {
         Node::Concept(id) => {
             let Some(survivor) = resolve_concept(tx, scope, id)? else {
                 return Ok(Vec::new());
             };
             let c = need_concept(tx, scope, survivor)?;
-            (c.space_id, survivor.to_string())
+            (vec![c.space_id], survivor.to_string())
         }
         Node::Claim(id) => {
             let Some(c) = claim_in_scope(tx, scope, id)? else {
                 return Ok(Vec::new());
             };
-            (c.space_id, id.to_string())
+            (vec![c.space_id], id.to_string())
         }
+        // a relation is in the space of its evidence
+        Node::Span(_) | Node::Source(_) => (scope.spaces().collect(), node.id().to_string()),
     };
-    let mut stmt = tx.prepare(&relations_of_sql(node))?;
-    let rows = stmt.query_map(params![id, space.to_string(), i64::from(limit)], read_rel)?;
     let mut out = Vec::new();
-    for raw in rows {
-        out.push(decode_rel(raw?)?);
+    for space in spaces {
+        let mut stmt = tx.prepare(&relations_of_sql(node))?;
+        let rows = stmt.query_map(params![id, space.to_string(), i64::from(limit)], read_rel)?;
+        for raw in rows {
+            out.push(decode_rel(raw?)?);
+        }
     }
     Ok(out)
 }
@@ -1453,7 +1480,8 @@ pub fn regenerate_derived(
     // unreviewed rows of this extractor that are no longer proposed
     let stale: Vec<RelationId> = {
         let mut stmt = tx.prepare(
-            "SELECT rel_id, rel_type, from_concept_id, from_claim_id, to_concept_id, to_claim_id
+            "SELECT rel_id, rel_type, from_concept_id, from_claim_id, from_span_id,
+                 from_source_id, to_concept_id, to_claim_id, to_span_id, to_source_id
              FROM rel
              WHERE space_id = ?1 AND origin = 'derived' AND status = 'proposed'
                AND reviewed_by IS NULL AND derived_by = ?2",
@@ -1462,19 +1490,17 @@ pub fn regenerate_derived(
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?,
-                r.get::<_, Option<String>>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, Option<String>>(5)?,
+                read_node(r, 2)?,
+                read_node(r, 6)?,
             ))
         })?;
         let mut stale = Vec::new();
         for row in rows {
-            let (id, kind, fc, fk, tc, tk) = row?;
+            let (id, kind, start, end) = row?;
             let key = edge_key(
                 parse::<RelationType>("relation type", &kind)?,
-                node_from("relation start", fc, fk)?,
-                node_from("relation end", tc, tk)?,
+                node_from("relation start", start)?,
+                node_from("relation end", end)?,
             );
             if !wanted.contains(&key) {
                 stale.push(parse::<RelationId>("relation ID", &id)?);
@@ -1570,6 +1596,8 @@ mod query_plans {
         let ids = rikuri_testkit::FixtureIds::sequential(rikuri_testkit::T0);
         let concept = Node::Concept(ConceptId::generate(&ids).unwrap());
         let claim = Node::Claim(ClaimId::generate(&ids).unwrap());
+        let span = Node::Span(rikuri_domain::SourceSpanId::generate(&ids).unwrap());
+        let source = Node::Source(rikuri_domain::SourceId::generate(&ids).unwrap());
         for (sql, index) in [
             (FIND_CONCEPTS.to_owned(), "concept_by_label"),
             (FIND_CONCEPTS.to_owned(), "concept_alias_lookup"),
@@ -1581,6 +1609,10 @@ mod query_plans {
             (relations_of_sql(concept), "concept_merged_into"),
             (relations_of_sql(claim), "rel_from_claim"),
             (relations_of_sql(claim), "rel_to_claim"),
+            (relations_of_sql(span), "rel_from_span"),
+            (relations_of_sql(span), "rel_to_span"),
+            (relations_of_sql(source), "rel_from_source"),
+            (relations_of_sql(source), "rel_to_source"),
             (opposing_sql(), "rel_from_claim"),
             (opposing_sql(), "rel_to_claim"),
             (
