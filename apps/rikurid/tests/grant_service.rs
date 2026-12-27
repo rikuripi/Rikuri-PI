@@ -447,6 +447,22 @@ fn a_grant_is_written_down_listed_and_taken_back() {
     w.clean();
 }
 
+/// The most a grant may name is allowed, and one more is not.
+#[test]
+fn a_grant_names_a_hundred_things_and_no_more() {
+    let w = world();
+    let mut things: Vec<_> = (0..100)
+        .map(|n| w.concept(&format!("Tea {n}"), "normal"))
+        .collect();
+    ok(w.grant(json!(things), json!({})));
+    let grants = w.grants();
+    assert_eq!(grants[0]["objects"].as_array().unwrap().len(), 100);
+    things.push(w.concept("Tea 100", "normal"));
+    assert_eq!(code(&w.grant(json!(things), json!({}))), "invalid_request");
+    assert_eq!(w.grants(), grants);
+    w.clean();
+}
+
 #[test]
 fn what_makes_no_sense_is_refused_and_changes_nothing() {
     // before there is a space there is nothing of one's own to share
