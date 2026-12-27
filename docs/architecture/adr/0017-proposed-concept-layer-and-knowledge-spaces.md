@@ -85,6 +85,13 @@ A **space** is the unit that owns knowledge and carries its privacy boundary.
 - `origin`: `human | imported | derived`. Derived rows carry `derived_by` (extractor/model version) and may be regenerated. Human-created, human-accepted and human-corrected rows are canonical and survive regeneration. A rebuild never deletes a correction; a rejected derived relation is recorded as rejected so it is not proposed again.
 - Multi-hop traversal uses recursive queries with a depth cap, on indexes `(space_id, from_id, type)` and `(space_id, to_id, type)`. A dedicated graph engine is not needed until measurement shows otherwise.
 
+**Clarification, 2026-12-26 (S01.02; accepted by merging it):**
+
+- **Which ends.** `supports`, `contradicts` and `qualifies` go from a claim, a span or a source to a claim. `cites` and `derived_from` go from a concept or a claim to a span or a source. `supersedes` joins two claims. `decided_in` is refused until there are decisions. The other types join concepts and claims. "Any knowledge object" above is narrowed to these; another pairing is an additive change when something needs it.
+- **As private as its evidence.** A relation is at least as private as the source it points at, so the link itself does not show that a more private chat exists.
+- **When the source is forgotten. Chosen by the owner 2026-12-26** (decision card, "Keep them and list them"): claims, concepts and relations stay. The evidence says that it was forgotten, and the answer to the forget lists the claims. Follow-up tests below say that a forget removes "its claims, relations and locators": that holds for what is in the forgotten unit itself, and a claim always has a unit of its own.
+- **No new link to what was forgotten.** An existing link can still be reviewed and corrected.
+
 ### 6. Sharing between spaces and nodes (hooks only)
 
 - A **grant** names a source space, a recipient (a person, an agent, a space, or a project space), the objects or collection it covers, the allowed uses, an expiry, and the revocation record.

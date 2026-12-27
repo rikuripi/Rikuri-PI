@@ -306,7 +306,7 @@ fn an_edit_is_kept_before_its_page_is_replaced() {
     assert_eq!(shown["text"], MINE);
     assert_eq!(shown["base"]["text"], json!(before));
     assert_eq!(shown["base"]["sources"], json!([tea]));
-    assert_eq!(shown["base"]["generator"], "rikuri-projection/2");
+    assert_eq!(shown["base"]["generator"], "rikuri-projection/3");
     let kept = w.events();
     assert_eq!(kept.len(), events + 1);
     let event = kept.last().unwrap();

@@ -224,6 +224,7 @@ mod support {
                 [r.from, r.to].iter().all(|end| match end {
                     Node::Concept(c) => !concepts.contains(c),
                     Node::Claim(c) => ids.contains(c),
+                    Node::Span(_) | Node::Source(_) => true,
                 })
             });
             left

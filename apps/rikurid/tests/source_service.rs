@@ -189,6 +189,16 @@ mod support {
             found
         }
     }
+
+    pub fn claim(w: &World, text: &str) -> Value {
+        let params = json!({"text": text, "claim_type": "fact"});
+        ok(w.write(command::CLAIM_CREATE, params))["claim_id"].clone()
+    }
+
+    pub fn relate(w: &World, kind: &str, from: &Value, to: &Value) -> Response {
+        let params = json!({"relation_type": kind, "from": from, "to": to});
+        w.write(command::RELATION_CREATE, params)
+    }
 }
 use support::*;
 
@@ -691,11 +701,13 @@ fn every_crash_point_of_every_write_recovers_with_one_effect() {
             command::SOURCE_UPDATE,
             command::MESSAGE_ADD,
             command::SPAN_CREATE,
+            command::RELATION_CREATE,
         ] {
             let at = format!("{point}@{cmd}");
             let committed = matches!(point, CrashPoint::AfterCommit | CrashPoint::BeforeResponse);
             let mut w = world();
             let c = w.chat();
+            let k = claim(&w, "k");
             let params = match cmd {
                 command::SOURCE_CAPTURE => {
                     json!({"kind": "chatgpt_conversation", "text": "t", "title": "T"})
@@ -706,6 +718,8 @@ fn every_crash_point_of_every_write_recovers_with_one_effect() {
                 command::MESSAGE_ADD => json!({"conversation_id": c.source["conversation_id"],
                     "source_version_id": c.source["source_version_id"],
                     "role": "user", "text": "t"}),
+                command::RELATION_CREATE => json!({"relation_type": "supports", "to": k,
+                    "from": c.spans[0]["source_span_id"]}),
                 _ => json!({"of": c.question["message_id"], "start": 0, "end": 1}),
             };
             let req = Request::new(cmd, params).with_idempotency_key("crash-key-01");
@@ -1057,18 +1071,318 @@ fn an_older_home_gains_sources_and_stays_healthy() {
     let mut w = world();
     let put = ok(w.write(command::CONTENT_PUT, json!({"text": "older"})));
     w.sql(
-        "DROP TABLE source_span; DROP TABLE message; DROP TABLE conversation;
+        "DROP TRIGGER rel_evidence; DROP TABLE source_span; DROP TABLE message; DROP TABLE conversation;
          DROP TABLE source_version; DROP TABLE source;
          DELETE FROM schema_migrations WHERE component = 'sources';",
     );
     w.restart(|_| {});
     let state = ok(w.read(command::STATE_SHOW, json!({})));
-    assert_eq!(state["schema"]["sources"], 1, "{state}");
+    assert_eq!(state["schema"]["sources"], 2, "{state}");
     let shown = w.read(
         command::CONTENT_SHOW,
         json!({"content_id": put["content_id"]}),
     );
     assert_eq!(ok(shown)["text"], "older");
     w.chat();
+    w.clean();
+}
+
+// -------------------------------------------------------- evidence links
+
+/// What a claim rests on: a chat's passage and the chat itself, for it and
+/// against it. A proposal and a rejected link are listed, but not shown as
+/// its evidence.
+#[test]
+fn a_claim_leads_to_the_words_it_rests_on() {
+    let w = world();
+    let c = w.chat();
+    let k = claim(&w, "I prefer coffee.");
+    let (span, source) = (&c.spans[0]["source_span_id"], &c.source["source_id"]);
+    let concept = ok(w.write(command::CONCEPT_CREATE, json!({"label": "Coffee"})));
+    let made = [
+        relate(&w, "supports", span, &k),
+        relate(&w, "contradicts", source, &k),
+        relate(&w, "cites", &k, &c.spans[1]["source_span_id"]),
+        relate(&w, "derived_from", &concept["concept_id"], source),
+        relate(&w, "qualifies", source, &k),
+    ]
+    .map(ok);
+    for r in &made {
+        assert_eq!(r["privacy_class"], "private", "as its evidence: {r}");
+    }
+    let rejected = json!({"relation_id": made[4]["relation_id"], "decision": "reject"});
+    ok(w.write(command::RELATION_REVIEW, rejected));
+
+    let shown = ok(w.read(command::CLAIM_SHOW, json!({"claim_id": k})));
+    let evidence = shown["evidence"].as_array().unwrap();
+    assert_eq!(evidence.len(), 3, "{shown}");
+    for (e, r) in evidence.iter().zip(&made) {
+        assert_eq!(e["relation"]["id"], r["relation_id"]);
+        assert_eq!(&e["source_id"], source);
+        assert_eq!(e["forgotten_at"], Value::Null);
+    }
+    assert_eq!(shown["opposing"], json!([]), "a passage is not a claim");
+    let at = json!({"source_span_id": evidence[0]["relation"]["from"]});
+    let words = ok(w.read(command::SPAN_SHOW, at));
+    assert_eq!(words["text"], "Caf\u{e9} \u{1f512}");
+
+    // from the other side: a source's list has its passages' links as well
+    let list = |of: &Value, limit: u32| {
+        ok(w.read(command::RELATION_LIST, json!({"of": of, "limit": limit})))
+    };
+    let ids = |v: &Value| -> Vec<Value> {
+        let all = v["relations"].as_array().unwrap().iter();
+        all.map(|r| r["id"].clone()).collect()
+    };
+    let all: Vec<Value> = made.iter().map(|r| r["relation_id"].clone()).collect();
+    assert_eq!(ids(&list(source, 50)), all);
+    assert_eq!(ids(&list(span, 50)), all[..1]);
+    let page = list(source, 2);
+    assert_eq!(
+        (ids(&page), &page["truncated"]),
+        (all[..2].to_vec(), &json!(true))
+    );
+    assert_eq!(list(source, 5)["truncated"], false);
+    // no words of the chat are in any of it, nor in the history
+    for said in [
+        shown.to_string(),
+        page.to_string(),
+        json!(w.events()).to_string(),
+    ] {
+        for words in ["Caf\u{e9}", TITLE, "the export"] {
+            assert!(!said.contains(words), "{said}");
+        }
+    }
+    w.clean();
+
+    // forgetting the claim takes its links, and leaves the chat
+    ok(w.write(command::CLAIM_FORGET, json!({"claim_id": k})));
+    assert_eq!(ids(&list(source, 50)), all[3..4]);
+    assert_eq!(ok(w.show(&c.question))["text"], QUESTION);
+    w.clean();
+}
+
+/// The owner's choice, 2026-12-26: what rests on a forgotten chat stays, says
+/// so, and is listed when the chat is forgotten.
+#[test]
+fn what_rests_on_a_forgotten_chat_stays_and_is_listed() {
+    let mut w = world();
+    let (gone, kept) = (w.chat(), w.chat());
+    let [by_span, by_source, rejected, elsewhere] =
+        ["one", "two", "three", "four"].map(|t| claim(&w, t));
+    let span = &gone.spans[0]["source_span_id"];
+    let source = &gone.source["source_id"];
+    let link = ok(relate(&w, "supports", span, &by_span));
+    ok(relate(&w, "supports", source, &by_span));
+    ok(relate(&w, "cites", &by_source, source));
+    let no = ok(relate(&w, "supports", source, &rejected));
+    ok(relate(
+        &w,
+        "supports",
+        &kept.source["source_id"],
+        &elsewhere,
+    ));
+    let params = json!({"relation_id": no["relation_id"], "decision": "reject"});
+    ok(w.write(command::RELATION_REVIEW, params));
+
+    let forget = Request::new(
+        command::CONTENT_FORGET,
+        json!({"deletion_unit_id": gone.source["deletion_unit_id"]}),
+    )
+    .with_idempotency_key("forget-evidence");
+    let done = ok(w.k().handle(&forget));
+    let left = &done["claims_left"];
+    assert_eq!(left["count"], 2, "each once: {done}");
+    assert_eq!(left["first"][0]["id"], by_span);
+    assert_eq!(left["first"][1]["id"], by_source);
+    assert_eq!(left["first"][0]["text"], "one");
+    // asked again, it answers again
+    let again = w.k().handle(&forget);
+    assert!(again.replayed);
+    assert_eq!(&ok(again)["claims_left"], left);
+    // nothing rests on this one: nothing is said
+    let plain = ok(w.write(command::CONTENT_PUT, json!({"text": "t"})));
+    assert!(ok(w.forget(&plain)).get("claims_left").is_none());
+
+    w.restart(|_| {});
+    let shown = ok(w.read(command::CLAIM_SHOW, json!({"claim_id": by_span})));
+    assert_eq!(shown["claim"]["text"], "one");
+    assert_eq!(shown["claim"]["status"], "active");
+    for e in shown["evidence"].as_array().unwrap() {
+        assert!(e["forgotten_at"].is_i64(), "{e}");
+    }
+    let shown = ok(w.read(command::CLAIM_SHOW, json!({"claim_id": elsewhere})));
+    assert_eq!(shown["evidence"][0]["forgotten_at"], Value::Null);
+
+    // no new link to it, but the ones there can still be reviewed or corrected
+    let events = w.events().len();
+    for (kind, from, to) in [
+        ("supports", span, &elsewhere),
+        ("cites", &elsewhere, source),
+    ] {
+        let r = relate(&w, kind, from, to);
+        assert_eq!(code(&r), "invalid_state", "{kind}: {r:?}");
+    }
+    assert_eq!(w.events().len(), events);
+    let corrected = ok(w.write(
+        command::RELATION_CORRECT,
+        json!({"relation_id": link["relation_id"], "strength_permille": 100}),
+    ));
+    let no = json!({"relation_id": corrected["relation_id"], "decision": "reject"});
+    ok(w.write(command::RELATION_REVIEW, no));
+    w.clean();
+}
+
+#[test]
+fn a_link_to_evidence_that_cannot_stand_is_refused() {
+    let w = world();
+    let c = w.chat();
+    let k = claim(&w, "k");
+    let source = &c.source["source_id"];
+    let span = &c.spans[0]["source_span_id"];
+    let ghost = |prefix: &str| json!(format!("{prefix}_{GHOST}"));
+    let events = w.events().len();
+    for (kind, from, to, expected) in [
+        ("supports", &ghost("source"), &k, "not_found"),
+        ("supports", &ghost("span"), &k, "not_found"),
+        ("cites", &k, &ghost("span"), "not_found"),
+        ("supports", &k, source, "invalid_request"),
+        ("supersedes", span, &k, "invalid_request"),
+        ("related_to", span, &k, "invalid_request"),
+        ("cites", span, source, "invalid_request"),
+        ("cites", &k, &k, "invalid_request"),
+        ("decided_in", &k, source, "invalid_request"),
+        ("cites", &k, &c.question["message_id"], "invalid_request"),
+        (
+            "cites",
+            &k,
+            &c.source["source_version_id"],
+            "invalid_request",
+        ),
+    ] {
+        let r = relate(&w, kind, from, to);
+        assert_eq!(code(&r), expected, "{kind} {from} {to}: {r:?}");
+    }
+    let lower = json!({"relation_type": "supports", "from": source, "to": k,
+                       "privacy_class": "normal"});
+    let r = w.write(command::RELATION_CREATE, lower);
+    assert_eq!(code(&r), "invalid_request", "{r:?}");
+    let r = w.read(command::RELATION_LIST, json!({"of": ghost("source")}));
+    assert_eq!(code(&r), "not_found");
+    assert_eq!(w.events().len(), events);
+    ok(relate(&w, "supports", source, &k));
+    assert_eq!(code(&relate(&w, "supports", source, &k)), "invalid_state");
+    w.clean();
+}
+
+/// The replay compares a link's evidence with the event that made it.
+#[test]
+fn the_replay_finds_evidence_that_was_swapped() {
+    for (set, what) in [
+        (
+            "from_span_id = NULL, from_source_id = '{source}'",
+            "a source",
+        ),
+        ("from_span_id = '{other}'", "another passage"),
+    ] {
+        let w = world();
+        let c = w.chat();
+        let k = claim(&w, "k");
+        ok(relate(&w, "supports", &c.spans[0]["source_span_id"], &k));
+        w.clean();
+        let set = set
+            .replace("{source}", c.source["source_id"].as_str().unwrap())
+            .replace("{other}", c.spans[1]["source_span_id"].as_str().unwrap());
+        w.sql(&format!(
+            "DROP TRIGGER rel_edge_immutable; UPDATE rel SET {set}"
+        ));
+        let problems = w.k().check_consistency().problems;
+        assert!(!problems.is_empty(), "{what} went unnoticed");
+    }
+}
+
+/// A home that an earlier build made, with a corrected relation and a chat,
+/// is upgraded with all it had, and its claims can then rest on that chat.
+#[test]
+fn an_older_home_with_relations_and_chats_gains_evidence() {
+    use rikuri_storage::{Migrations, Store, rusqlite::Connection};
+    static KNOWLEDGE: Migrations = Migrations {
+        component: rikuri_knowledge::MIGRATIONS.component,
+        list: rikuri_knowledge::MIGRATIONS.list.split_at(3).0,
+    };
+    static SOURCES: Migrations = Migrations {
+        component: rikuri_sources::MIGRATIONS.component,
+        list: rikuri_sources::MIGRATIONS.list.split_at(1).0,
+    };
+    let mut w = world();
+    let c = w.chat();
+    let (x, y) = (claim(&w, "x"), claim(&w, "y"));
+    let r = ok(relate(&w, "contradicts", &x, &y));
+    let correct = json!({"relation_id": r["relation_id"], "strength_permille": 5});
+    ok(w.write(command::RELATION_CORRECT, correct));
+    let all = |w: &World| {
+        [
+            ok(w.read(command::RELATION_LIST, json!({"of": x}))),
+            ok(w.read(command::CLAIM_SHOW, json!({"claim_id": x}))),
+            ok(w.show(&c.question)),
+            json!(w.events()),
+        ]
+    };
+    let before = all(&w);
+
+    w.restart(|w| {
+        let path = w.home().join("state/rikuri.db");
+        let new = w.dir.path().join("new.db");
+        fs::rename(&path, &new).unwrap();
+        let old = Store::open(
+            &path,
+            Box::new(SystemClock),
+            &[
+                &rikuri_ledger::MIGRATIONS,
+                &KNOWLEDGE,
+                &rikuri_content::MIGRATIONS,
+                &SOURCES,
+                &rikuri_sources::IMPORT_MIGRATIONS,
+                &rikuri_backup::MIGRATIONS,
+            ],
+        );
+        drop(old.unwrap());
+        let db = Connection::open(&path).unwrap();
+        let attach = format!(
+            "PRAGMA foreign_keys = OFF; ATTACH '{}' AS new",
+            new.display()
+        );
+        db.execute_batch(&attach).unwrap();
+        let names = |sql: &str| -> Vec<String> {
+            let mut st = db.prepare(sql).unwrap();
+            let rows = st.query_map([], |r| r.get(0)).unwrap();
+            rows.map(Result::unwrap).collect()
+        };
+        let tables = "SELECT name FROM main.sqlite_schema WHERE type = 'table'
+                      AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations'";
+        for table in names(tables) {
+            let columns = names(&format!(
+                "SELECT name FROM pragma_table_info('{table}', 'main')"
+            ));
+            let columns = columns.join(", ");
+            db.execute_batch(&format!(
+                "INSERT INTO main.{table} ({columns}) SELECT {columns} FROM new.{table}"
+            ))
+            .unwrap_or_else(|e| panic!("{table}: {e}"));
+        }
+        let columns = names("SELECT name FROM pragma_table_info('rel')");
+        assert!(!columns.contains(&"from_span_id".to_owned()));
+    });
+
+    let state = ok(w.read(command::STATE_SHOW, json!({})));
+    assert_eq!(
+        (&state["schema"]["knowledge"], &state["schema"]["sources"]),
+        (&json!(4), &json!(2))
+    );
+    assert_eq!(all(&w), before);
+    w.clean();
+    ok(relate(&w, "supports", &c.spans[0]["source_span_id"], &x));
+    let shown = ok(w.read(command::CLAIM_SHOW, json!({"claim_id": x})));
+    assert_eq!(shown["evidence"][0]["source_id"], c.source["source_id"]);
     w.clean();
 }

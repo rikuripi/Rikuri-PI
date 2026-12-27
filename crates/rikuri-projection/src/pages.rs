@@ -7,13 +7,13 @@ use rikuri_domain::{AnyId, ClaimId, ConceptId, DeletionUnitId, PrivacyClass, Spa
 use rikuri_knowledge::{
     self as knowledge, Claim, ClaimStatus, Concept, Node, Relation, RelationStatus,
 };
-use rikuri_sources::Reader;
+use rikuri_sources::{self as sources, Reader};
 
 use crate::error::ProjectionError;
 use crate::markdown::{excerpt, file_name, inline, link, property, quote, time};
 
 /// Which rules wrote a page. A change to what pages look like is a new one.
-pub const GENERATOR: &str = "rikuri-projection/2";
+pub const GENERATOR: &str = "rikuri-projection/3";
 
 pub(crate) const CONCEPTS: &str = "concepts";
 pub(crate) const CLAIMS: &str = "claims";
@@ -158,6 +158,7 @@ pub fn render(reader: &Reader<'_, '_>, space: SpaceId) -> Result<Rendered, Proje
     let mut site = Site {
         stands,
         subjects: BTreeMap::new(),
+        evidence: BTreeMap::new(),
     };
     for (node, made_from) in made {
         let (label, folder) = match node {
@@ -169,6 +170,8 @@ pub fn render(reader: &Reader<'_, '_>, space: SpaceId) -> Result<Rendered, Proje
                 Some(c) => (excerpt(&c.text), CLAIMS),
                 None => continue,
             },
+            // these have pages of their own kind (`sources.rs`)
+            Node::Span(_) | Node::Source(_) => continue,
         };
         let path = format!(
             "{folder}/{} {}.md",
@@ -188,11 +191,13 @@ pub fn render(reader: &Reader<'_, '_>, space: SpaceId) -> Result<Rendered, Proje
         let node = Node::Concept(*id);
         let about = about.remove(id).unwrap_or_default();
         let relations = knowledge::relations_of(tx, scope, node, u32::MAX)?;
+        site.learn(reader, &relations)?;
         pages.extend(site.concept(node, whole, &about, &relations));
     }
     for claim in &claims {
         let node = Node::Claim(claim.id);
         let relations = knowledge::relations_of(tx, scope, node, u32::MAX)?;
+        site.learn(reader, &relations)?;
         let earlier = superseded_by.remove(&claim.id).unwrap_or_default();
         pages.extend(site.claim(node, claim, &earlier, &relations));
     }
@@ -244,6 +249,8 @@ fn ulid(node: &Node) -> String {
     match node {
         Node::Concept(id) => id.ulid().to_string(),
         Node::Claim(id) => id.ulid().to_string(),
+        Node::Span(id) => id.ulid().to_string(),
+        Node::Source(id) => id.ulid().to_string(),
     }
 }
 
@@ -251,6 +258,9 @@ struct Site {
     /// Which concept each concept is now.
     stands: BTreeMap<ConceptId, ConceptId>,
     subjects: BTreeMap<Node, Subject>,
+    /// What to call each source or passage that a relation names. Never its
+    /// title or words: those are on its own page only, and go when that goes.
+    evidence: BTreeMap<Node, String>,
 }
 
 /// A page being written. Whatever it shows adds its records and class.
@@ -324,8 +334,13 @@ impl<'a> Draft<'a> {
                 continue;
             }
             let outward = self.site.now(r.from) == here;
-            let Some(other) = self.link(if outward { r.to } else { r.from }) else {
-                continue;
+            let other = if outward { r.to } else { r.from };
+            let other = match self.site.evidence.get(&other) {
+                Some(name) => name.clone(),
+                None => match self.link(other) {
+                    Some(link) => link,
+                    None => continue,
+                },
             };
             self.made_from
                 .add(&MadeFrom::of(r.id.into(), r.deletion_unit, r.privacy_class));
@@ -390,6 +405,36 @@ pub(crate) fn page(
 }
 
 impl Site {
+    /// Finds what to call the evidence in `relations`.
+    fn learn(
+        &mut self,
+        reader: &Reader<'_, '_>,
+        relations: &[Relation],
+    ) -> Result<(), ProjectionError> {
+        for node in relations.iter().flat_map(|r| [r.from, r.to]) {
+            let (source, passage) = match node {
+                Node::Concept(_) | Node::Claim(_) => continue,
+                Node::Span(id) => {
+                    let span = sources::get_span(reader.tx, reader.scope, id)?;
+                    (span.source_id, "a passage of ")
+                }
+                Node::Source(id) => (id, ""),
+            };
+            let source = sources::get_source(reader.tx, reader.scope, source)?;
+            let kind = match source.kind.is_conversation() {
+                true => "a chat",
+                false => "a note",
+            };
+            let gone = match source.forgotten_at {
+                Some(_) => " that was forgotten",
+                None => "",
+            };
+            let name = format!("{passage}{kind}{gone} (`{}`)", node.id());
+            self.evidence.insert(node, name);
+        }
+        Ok(())
+    }
+
     /// What a relation's or claim's end is after any merge.
     fn now(&self, node: Node) -> Node {
         match node {

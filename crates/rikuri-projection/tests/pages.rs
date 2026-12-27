@@ -752,6 +752,71 @@ fn a_secret_or_forgotten_source_has_no_page() {
     assert_eq!((all.pages.len(), all.withheld), (1, 1));
 }
 
+/// A page names the chat or passage a claim rests on by its ID alone: the
+/// chat's title and words are on the chat's page, and go when that goes.
+#[test]
+fn evidence_is_named_without_its_words() {
+    use rikuri_sources::{NewSpan, SpanTarget};
+    let w = world();
+    let chat = w.source(CHAT, Some("Gold"), "", LocalOnly);
+    let said = w.say(&chat, None, User, None, "under the oak");
+    let note = w.note(Some("Map"), "by the oak");
+    let hidden = w.source(CHAT, Some("Gold"), "", Secret);
+    let new = |target| NewSpan {
+        target,
+        start: 0,
+        end: 5,
+        created_by: w.owner,
+    };
+    let [in_chat, in_note] = [
+        SpanTarget::Message(said),
+        SpanTarget::Version(note.version.id),
+    ]
+    .map(|target| w.source_write(|s| s.create_span(&new(target))).id);
+    let k = w.claim("It is buried.", &[], Normal);
+    let c = w.concept("Treasure", Normal);
+    let claim = Node::Claim(k);
+    let (chat_n, note_n) = (Node::Source(chat.source.id), Node::Source(note.source.id));
+    w.relate(
+        Node::Span(in_chat),
+        RelationType::Supports,
+        claim,
+        LocalOnly,
+    );
+    w.relate(claim, RelationType::Cites, Node::Span(in_note), LocalOnly);
+    w.relate(chat_n, RelationType::Contradicts, claim, LocalOnly);
+    let secret = Node::Source(hidden.source.id);
+    w.relate(secret, RelationType::Supports, claim, Secret);
+    w.relate(
+        Node::Concept(c),
+        RelationType::DerivedFrom,
+        note_n,
+        LocalOnly,
+    );
+
+    let lines = |gone: &str| {
+        [
+            format!("a passage of a chat{gone} (`{in_chat}`) supports this"),
+            format!("cites a passage of a note (`{in_note}`)"),
+            format!("contradicts a chat{gone} (`{}`)", chat.source.id),
+        ]
+    };
+    let page = w.page(k);
+    assert_eq!(section(&page, "Relations"), lines(""));
+    assert_eq!(page.privacy_class, LocalOnly, "as private as its evidence");
+    assert!(!page.text.contains("oak") && !page.text.contains("Gold"));
+    assert!(!page.text.contains(&hidden.source.id.to_string()));
+    let from_note = [format!("derived from a note (`{}`)", note.source.id)];
+    assert_eq!(section(&w.page(c), "Relations"), from_note);
+
+    w.source_write(|s| {
+        let unit = chat.source.deletion_unit_id;
+        Ok(s.content.forget(s.tx, s.now, w.space, unit)?)
+    });
+    let forgotten = " that was forgotten";
+    assert_eq!(section(&w.page(k), "Relations"), lines(forgotten));
+}
+
 /// Code keeps its layout, and nothing in it can end it or run.
 #[test]
 fn code_is_shown_as_code() {

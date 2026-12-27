@@ -132,7 +132,7 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 **Build**
 
 - [ ] S01.01 `rikuri-content`: encrypted blobs, per-deletion-unit DEK, key registry, materialize/forget lifecycle
-- [ ] S01.02 Canonical object families: project, source, source\_version, conversation, message, source\_span, idea, artifact, relation, version, tombstone
+- [ ] S01.02 Canonical object families: project, source, source\_version, conversation, message, source\_span, idea, artifact, relation, version, tombstone. December 26, 2026 note: a `relation` can now join a claim or concept to a source or a passage of one ([Build Record](../docs/build-records/2026-12-26-s01-02-evidence-links.md)). Open: `idea` and `artifact`
 - [x] S01.03 Importer contract: source → validated candidates + provenance + hashes; parser cannot write canonical DB; all-or-nothing transaction
 - [x] S01.04 ChatGPT importer (minimum + representative + changed-schema fixtures)
 - [x] S01.05 Markdown/Obsidian snapshot importer (links, frontmatter, Unicode/CJK)
@@ -171,7 +171,7 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 - [ ] T01.09 Forget one object → plaintext cannot materialize; absent from projection, index, search; tombstone remains
 - [x] T01.10 Sequence: create → backup A → forget X → purge → backup B → wipe → restore B → X cannot materialize. Also restore the *pre-forget* managed backup A with the current revocation record → X cannot materialize. Restore A without a trustworthy revocation record → safe refusal/quarantine, never silent resurrection (**F6**).
 - [ ] T01.11 Restore onto clean Ubuntu environment from docs alone; `restore --verify` passes integrity manifest
-- [ ] T01.12 One real schema migration through backup → upgrade → restore
+- [x] T01.12 One real schema migration through backup → upgrade → restore. December 26, 2026 note: knowledge 3 → 4 and sources 1 → 2, with the programs before and after ([Build Record](../docs/build-records/2026-12-26-s01-02-evidence-links.md) §4)
 - [ ] T01.13 Unicode/CJK content round-trips through import, DB, FTS, projection
 - [x] T01.14 Crash matrix point 8 (during backup snapshot creation): no corrupt backup written
 - [x] T01.15 Documented case: user restores an unmanaged old export by hand; Rikuri does not claim to revoke or erase copies outside its managed restore path

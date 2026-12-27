@@ -1008,3 +1008,87 @@ fn a_write_about_a_missing_row_is_refused() {
         refused(&w.k, &req, &what, "rows it could have written");
     }
 }
+
+/// A note, with a passage of its words, and its deletion unit.
+fn note(k: &Kernel, n: u32, class: &str) -> [Value; 3] {
+    let go = |cmd: &str, params: Value| {
+        ok(k.handle(&Request::new(cmd, params).with_idempotency_key(&format!("{cmd}-{n:04}"))))
+    };
+    let kept = go(
+        command::SOURCE_CAPTURE,
+        json!({"kind": "markdown_note", "text": "words", "privacy_class": class}),
+    );
+    let span = go(
+        command::SPAN_CREATE,
+        json!({"of": kept["source_version_id"], "start": 0, "end": 5}),
+    );
+    [
+        &kept["source_id"],
+        &span["source_span_id"],
+        &kept["deletion_unit_id"],
+    ]
+    .map(Value::clone)
+}
+
+/// A link to evidence is judged like any other: its ends, its class, its own
+/// deletion unit, and that the evidence is there and was not forgotten.
+#[test]
+fn a_link_to_evidence_that_differs_from_its_spec_is_refused() {
+    let w = world();
+    let [source, span, unit] = note(&w.k, 1, "private");
+    let [other, _, _] = note(&w.k, 2, "local_only");
+    let [gone, gone_span, gone_unit] = note(&w.k, 3, "normal");
+    let forget = json!({"deletion_unit_id": gone_unit});
+    ok(w.k.handle(&keyed(command::CONTENT_FORGET, forget)));
+    let link = |from: &Value| {
+        keyed(
+            command::RELATION_CREATE,
+            json!({"relation_type": "supports", "from": from, "to": w.claims[2]}),
+        )
+    };
+    let did = |from: Node, privacy| Write::CreateRelation {
+        kind: RelationType::Supports,
+        from,
+        to: Node::Claim(id(&w.claims[2])),
+        strength: None,
+        valid_from: None,
+        valid_to: None,
+        privacy,
+    };
+    let (source_n, span_n) = (Node::Source(id(&source)), Node::Span(id(&span)));
+    let secret = Some(PrivacyClass::Secret);
+    for (write, reason) in [
+        (did(source_n, None), "in: from"),
+        (
+            did(Node::Source(id(&other)), None),
+            "in: from, privacy_class",
+        ),
+        (
+            did(Node::Claim(id(&w.claims[0])), None),
+            "in: from, privacy_class",
+        ),
+        (did(span_n, secret), "in: privacy_class"),
+    ] {
+        plant::swap(write.clone());
+        refused(&w.k, &link(&span), &format!("{write:?}"), reason);
+    }
+    // the unit of a source, whose words it would take along
+    let taken = format!(
+        "UPDATE rel SET deletion_unit_id = '{}' WHERE rowid = (SELECT max(rowid) FROM rel)",
+        id::<String>(&unit)
+    );
+    plant::alter(move |tx, _| sql(tx, &taken));
+    let reason = "has no deletion unit of its own";
+    refused(&w.k, &link(&span), "the source's unit", reason);
+    // evidence that is gone, or never was, whatever was done instead
+    let nobody = json!(format!("span_{}", "01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+    for (end, reason) in [
+        (&gone, "was forgotten but is used"),
+        (&gone_span, "was forgotten but is used"),
+        (&nobody, "rows it could have written"),
+    ] {
+        plant::swap(did(span_n, None));
+        refused(&w.k, &link(end), &format!("{end}"), reason);
+    }
+    honest(&w.k, &link(&span));
+}

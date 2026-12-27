@@ -5,7 +5,8 @@
 
 use proptest::prelude::*;
 use rikuri_domain::{
-    ActorId, ClaimId, ConceptId, DeletionUnitId, PrivacyClass, RelationId, SpaceId, Timestamp,
+    ActorId, ClaimId, ConceptId, DeletionUnitId, PrivacyClass, RelationId, SourceId, SourceSpanId,
+    SpaceId, Timestamp,
 };
 use rikuri_knowledge::{
     ClaimStatus, ClaimType, ConceptStatus, KnowledgeError, MAX_LABEL_CHARS, NewClaim, NewConcept,
@@ -1056,7 +1057,7 @@ fn relation_rules_and_validation() {
     .unwrap();
     assert_eq!(ok.from, Node::Concept(c1.id));
     assert_eq!(ok.to, Node::Concept(c2.id));
-    // stance needs claims on both ends in this slice
+    // stance is not a concept's
     assert!(matches!(
         relate(
             &w,
@@ -1069,20 +1070,14 @@ fn relation_rules_and_validation() {
         ),
         Err(KnowledgeError::Invalid(_))
     ));
-    // types whose endpoints do not exist yet are refused, not stored
-    for t in [
-        RelationType::Cites,
-        RelationType::DerivedFrom,
-        RelationType::DecidedIn,
-    ] {
-        assert!(
-            matches!(
-                relate(&w, &sa, &human(t, Node::Claim(k1.id), Node::Claim(k2.id))),
-                Err(KnowledgeError::Unsupported(_))
-            ),
-            "{t}"
-        );
+    // a claim is not evidence, and there are no decisions yet
+    let between_claims = |t| relate(&w, &sa, &human(t, Node::Claim(k1.id), Node::Claim(k2.id)));
+    for t in [RelationType::Cites, RelationType::DerivedFrom] {
+        let r = between_claims(t);
+        assert!(matches!(r, Err(KnowledgeError::Invalid(_))), "{t}: {r:?}");
     }
+    let r = between_claims(RelationType::DecidedIn);
+    assert!(matches!(r, Err(KnowledgeError::Unsupported(_))), "{r:?}");
     // a relation to itself
     assert!(matches!(
         relate(
@@ -2017,7 +2012,7 @@ fn rows_whose_columns_disagree_are_reported_as_corrupt() {
 fn the_migration_is_recorded_and_reopening_is_a_no_op() {
     let w = world().unwrap();
     let v = w.store.read(|tx| tx.schema_version("knowledge")).unwrap();
-    assert_eq!(v, Some(3));
+    assert_eq!(v, Some(4));
     let c = concept(&w, &scope_of(&w, w.a), w.space_a, "kept", w.a);
     let path = w._dir.path().join("state/rikuri.db");
     let World { store, _dir, .. } = w;
@@ -2648,7 +2643,7 @@ fn every_column_is_immutable_except_the_named_ones() {
             tried += 1;
         }
     }
-    assert_eq!(tried, 5 + 8 + 6 + 15 + 3 + 18);
+    assert_eq!(tried, 5 + 8 + 6 + 15 + 3 + 22);
 }
 
 /// The limits and value lists the first schema test does not reach, each a
@@ -3546,4 +3541,296 @@ fn a_version_1_store_upgrades_with_its_relations_unchanged() {
         matches!(old, Err(rikuri_storage::StorageError::SchemaTooNew { .. })),
         "an earlier build opened it"
     );
+}
+
+// -------------------------------------------------------- evidence links
+
+/// A passage or a source is one end of a relation like any other: found from
+/// both sides, once per edge, corrected and rebuilt with its end kept. That
+/// it exists is the sources component's to check (rikuri-sources).
+#[test]
+fn evidence_is_an_end_like_any_other() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let k = claim(&w, &sa, w.space_a, "k", w.a).id;
+    let c = concept(&w, &sa, w.space_a, "c", w.a).id;
+    let span = Node::Span(SourceSpanId::generate(&w.ids).unwrap());
+    let source = Node::Source(SourceId::generate(&w.ids).unwrap());
+    let link = |kind, from, to| new_rel(w.space_a, kind, from, to, RelationOrigin::Human, w.a);
+    let of = |scope: &SpaceScope, node| {
+        w.store
+            .read(|tx| rikuri_knowledge::relations_of(tx, scope, node, 99))
+            .unwrap()
+    };
+    let mut made = vec![];
+    for (kind, from, to) in [
+        (RelationType::Supports, span, Node::Claim(k)),
+        (RelationType::Contradicts, source, Node::Claim(k)),
+        (RelationType::Cites, Node::Claim(k), span),
+        (RelationType::DerivedFrom, Node::Concept(c), source),
+    ] {
+        let new = link(kind, from, to);
+        let r = relate(&w, &sa, &new).unwrap();
+        assert_eq!((r.kind, r.from, r.to), (kind, from, to));
+        let again = relate(&w, &sa, &new);
+        assert!(
+            matches!(again, Err(KnowledgeError::AlreadyExists(_))),
+            "{again:?}"
+        );
+        made.push(r);
+    }
+    let picked = |at: &[usize]| at.iter().map(|i| made[*i].clone()).collect::<Vec<_>>();
+    assert_eq!(of(&sa, span), picked(&[0, 2]));
+    assert_eq!(of(&sa, source), picked(&[1, 3]));
+    assert_eq!(of(&sa, Node::Claim(k)), picked(&[0, 1, 2]));
+    assert_eq!(of(&sa, Node::Concept(c)), picked(&[3]));
+    assert_eq!(of(&sb, span), []);
+    let limited = w
+        .store
+        .read(|tx| rikuri_knowledge::relations_of(tx, &sa, span, 1))
+        .unwrap();
+    assert_eq!(limited, picked(&[0]));
+    // a passage that speaks against a claim is not an opposing claim
+    let against = w
+        .store
+        .read(|tx| rikuri_knowledge::opposing_claims(tx, &sa, k))
+        .unwrap();
+    assert!(against.is_empty());
+
+    // less private than its claim
+    let secret = NewClaim {
+        privacy_class: PrivacyClass::Secret,
+        ..new_claim(w.space_a, "hidden", &[], w.a)
+    };
+    let secret = w
+        .store
+        .write(|tx| rikuri_knowledge::create_claim(tx, &sa, &w.ids, now(), &secret))
+        .unwrap();
+    let low = relate(
+        &w,
+        &sa,
+        &link(RelationType::Supports, span, Node::Claim(secret.id)),
+    );
+    assert!(matches!(low, Err(KnowledgeError::Invalid(_))), "{low:?}");
+
+    for r in &made {
+        let (old, new) = correct(&w, &sa, r.id, Some(7), (None, None)).unwrap();
+        assert_eq!((old.from, old.to), (r.from, r.to));
+        assert_eq!((new.from, new.to, new.corrects), (r.from, r.to, Some(r.id)));
+    }
+
+    // a rebuild keeps what is still proposed and drops what is not
+    let guess = |from| {
+        let (kind, to) = (RelationType::Qualifies, Node::Claim(k));
+        new_rel(w.space_a, kind, from, to, RelationOrigin::Derived, w.a)
+    };
+    let regen = |p: &[NewRelation<'_>]| {
+        let r = w
+            .store
+            .write(|tx| {
+                let tag = "extractor-v1";
+                rikuri_knowledge::regenerate_derived(tx, &sa, &w.ids, now(), w.space_a, tag, p)
+            })
+            .unwrap();
+        (r.inserted, r.kept, r.removed)
+    };
+    assert_eq!(regen(&[guess(span), guess(source)]), (2, 0, 0));
+    assert_eq!(regen(&[guess(source)]), (0, 1, 1));
+    assert_eq!(regen(&[]), (0, 0, 1));
+    assert_eq!(count(&w, "rel"), 8);
+}
+
+/// Which ends each type joins, held by the schema whatever writes to it.
+#[test]
+fn the_schema_holds_which_ends_are_evidence() {
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let k = claim(&w, &sa, w.space_a, "k", w.a).id;
+    let k2 = claim(&w, &sa, w.space_a, "k2", w.a).id;
+    let c = concept(&w, &sa, w.space_a, "c", w.a).id;
+    let q = |s: &str| format!("'{s}'");
+    let ends = [
+        ("concept", c.to_string()),
+        ("claim", k2.to_string()),
+        ("span", SourceSpanId::generate(&w.ids).unwrap().to_string()),
+        ("source", SourceId::generate(&w.ids).unwrap().to_string()),
+    ];
+    let mut stored = 0;
+    for t in RelationType::ALL {
+        for (from, from_id) in &ends {
+            for (to, to_id) in &ends {
+                // to the other claim, so that it is not itself
+                let other = k.to_string();
+                let to_id = if *to == "claim" { &other } else { to_id };
+                let (start, end) = (format!("from_{from}_id"), format!("to_{to}_id"));
+                let mut set = vec![
+                    ("rel_type", q(t.as_str())),
+                    ("from_claim_id", "NULL".to_string()),
+                    ("to_claim_id", "NULL".to_string()),
+                ];
+                override_columns(&mut set, &[(&start, q(from_id)), (&end, q(to_id))]);
+                let sql = rel_insert(&w, &format!("rel_{t}_{from}_{to}"), k, k2, &set);
+                let known = |n: &str| n == "concept" || n == "claim";
+                let fits = match t.as_str() {
+                    "supersedes" => *from == "claim" && *to == "claim",
+                    "supports" | "contradicts" | "qualifies" => {
+                        *from != "concept" && *to == "claim"
+                    }
+                    "cites" | "derived_from" => known(from) && !known(to),
+                    _ => known(from) && known(to),
+                };
+                // one concept only: a relation to itself, whatever its type
+                let itself = *from == "concept" && *to == "concept";
+                let r = raw(&w, &sql);
+                assert_eq!(r.is_ok(), fits && !itself, "{sql}: {r:?}");
+                if let Err(e) = r {
+                    assert!(e.to_string().contains("CHECK"), "{sql}: {e}");
+                } else {
+                    stored += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(count(&w, "rel"), stored);
+
+    // exactly one start and one end
+    let (span, source) = (q(&ends[2].1), q(&ends[3].1));
+    let supports = |set: &[(&str, String)]| {
+        let mut all = vec![("rel_type", q("supports"))];
+        all.extend_from_slice(set);
+        rel_insert(&w, "rel_TWO", k, k2, &all)
+    };
+    for sql in [
+        supports(&[("from_span_id", span.clone())]),
+        supports(&[("from_source_id", source.clone())]),
+        supports(&[
+            ("from_claim_id", "NULL".into()),
+            ("from_span_id", span.clone()),
+            ("from_source_id", source.clone()),
+        ]),
+        supports(&[("to_span_id", span.clone())]),
+        supports(&[("to_source_id", source)]),
+    ] {
+        let e = raw(&w, &sql).unwrap_err().to_string();
+        assert!(e.contains("CHECK"), "{sql}: {e}");
+    }
+    // and one edge once, on any end
+    let twice = supports(&[
+        ("from_claim_id", "NULL".into()),
+        ("from_span_id", span),
+        ("to_claim_id", q(&k.to_string())),
+    ]);
+    let e = raw(&w, &twice).unwrap_err().to_string();
+    assert!(e.contains("already exists"), "{e}");
+}
+
+/// A store at version 3, with relations between every kind of end and a chain
+/// of corrections, upgrades with each row as it was and every rule in place.
+#[test]
+fn a_version_3_store_upgrades_with_its_corrections_unchanged() {
+    use rikuri_storage::Migrations;
+    static V3: Migrations = Migrations {
+        component: rikuri_knowledge::MIGRATIONS.component,
+        list: rikuri_knowledge::MIGRATIONS.list.split_at(3).0,
+    };
+    let w = world().unwrap();
+    let sa = scope_of(&w, w.a);
+    let [x, y] = ["x", "y"].map(|t| claim(&w, &sa, w.space_a, t, w.a).id);
+    let [c, d] = ["c", "d"].map(|t| concept(&w, &sa, w.space_a, t, w.a).id);
+    let ends = [
+        (Node::Claim(x), Node::Claim(y)),
+        (Node::Concept(c), Node::Concept(d)),
+        (Node::Claim(x), Node::Concept(d)),
+        (Node::Concept(c), Node::Claim(y)),
+    ];
+    for (from, to) in ends {
+        let new = NewRelation {
+            strength_permille: Some(1),
+            valid_from: Some(Timestamp(1)),
+            valid_to: Some(Timestamp(2)),
+            deletion_unit: Some(DeletionUnitId::generate(&w.ids).unwrap()),
+            privacy_class: PrivacyClass::Private,
+            ..new_rel(
+                w.space_a,
+                RelationType::Uses,
+                from,
+                to,
+                RelationOrigin::Human,
+                w.a,
+            )
+        };
+        let mut id = relate(&w, &sa, &new).unwrap().id;
+        for strength in [2, 3] {
+            let r = correct(&w, &sa, id, Some(strength), (None, None)).unwrap();
+            id = r.1.id;
+        }
+    }
+    let rows = |store: &Store| {
+        store
+            .read(|tx| -> Result<_, KnowledgeError> {
+                let mut found = vec![];
+                rikuri_knowledge::audit(tx, |r| found.push(format!("{r:?}")))?;
+                Ok(found)
+            })
+            .unwrap()
+    };
+    let expected = rows(&w.store);
+
+    // the same rows, in a store that an earlier build made
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state/rikuri.db");
+    let open = |m: &'static Migrations| {
+        Store::open(&path, Box::new(FixtureClock::fixed(T0_TIME)), &[m]).unwrap()
+    };
+    let old = open(&V3);
+    let from = w._dir.path().join("state/rikuri.db");
+    let copy = rusqlite::Connection::open(&path).unwrap();
+    copy.execute_batch(&format!("ATTACH '{}' AS new;", from.display()))
+        .unwrap();
+    for table in ["space", "concept", "claim", "rel"] {
+        let names: Vec<String> = copy
+            .prepare("SELECT name FROM pragma_table_info(?1, 'main')")
+            .unwrap()
+            .query_map([table], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let names = names.join(", ");
+        copy.execute_batch(&format!(
+            "INSERT INTO main.{table} ({names}) SELECT {names} FROM new.{table} ORDER BY rowid"
+        ))
+        .unwrap();
+    }
+    drop(copy);
+    assert_eq!(
+        old.read(|tx| tx.schema_version("knowledge")).unwrap(),
+        Some(3)
+    );
+    drop(old);
+
+    let store = open(&rikuri_knowledge::MIGRATIONS);
+    assert_eq!(rows(&store), expected);
+    let broken: i64 = store
+        .read(|tx| -> Result<_, KnowledgeError> {
+            let sql = "SELECT count(*) FROM pragma_foreign_key_check";
+            Ok(tx.query_row(sql, [], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert_eq!(broken, 0);
+    // the schema is the one a new store has, down to its triggers
+    let schema = |store: &Store| {
+        store
+            .read(|tx| -> Result<Vec<(String, String)>, KnowledgeError> {
+                let sql = "SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY 1";
+                let mut st = tx.prepare(sql)?;
+                let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            })
+            .unwrap()
+    };
+    assert_eq!(schema(&store), schema(&w.store));
+    let gone = store.write(|tx| -> Result<usize, KnowledgeError> {
+        Ok(tx.execute("DELETE FROM rel WHERE corrects IS NULL", [])?)
+    });
+    assert!(gone.unwrap_err().to_string().contains("FOREIGN KEY"));
 }

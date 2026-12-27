@@ -21,16 +21,18 @@ use rikuri_knowledge::{
     SpaceScope,
 };
 use rikuri_ledger::{EVENT_SCHEMA, Event, EventStatus};
+use rikuri_sources::{Source, SourceError};
 use rikuri_storage::{Repository, SqliteRepository, StorageError, Tx, deletion_unit_size};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::content::{content_failure, forgotten, rows};
 use super::ledger_failure;
+use super::sources::source_failure;
 use super::spec::{differing, expect};
 use crate::entities::{Owner, ProjectionEdit};
 use crate::kernel::forget::{asked, event_of};
-use crate::kernel::knowledge::Write;
+use crate::kernel::knowledge::{Write, source_of};
 
 /// A knowledge read that fails: a storage failure stays one; anything else
 /// means a stored row is corrupt.
@@ -70,6 +72,8 @@ pub(crate) struct Before {
     owner: Option<(ActorId, SpaceScope)>,
     concepts: Vec<Concept>,
     claims: Vec<Claim>,
+    /// Sources and passages, each with its source.
+    evidence: Vec<(Node, Source)>,
     relation: Option<Relation>,
     aliases: Vec<Alias>,
     forget: Option<BeforeForget>,
@@ -125,6 +129,7 @@ impl Before {
             owner: None,
             concepts: vec![],
             claims: vec![],
+            evidence: vec![],
             relation: None,
             aliases: vec![],
             forget: None,
@@ -164,6 +169,12 @@ impl Before {
                 Node::Claim(id) => before
                     .claims
                     .extend(knowledge::get_claim(tx, &scope, id).map_err(knowledge_failure)?),
+                Node::Span(_) | Node::Source(_) => match source_of(tx, &scope, node) {
+                    Err(SourceError::NotFound { .. }) => {}
+                    found => before
+                        .evidence
+                        .extend(found.map_err(source_failure)?.map(|s| (node, s))),
+                },
             }
         }
         if let Write::Review { relation, .. } | Write::Correct { relation, .. } = w {
@@ -192,8 +203,10 @@ impl Before {
     fn strictest(&self) -> PrivacyClass {
         let concepts = self.concepts.iter().map(|c| c.privacy_class);
         let claims = self.claims.iter().map(|c| c.privacy_class);
+        let evidence = self.evidence.iter().map(|(_, s)| s.privacy_class);
         concepts
             .chain(claims)
+            .chain(evidence)
             .fold(PrivacyClass::Normal, PrivacyClass::combine)
     }
 }
@@ -389,6 +402,9 @@ impl Spec<'_, '_> {
                     || self.before.concepts.iter().any(|c| c.deletion_unit == unit)
                     || self.before.claims.iter().any(|c| c.deletion_unit == unit)
                     || self.before.relation.iter().any(|r| r.deletion_unit == unit)
+                    || rikuri_content::unit(self.tx, u)
+                        .map_err(content_failure)?
+                        .is_some()
             }
         };
         if shared {
@@ -685,9 +701,15 @@ impl Spec<'_, '_> {
                 let known = |n: &Node| match n {
                     Node::Concept(c) => before.concept(*c).is_some(),
                     Node::Claim(c) => before.claim(*c).is_some(),
+                    Node::Span(_) | Node::Source(_) => before.evidence.iter().any(|(e, _)| e == n),
                 };
                 if !known(from) || !known(to) {
                     return Ok(None);
+                }
+                for (end, source) in &before.evidence {
+                    if source.forgotten_at.is_some() {
+                        problems.push(format!("{} was forgotten but is used", end.id()));
+                    }
                 }
                 let now = relation(id)?;
                 let unit = now.as_ref().and_then(|r| r.deletion_unit);
@@ -714,16 +736,10 @@ impl Spec<'_, '_> {
                     corrects: None,
                 };
                 Self::row(problems, id, &expected, now.as_ref());
-                let end = |n: &Node| -> AnyId {
-                    match n {
-                        Node::Concept(c) => (*c).into(),
-                        Node::Claim(c) => (*c).into(),
-                    }
-                };
                 Some(Effect {
                     event: "relation.created",
                     subjects: vec![id.into()],
-                    inputs: vec![end(from), end(to)],
+                    inputs: vec![from.id(), to.id()],
                     results: vec![id.into()],
                     metadata: json!({"space_id": space_id, "status": expected.status}),
                     answer: json!({"relation_id": id, "status": expected.status,
@@ -847,10 +863,6 @@ impl Spec<'_, '_> {
             let mut subjects = c.subjects.iter();
             !c.subjects.is_empty() && subjects.all(|s| goes((*s).into()))
         };
-        let end = |n: Node| match n {
-            Node::Concept(id) => goes(id.into()),
-            Node::Claim(id) => goes(id.into()),
-        };
         let mut wrong: Vec<AnyId> = vec![];
         for c in &all.concepts {
             let right = match what {
@@ -874,7 +886,7 @@ impl Spec<'_, '_> {
                 _ => false,
             };
             let now = knowledge::get_relation(tx, scope, r.id).map_err(knowledge_failure)?;
-            let right = listed || end(r.from) || end(r.to);
+            let right = listed || goes(r.from.id()) || goes(r.to.id());
             wrong.extend((!right || now.is_some()).then_some(AnyId::from(r.id)));
         }
 

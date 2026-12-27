@@ -169,5 +169,26 @@ CREATE TRIGGER source_span_no_update BEFORE UPDATE ON source_span
 CREATE TRIGGER source_span_no_delete BEFORE DELETE ON source_span
     BEGIN SELECT RAISE(ABORT, 'a span is never deleted'); END;
 ",
+    }, Migration {
+        version: 2,
+        name: "sources and passages as evidence",
+        // `rel` is the knowledge component's; this is what it cannot check
+        // itself. Sources and spans never change and are never deleted, so
+        // what holds when a relation is stored holds for good.
+        sql: "
+CREATE INDEX source_span_by_source ON source_span (source_id);
+CREATE TRIGGER rel_evidence BEFORE INSERT ON rel
+    WHEN COALESCE(NEW.from_span_id, NEW.from_source_id, NEW.to_span_id, NEW.to_source_id) IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM source s
+        WHERE s.source_id = COALESCE(NEW.from_source_id, NEW.to_source_id,
+                (SELECT source_id FROM source_span
+                 WHERE source_span_id = COALESCE(NEW.from_span_id, NEW.to_span_id)))
+          AND s.space_id = NEW.space_id
+          AND CASE s.privacy_class WHEN 'normal' THEN 0 WHEN 'private' THEN 1
+                                   WHEN 'local_only' THEN 2 ELSE 3 END
+           <= CASE NEW.privacy_class WHEN 'normal' THEN 0 WHEN 'private' THEN 1
+                                     WHEN 'local_only' THEN 2 ELSE 3 END)
+    BEGIN SELECT RAISE(ABORT, 'evidence is a source or passage of the same space, no more private than the relation'); END;
+",
     }],
 };

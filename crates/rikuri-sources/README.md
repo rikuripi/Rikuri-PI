@@ -16,6 +16,8 @@ Keeps what Rikuri was given: the original of a conversation or note as captured,
 - The text locator, and checking that a span is a real passage.
 - Provenance of what it reads: a user's message is `user_authored`, an assistant's `model_output`, a tool's `tool_output`, everything else `imported`. None carries instruction authority.
 
+- What a relation of `rikuri-knowledge` may name as evidence: a source or span that exists, in the relation's space, no more private than the relation (trigger `rel_evidence` on its table `rel`, schema version 2).
+
 ## Must not own
 
 - Encryption, keys and forgetting (`rikuri-content`). It never stores text or a hash of text itself.
@@ -30,14 +32,14 @@ Trusted kernel code. Imported text is untrusted data: it is stored and returned,
 
 ## Canonical data touched
 
-Its five tables. Rows are written once; the schema refuses any change or deletion. Text goes through `rikuri-content`. The migration refers to the tables of `knowledge` and `content`, so all three are registered together. The `imports` component is separate. `rikurid` registers both, so version 1 of each is frozen: a change needs a new version.
+Its five tables. Rows are written once; the schema refuses any change or deletion. Text goes through `rikuri-content`. The migration refers to the tables of `knowledge` and `content`, so all three are registered together. The `imports` component is separate. `rikurid` registers both, so versions 1 and 2 of `sources` and version 1 of `imports` are frozen: a change needs a new version.
 
 ## Public contracts / interfaces
 
 - `Writer { tx, scope, content, ids, now }`: `capture_source`, `capture_version`, `create_conversation`, `add_message`, `create_span`.
 - `Writer::import(ImportRequest, Checked)` → one `Imported` (source ID and `ImportOutcome`) for each candidate. The one transaction is the caller's: roll back on an error.
 - `Reader { tx, scope, content }`: `read_original`, `read_title`, `read_message`, `read_span`, `read_external_id` → `Opened` (bytes and `Provenance`, wiped from memory when dropped).
-- Rows, without text: `get_source`, `list_sources`, `get_version`, `versions`, `get_conversation`, `conversation_of`, `list_conversations`, `get_message`, `list_messages`, `message_count`, `get_span`; `audit` gives every row of every space, for the daemon's check of state against history. `current_texts` names every text of a space that is current and not forgotten, for search, without reading it; what belongs to an object, such as a kept edit of a page (S01.08), is not one. `source_of_unit`: whose text a deletion unit holds.
+- Rows, without text: `get_source`, `list_sources`, `get_version`, `versions`, `get_conversation`, `conversation_of`, `list_conversations`, `get_message`, `list_messages`, `message_count`, `get_span`, `spans_of`; `audit` gives every row of every space, for the daemon's check of state against history. `current_texts` names every text of a space that is current and not forgotten, for search, without reading it; what belongs to an object, such as a kept edit of a page (S01.08), is not one. `source_of_unit`: whose text a deletion unit holds.
 - `MIGRATIONS`, `IMPORT_MIGRATIONS`, `Reader::{find_import, is_older}`, `identity` and `audit_identities` (which source has which external ID), `SourceIdentity`, `SourceError`, the row and input types, `SourceKind`, `MessageRole`, `MAX_TITLE_CHARS`, `MAX_IMPORTER_CHARS`.
 
 All run inside the caller's transaction. As with `rikuri-content`, the caller checks the master key file before a write and purges after a forget.
@@ -69,6 +71,7 @@ Architecture §19.1, §20.1, §20.3.1, §21–22; ADR 0017 §2 and §7; [ADR 002
 - Threat: private text or a title in the clear. Control: only content IDs in rows. Tests: `no_imported_text_is_in_the_database_or_its_log`, `debug_output_never_shows_text`.
 - Threat: part of a conversation survives a forget. Control: one deletion unit per source, held by the schema. Tests: `forgetting_a_source_takes_all_its_text_and_nothing_else`, `the_schema_refuses_links_that_do_not_belong_together`.
 - Threat: another space's records are seen or counted. Control: scope on every call, before the limit. Tests: `another_space_looks_exactly_like_nothing`, `lists_apply_the_scope_before_the_limit_and_page_by_id`.
+- Threat: a claim rests on something that does not exist, or shows that a more private source does. Control: `rel_evidence`. Test: `evidence_must_exist_in_the_same_space_and_be_no_more_private`.
 - Threat: history is rewritten. Control: write-once rows. Tests: `no_row_can_be_changed_deleted_or_replaced`, `replace_is_refused_on_any_connection`.
 - Threat: an import duplicates, or brings back what was forgotten. Control: one live source for each mark, held by the schema; forgotten marks are skipped. Tests: `a_repeated_import_never_adds_anything`, `what_was_forgotten_stays_forgotten_until_asked_for`, `bringing_one_back_leaves_the_others_forgotten`, `the_order_of_an_export_does_not_matter`, `the_schema_keeps_the_identities_on_any_connection`.
 - Threat: part of a failed import stays. Control: one transaction. Test: `a_failed_import_leaves_no_row`.
@@ -84,7 +87,7 @@ Architecture §19.1, §20.1, §20.3.1, §21–22; ADR 0017 §2 and §7; [ADR 002
 
 ## Documentation / help entry points
 
-This file; rustdoc; the [Build Record](../../docs/build-records/2026-12-23-s01-02-sources-and-messages.md).
+This file; rustdoc; the Build Records on [sources](../../docs/build-records/2026-12-23-s01-02-sources-and-messages.md) and [evidence](../../docs/build-records/2026-12-26-s01-02-evidence-links.md).
 
 ## Known limitations / explicit debt
 

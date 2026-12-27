@@ -343,6 +343,23 @@ pub fn get_span(
     find(tx, scope, "span", sql, &id, span_row)
 }
 
+/// Every span of a source of the scope, oldest ID first.
+pub fn spans_of(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    source: SourceId,
+) -> Result<Vec<SourceSpan>, SourceError> {
+    let source = get_source(tx, scope, source)?;
+    let mut stmt =
+        tx.prepare("SELECT * FROM source_span WHERE source_id = ?1 ORDER BY source_span_id")?;
+    let mut rows = stmt.query(params![source.id.to_string()])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        out.push(span_row(r)?);
+    }
+    Ok(out)
+}
+
 /// Which text of a source, or of none, a [`TextRow`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextOf {

@@ -2,8 +2,8 @@
 //! they accept, and the validation rules for input text (ADR 0017 §3–5).
 
 use rikuri_domain::{
-    ActorId, ClaimId, ConceptId, DeletionUnitId, PrivacyClass, RelationId, SpaceId, Timestamp,
-    bounded, wire_enum,
+    ActorId, AnyId, ClaimId, ConceptId, DeletionUnitId, PrivacyClass, RelationId, SourceId,
+    SourceSpanId, SpaceId, Timestamp, bounded, wire_enum,
 };
 use serde::Serialize;
 
@@ -54,8 +54,8 @@ wire_enum! {
 
 wire_enum! {
     /// The starting relation vocabulary (ADR 0017 §5). A new type is
-    /// additive. `Cites`, `DerivedFrom` and `DecidedIn` need sources or
-    /// decisions as endpoints and are refused until those exist (S01.02).
+    /// additive. `DecidedIn` needs a decision as its end and is refused until
+    /// those exist.
     pub enum RelationType {
         Supports => "supports",
         Contradicts => "contradicts",
@@ -75,30 +75,29 @@ wire_enum! {
 }
 
 impl RelationType {
-    /// Relations that state a stance on a claim. In this slice they join two
-    /// claims; evidence endpoints arrive with sources and spans.
-    pub fn is_claim_to_claim(self) -> bool {
-        matches!(
-            self,
-            RelationType::Supports
-                | RelationType::Contradicts
-                | RelationType::Qualifies
-                | RelationType::Supersedes
-        )
+    /// Which ends a relation of this type joins, for its refusal, and
+    /// whether `from` and `to` are such.
+    pub(crate) fn joins(self, from: Node, to: Node) -> (&'static str, bool) {
+        let claim = |n| matches!(n, Node::Claim(_));
+        let known = |n| matches!(n, Node::Concept(_) | Node::Claim(_));
+        match self {
+            RelationType::Supersedes => ("joins two claims", claim(from) && claim(to)),
+            RelationType::Supports | RelationType::Contradicts | RelationType::Qualifies => (
+                "goes from a claim, passage or source to a claim",
+                (claim(from) || from.is_evidence()) && claim(to),
+            ),
+            RelationType::Cites | RelationType::DerivedFrom => (
+                "goes from a concept or claim to a passage or source",
+                known(from) && to.is_evidence(),
+            ),
+            _ => ("joins concepts and claims", known(from) && known(to)),
+        }
     }
 
     /// Relations that say the same thing in both directions, so A–B and B–A
     /// are one edge: one row, one review, and a rejection covers both.
     pub fn is_mutual(self) -> bool {
         matches!(self, RelationType::Contradicts | RelationType::RelatedTo)
-    }
-
-    /// Types whose endpoints do not exist yet.
-    pub fn needs_sources(self) -> bool {
-        matches!(
-            self,
-            RelationType::Cites | RelationType::DerivedFrom | RelationType::DecidedIn
-        )
     }
 }
 
@@ -131,13 +130,41 @@ wire_enum! {
     }
 }
 
-/// One end of a relation: a concept or a claim. Serialized as its ID, whose
-/// prefix says which.
+/// One end of a relation: a concept, a claim, or evidence, which is a passage
+/// or a whole source (rikuri-sources). Serialized as its ID, whose prefix says
+/// which.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(untagged)]
 pub enum Node {
     Concept(ConceptId),
     Claim(ClaimId),
+    Span(SourceSpanId),
+    Source(SourceId),
+}
+
+impl Node {
+    /// What `id` names, if it can be an end of a relation.
+    pub fn of(id: AnyId) -> Option<Node> {
+        let concept = id.downcast().map(Node::Concept);
+        concept
+            .or_else(|_| id.downcast().map(Node::Claim))
+            .or_else(|_| id.downcast().map(Node::Span))
+            .or_else(|_| id.downcast().map(Node::Source))
+            .ok()
+    }
+
+    pub fn id(self) -> AnyId {
+        match self {
+            Node::Concept(id) => id.into(),
+            Node::Claim(id) => id.into(),
+            Node::Span(id) => id.into(),
+            Node::Source(id) => id.into(),
+        }
+    }
+
+    pub fn is_evidence(self) -> bool {
+        matches!(self, Node::Span(_) | Node::Source(_))
+    }
 }
 
 /// A knowledge space: the owner and privacy boundary of everything in it.
@@ -542,17 +569,38 @@ mod tests {
     }
 
     #[test]
-    fn claim_to_claim_and_source_needing_types_are_classified() {
+    fn each_type_joins_only_its_own_kinds_of_ends() {
+        let ids = rikuri_testkit::FixtureIds::sequential(rikuri_testkit::T0);
+        let ends = [
+            ("concept", Node::Concept(ConceptId::generate(&ids).unwrap())),
+            ("claim", Node::Claim(ClaimId::generate(&ids).unwrap())),
+            ("span", Node::Span(SourceSpanId::generate(&ids).unwrap())),
+            ("source", Node::Source(SourceId::generate(&ids).unwrap())),
+        ];
         for t in RelationType::ALL {
-            let stance = matches!(
-                t.as_str(),
-                "supports" | "contradicts" | "qualifies" | "supersedes"
-            );
-            assert_eq!(t.is_claim_to_claim(), stance, "{t}");
-            let needs = matches!(t.as_str(), "cites" | "derived_from" | "decided_in");
-            assert_eq!(t.needs_sources(), needs, "{t}");
+            for (from, a) in ends {
+                for (to, b) in ends {
+                    let expected = match t.as_str() {
+                        "supersedes" => from == "claim" && to == "claim",
+                        "supports" | "contradicts" | "qualifies" => {
+                            from != "concept" && to == "claim"
+                        }
+                        "cites" | "derived_from" => {
+                            ["concept", "claim"].contains(&from) && ["span", "source"].contains(&to)
+                        }
+                        _ => [from, to].iter().all(|n| ["concept", "claim"].contains(n)),
+                    };
+                    assert_eq!(t.joins(a, b).1, expected, "{t} from {from} to {to}");
+                }
+            }
             let mutual = matches!(t.as_str(), "contradicts" | "related_to");
             assert_eq!(t.is_mutual(), mutual, "{t}");
         }
+        for (prefix, n) in ends {
+            assert_eq!(n.id().prefix(), prefix);
+            assert_eq!(Node::of(n.id()), Some(n));
+            assert_eq!(n.is_evidence(), ["span", "source"].contains(&prefix));
+        }
+        assert_eq!(Node::of(SpaceId::generate(&ids).unwrap().into()), None);
     }
 }

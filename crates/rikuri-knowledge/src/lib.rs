@@ -309,5 +309,155 @@ CREATE TRIGGER rel_no_replace BEFORE INSERT ON rel
         // Forgetting a claim looks for the claims it superseded, and SQLite
         // does too for each deleted row, to keep the reference whole.
         sql: "CREATE INDEX claim_superseded_by ON claim (space_id, superseded_by);",
+    }, Migration {
+        version: 4,
+        name: "relations with a source or a passage at one end",
+        // The rules for the two ends are CHECKs, which SQLite cannot change
+        // in place, so the table is written anew, row for row. `rel_new`
+        // refers to itself until the rename, so dropping the old table leaves
+        // nothing pointing at it. That a source or passage exists, is in the
+        // same space and is no more private than the relation is checked by the
+        // component that owns them (rikuri-sources, `rel_evidence`): whoever
+        // rebuilds this table again must have that trigger created again.
+        sql: "
+CREATE TABLE rel_new (
+    rel_id            TEXT    PRIMARY KEY NOT NULL,
+    space_id          TEXT    NOT NULL REFERENCES space (space_id),
+    rel_type          TEXT    NOT NULL CHECK (rel_type IN (
+        'supports', 'contradicts', 'qualifies', 'supersedes', 'cites', 'derived_from',
+        'instance_of', 'part_of', 'broader_than', 'related_to', 'uses', 'depends_on',
+        'applies_to', 'decided_in')),
+    from_concept_id   TEXT,
+    from_claim_id     TEXT,
+    from_span_id      TEXT,
+    from_source_id    TEXT,
+    to_concept_id     TEXT,
+    to_claim_id       TEXT,
+    to_span_id        TEXT,
+    to_source_id      TEXT,
+    strength_permille INTEGER CHECK (strength_permille IS NULL OR strength_permille BETWEEN 0 AND 1000),
+    origin            TEXT    NOT NULL CHECK (origin IN ('human', 'imported', 'derived')),
+    status            TEXT    NOT NULL CHECK (status IN ('proposed', 'accepted', 'rejected')),
+    asserted_by       TEXT    NOT NULL,
+    created_by        TEXT    NOT NULL,
+    derived_by        TEXT    CHECK (derived_by IS NULL OR length(derived_by) BETWEEN 1 AND 100),
+    reviewed_by       TEXT,
+    reviewed_at_ms    INTEGER,
+    valid_from_ms     INTEGER,
+    valid_to_ms       INTEGER,
+    created_at_ms     INTEGER NOT NULL,
+    privacy_class     TEXT    NOT NULL CHECK (privacy_class IN ('normal', 'private', 'local_only', 'secret')),
+    deletion_unit_id  TEXT,
+    corrects          TEXT    REFERENCES rel_new (rel_id)
+        CHECK (corrects IS NULL OR (origin = 'human' AND corrects <> rel_id)),
+    FOREIGN KEY (from_concept_id, space_id) REFERENCES concept (concept_id, space_id),
+    FOREIGN KEY (from_claim_id, space_id)   REFERENCES claim (claim_id, space_id),
+    FOREIGN KEY (to_concept_id, space_id)   REFERENCES concept (concept_id, space_id),
+    FOREIGN KEY (to_claim_id, space_id)     REFERENCES claim (claim_id, space_id),
+    CHECK ((from_concept_id IS NOT NULL) + (from_claim_id IS NOT NULL)
+         + (from_span_id IS NOT NULL) + (from_source_id IS NOT NULL) = 1),
+    CHECK ((to_concept_id IS NOT NULL) + (to_claim_id IS NOT NULL)
+         + (to_span_id IS NOT NULL) + (to_source_id IS NOT NULL) = 1),
+    CHECK (from_concept_id IS NULL OR from_concept_id IS NOT to_concept_id),
+    CHECK (from_claim_id IS NULL OR from_claim_id IS NOT to_claim_id),
+    CHECK ((origin = 'derived') = (derived_by IS NOT NULL)),
+    CHECK (origin <> 'human' OR status <> 'proposed'),
+    CHECK (origin = 'human' OR status = 'proposed' OR reviewed_by IS NOT NULL),
+    CHECK (status <> 'proposed' OR reviewed_by IS NULL),
+    CHECK ((reviewed_by IS NULL) = (reviewed_at_ms IS NULL)),
+    CHECK (valid_from_ms IS NULL OR valid_to_ms IS NULL OR valid_from_ms <= valid_to_ms),
+    CHECK (rel_type <> 'supersedes'
+           OR (from_claim_id IS NOT NULL AND to_claim_id IS NOT NULL)),
+    CHECK (rel_type NOT IN ('supports', 'contradicts', 'qualifies')
+           OR (from_concept_id IS NULL AND to_claim_id IS NOT NULL)),
+    CHECK ((from_span_id IS NULL AND from_source_id IS NULL)
+           OR rel_type IN ('supports', 'contradicts', 'qualifies')),
+    CHECK ((to_span_id IS NOT NULL OR to_source_id IS NOT NULL)
+           = (rel_type IN ('cites', 'derived_from')))
+) STRICT;
+INSERT INTO rel_new (rel_id, space_id, rel_type, from_concept_id, from_claim_id, to_concept_id,
+        to_claim_id, strength_permille, origin, status, asserted_by, created_by, derived_by,
+        reviewed_by, reviewed_at_ms, valid_from_ms, valid_to_ms, created_at_ms, privacy_class,
+        deletion_unit_id, corrects)
+    SELECT rel_id, space_id, rel_type, from_concept_id, from_claim_id, to_concept_id,
+        to_claim_id, strength_permille, origin, status, asserted_by, created_by, derived_by,
+        reviewed_by, reviewed_at_ms, valid_from_ms, valid_to_ms, created_at_ms, privacy_class,
+        deletion_unit_id, corrects FROM rel;
+DROP TABLE rel;
+ALTER TABLE rel_new RENAME TO rel;
+CREATE UNIQUE INDEX rel_one_edge ON rel (
+    space_id, rel_type,
+    COALESCE(from_concept_id, from_claim_id, from_span_id, from_source_id),
+    COALESCE(to_concept_id, to_claim_id, to_span_id, to_source_id)) WHERE corrects IS NULL;
+CREATE UNIQUE INDEX rel_one_correction ON rel (corrects) WHERE corrects IS NOT NULL;
+CREATE INDEX rel_from_claim   ON rel (space_id, from_claim_id, rel_type)   WHERE from_claim_id IS NOT NULL;
+CREATE INDEX rel_to_claim     ON rel (space_id, to_claim_id, rel_type)     WHERE to_claim_id IS NOT NULL;
+CREATE INDEX rel_from_concept ON rel (space_id, from_concept_id, rel_type) WHERE from_concept_id IS NOT NULL;
+CREATE INDEX rel_to_concept   ON rel (space_id, to_concept_id, rel_type)   WHERE to_concept_id IS NOT NULL;
+CREATE INDEX rel_from_span    ON rel (space_id, from_span_id)   WHERE from_span_id IS NOT NULL;
+CREATE INDEX rel_to_span      ON rel (space_id, to_span_id)     WHERE to_span_id IS NOT NULL;
+CREATE INDEX rel_from_source  ON rel (space_id, from_source_id) WHERE from_source_id IS NOT NULL;
+CREATE INDEX rel_to_source    ON rel (space_id, to_source_id)   WHERE to_source_id IS NOT NULL;
+CREATE INDEX rel_derived_unreviewed ON rel (space_id, derived_by) WHERE origin = 'derived' AND status = 'proposed';
+CREATE TRIGGER rel_edge_immutable BEFORE UPDATE ON rel
+    WHEN NEW.rel_id IS NOT OLD.rel_id
+      OR NEW.space_id IS NOT OLD.space_id
+      OR NEW.rel_type IS NOT OLD.rel_type
+      OR NEW.from_concept_id IS NOT OLD.from_concept_id
+      OR NEW.from_claim_id IS NOT OLD.from_claim_id
+      OR NEW.from_span_id IS NOT OLD.from_span_id
+      OR NEW.from_source_id IS NOT OLD.from_source_id
+      OR NEW.to_concept_id IS NOT OLD.to_concept_id
+      OR NEW.to_claim_id IS NOT OLD.to_claim_id
+      OR NEW.to_span_id IS NOT OLD.to_span_id
+      OR NEW.to_source_id IS NOT OLD.to_source_id
+      OR NEW.strength_permille IS NOT OLD.strength_permille
+      OR NEW.origin IS NOT OLD.origin
+      OR NEW.asserted_by IS NOT OLD.asserted_by
+      OR NEW.created_by IS NOT OLD.created_by
+      OR NEW.derived_by IS NOT OLD.derived_by
+      OR NEW.valid_from_ms IS NOT OLD.valid_from_ms
+      OR NEW.valid_to_ms IS NOT OLD.valid_to_ms
+      OR NEW.created_at_ms IS NOT OLD.created_at_ms
+      OR NEW.privacy_class IS NOT OLD.privacy_class
+      OR NEW.deletion_unit_id IS NOT OLD.deletion_unit_id
+    BEGIN SELECT RAISE(ABORT, 'a relation never changes; only its review can be set'); END;
+CREATE TRIGGER rel_review_kept BEFORE UPDATE ON rel
+    WHEN OLD.reviewed_by IS NOT NULL AND NEW.reviewed_by IS NULL
+    BEGIN SELECT RAISE(ABORT, 'a review can be changed, not erased'); END;
+CREATE TRIGGER rel_corrects_immutable BEFORE UPDATE ON rel
+    WHEN NEW.corrects IS NOT OLD.corrects
+    BEGIN SELECT RAISE(ABORT, 'what a relation corrects never changes'); END;
+CREATE TRIGGER rel_correction_valid BEFORE INSERT ON rel
+    WHEN NEW.corrects IS NOT NULL AND NOT EXISTS (SELECT 1 FROM rel
+        WHERE rel_id = NEW.corrects AND space_id = NEW.space_id AND rel_type = NEW.rel_type
+          AND from_concept_id IS NEW.from_concept_id AND from_claim_id IS NEW.from_claim_id
+          AND from_span_id IS NEW.from_span_id AND from_source_id IS NEW.from_source_id
+          AND to_concept_id IS NEW.to_concept_id AND to_claim_id IS NEW.to_claim_id
+          AND to_span_id IS NEW.to_span_id AND to_source_id IS NEW.to_source_id
+          AND status = 'rejected')
+    BEGIN SELECT RAISE(ABORT, 'a correction needs a rejected relation of the same edge'); END;
+CREATE TRIGGER rel_corrected_stays_rejected BEFORE UPDATE ON rel
+    WHEN NEW.status <> 'rejected' AND EXISTS (SELECT 1 FROM rel WHERE corrects = OLD.rel_id)
+    BEGIN SELECT RAISE(ABORT, 'a corrected relation stays rejected'); END;
+-- One edge once; a mutual relation (RelationType::is_mutual) is the same edge
+-- in either direction. The COALESCE terms match rel_one_edge, so it is used.
+CREATE TRIGGER rel_no_replace BEFORE INSERT ON rel
+    WHEN EXISTS (SELECT 1 FROM rel WHERE rel_id = NEW.rel_id)
+      OR (NEW.corrects IS NOT NULL AND EXISTS (SELECT 1 FROM rel WHERE corrects = NEW.corrects))
+      OR (NEW.corrects IS NULL AND EXISTS (SELECT 1 FROM rel
+          WHERE corrects IS NULL AND space_id = NEW.space_id AND rel_type = NEW.rel_type
+          AND COALESCE(from_concept_id, from_claim_id, from_span_id, from_source_id)
+            = COALESCE(NEW.from_concept_id, NEW.from_claim_id, NEW.from_span_id, NEW.from_source_id)
+          AND COALESCE(to_concept_id, to_claim_id, to_span_id, to_source_id)
+            = COALESCE(NEW.to_concept_id, NEW.to_claim_id, NEW.to_span_id, NEW.to_source_id)))
+      OR (NEW.corrects IS NULL AND NEW.rel_type IN ('contradicts', 'related_to') AND EXISTS (SELECT 1 FROM rel
+          WHERE corrects IS NULL AND space_id = NEW.space_id AND rel_type = NEW.rel_type
+          AND COALESCE(from_concept_id, from_claim_id, from_span_id, from_source_id)
+            = COALESCE(NEW.to_concept_id, NEW.to_claim_id, NEW.to_span_id, NEW.to_source_id)
+          AND COALESCE(to_concept_id, to_claim_id, to_span_id, to_source_id)
+            = COALESCE(NEW.from_concept_id, NEW.from_claim_id, NEW.from_span_id, NEW.from_source_id)))
+    BEGIN SELECT RAISE(ABORT, 'this relation already exists'); END;
+",
     }],
 };
