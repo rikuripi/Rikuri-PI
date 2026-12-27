@@ -70,3 +70,42 @@ As in §1. No new command, no new event and no new package.
 | Wiped again. The earlier program restores its own backup: the way back works | Pass |
 | Wiped again. This program restores a backup made after the upgrade: the link is there | Pass |
 | The earlier program refuses that newer backup and leaves no home | Pass |
+
+- **Full gate:** PASS, 15 steps, at `143e18c`; again after the repair, at `e6ba6a0`: PASS, 15 steps. Only this record changed after that.
+- **macOS and Ubuntu, on the branch before the merge:** [run 52045036925](https://github.com/rikuripi/rikuri-pi/actions/runs/52045036925) at `143e18c`, both jobs green. The final revision runs with the pull request.
+
+### Independent verifier, round 1, at `143e18c`: PASS, no Important finding
+
+- It drove the real programs through its own upgrade, with 20 kills in the middle of it, wrote past the program straight into the store to try the schema's refusals, and tried 11 refusals of the command.
+- **Mutants** on the changed lines: 90, of which 66 were caught, 24 did not compile and none survived. The tests of the four packages ran, without those that stop at a crash point.
+- **Three nits:** the false alarm (second defect in §3); a claim's page still says "a note" after the forget until the next build, which the README of `rikuri-projection` now says; and what was missing in this record.
+
+### Independent verifier, round 2, at `e6ba6a0`: PASS, no finding
+
+It checked the corrections only, with the programs before and after the fix: the alarm is gone with and without an edit of the owner's and after a restart, and copies of the note's own page are still found and named. Four more mutants, all caught.
+
+**What the fix gives up:** if the owner pastes a chat's words into the page of a claim that is linked to the whole chat, a forget no longer names that page. It was found only by the chat's ID on it, not by the words. For a claim linked to a passage it never was.
+
+### Risk note: protected paths
+
+- **ADR 0017 and ADR 0014:** dated clarifications of what §5 of ADR 0017 already decided, with the owner's choice of 2026-12-26. No decision is changed or removed.
+- **Stage Plan:** a note at S01.02, and T01.12 ticked on the drill above. No gate, order or criterion changes. If the drill is judged too weak, unticking it is the whole way back.
+- **Not touched:** the guard, its policy, CI, the quality scripts, `REVIEW.md` and `AGENTS.md`.
+
+## 5. Close Out
+
+- **Outcome:** the owner can say which chat, note or passage a statement rests on, and get back to those words. When a chat is forgotten, the statements stay and are listed.
+- **Evidence:** the tests and the drill in §4; the full gate at `e6ba6a0`; two independent checks.
+- **Safety:** no live node, no new package, nothing sent anywhere. Opening a home upgrades the knowledge schema to version 4 and the sources schema to version 2, and an older build then refuses it. The way back is a backup made before.
+- **Limits used:** one repair cycle; two review rounds.
+- **Status:** done, waiting for the owner's merge (high-risk).
+- **Next:** the next open item of Stage 01.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| `decided_in` | Deferred | There are no decisions to point to yet | With decisions |
+| `idea` and `artifact` of S01.02 | Deferred | A separate part of the item | A later task of S01.02 |
+| No list of the statements concerned when a forget arrives with a restore | Deferred | The restore has no such answer; `claim show` still marks each | If missed in use |
+| Finding a passage again in a later version of a note | Deferred | Not in the scope of ADR 0017 §5 | With re-import of changed notes |
