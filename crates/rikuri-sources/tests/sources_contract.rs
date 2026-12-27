@@ -1716,6 +1716,66 @@ fn evidence_must_exist_in_the_same_space_and_be_no_more_private() {
     }
 }
 
+/// As for a relation: a grant names only sources and passages that are there,
+/// in its own space, and is no less private than they are.
+#[test]
+fn a_grant_names_sources_of_its_own_space_and_is_no_less_private() {
+    use rikuri_knowledge::{self as knowledge, GrantUse, NewGrant, RecipientKind};
+    use std::collections::BTreeSet;
+    let w = world();
+    let mine = w.chat(); // local only
+    let theirs = w.chat_of(w.other, w.other_space, &w.other_scope);
+    let grant = |object: rikuri_domain::AnyId, privacy_class| {
+        let new = NewGrant {
+            space_id: w.space,
+            recipient_kind: RecipientKind::Person,
+            recipient: w.other.into(),
+            objects: BTreeSet::from([object]),
+            uses: BTreeSet::from([GrantUse::Read]),
+            expires_at: None,
+            created_by: w.owner,
+            privacy_class,
+            deletion_unit: rikuri_domain::DeletionUnitId::generate(&w.ids).unwrap(),
+        };
+        w.store
+            .write(|tx| knowledge::create_grant(tx, &w.scope, &w.ids, T0_TIME, &new))
+    };
+    let no_source = SourceId::generate(&w.ids).unwrap().into();
+    let no_span = rikuri_domain::SourceSpanId::generate(&w.ids)
+        .unwrap()
+        .into();
+    for object in [
+        no_source,
+        no_span,
+        theirs.source.id.into(),
+        theirs.span.id.into(),
+    ] {
+        let e = grant(object, PrivacyClass::Secret).unwrap_err().to_string();
+        assert!(e.contains("a grant names sources and passages of"), "{e}");
+    }
+    assert_eq!(w.count("grant"), 0);
+    for object in [mine.source.id.into(), mine.span.id.into()] {
+        for class in PrivacyClass::ALL {
+            let fits = *class >= PrivacyClass::LocalOnly;
+            assert_eq!(grant(object, *class).is_ok(), fits, "{object} in {class}");
+        }
+    }
+    for source in PrivacyClass::ALL {
+        let new = NewSource {
+            privacy_class: *source,
+            ..w.new_source(SourceKind::MarkdownNote)
+        };
+        let note = w
+            .write(|w_| w_.capture_source(&new, &version("a note", w.owner)))
+            .unwrap();
+        for class in PrivacyClass::ALL {
+            let fits = source.combine(*class) == *class;
+            let r = grant(note.source.id.into(), *class);
+            assert_eq!(r.is_ok(), fits, "{source} in {class}");
+        }
+    }
+}
+
 #[test]
 fn a_sources_passages_are_listed_for_its_owner_only() {
     let w = world();

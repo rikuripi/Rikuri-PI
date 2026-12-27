@@ -101,6 +101,14 @@ A **space** is the unit that owns knowledge and carries its privacy boundary.
 - A **sharing policy** ("share everything in this domain", "share only what I select", per-person defaults) produces grants. Policies are a Stage 6 design that needs its own owner decisions and its own ADR before it is built. Foundation-0 adds no policy engine, no peer protocol and no replication. **Owner decision, 2026-12-09:** the `grant` object (and its revocation record) is built in Foundation-0, but **inert**: grants can be created, listed, revoked and recorded in the ledger, and nothing reads them. In Foundation-0 a grant never widens a `SpaceScope`, never triggers delivery and never changes a query result. A test must prove that (see Follow-up tests). The behaviour that honors a grant is Stage 6 work.
 - Revoking a grant stops future delivery and tells the peer to delete its snapshot. It cannot recall plaintext already disclosed or copies on a node that ignores the notice (as Architecture §38.6 already says).
 
+**Clarification, 2026-12-27 (S01.15; accepted by merging it):**
+
+- **The recipient** is an ID and what kind it is. Nobody else is known to Rikuri yet, so whether that ID exists is not checked. Only the owner and the owner's own space are refused.
+- **The objects** are named one by one: concepts, claims, relations, spans and sources, 1 to 100. There are no collections yet, so a grant for one waits for them.
+- **The uses** are read, suggest, history, export and reshare. None includes another. **The end** is a time, or said to be until revoked.
+- **The revocation record** is who revoked the grant and when, on the grant itself, and the ledger event. A grant is revoked once, for good, and never deleted; another one is another grant.
+- **Owed before Stage 6 honors a grant:** a backup made before a revocation brings the grant back as not revoked. A restore has to learn of revocations first, as it does of what was forgotten ([ADR 0014](0014-backup-restore-and-lasting-forgetting.md)). While grants are inert this changes only the list.
+
 ### 7. Span locators
 
 A span records where in a source the evidence is, as a tagged, versioned locator, so the same `span` kind serves every modality: text (character range plus a quote with prefix/suffix, robust to small edits), page and bounding box, image region (normalized box or polygon), audio/video time range with optional frame and region, code (path at revision, symbol, line range), and a structured cell or formula. Foundation-0 implements text and Markdown locators only, which is what its two importers produce. The other locator types are reserved in the schema version tag and unbuilt until their stages (rich media is Stage 8).

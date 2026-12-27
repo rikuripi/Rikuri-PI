@@ -23,6 +23,7 @@ use crate::entities::{Run, RunStatus, Task, TaskStatus};
 use crate::health::{TaskHistory, check_task_history};
 
 mod content;
+mod grants;
 mod imports;
 mod knowledge;
 mod projection;
@@ -31,6 +32,7 @@ mod sources;
 mod spec;
 
 pub(crate) use content::{Before as ContentBefore, check as check_content, content_failure};
+pub(crate) use grants::{Before as GrantsBefore, check as check_grants};
 pub(crate) use imports::{Before as ImportBefore, check as check_import};
 pub(crate) use knowledge::{Before, Done, check as check_knowledge, knowledge_failure, scope};
 pub(crate) use projection::{Before as ProjectionBefore, check as check_projection};

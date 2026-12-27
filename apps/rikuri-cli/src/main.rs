@@ -65,6 +65,10 @@ enum Command {
     /// Relations: links between concepts, claims and their evidence.
     #[command(subcommand)]
     Relation(RelationCommand),
+    /// Permissions to share, written down for later. Nothing is shared: Rikuri
+    /// cannot share yet, and nothing reads them.
+    #[command(subcommand)]
+    Grant(GrantCommand),
     /// Private texts, stored encrypted.
     #[command(subcommand)]
     Content(ContentCommand),
@@ -405,6 +409,55 @@ enum RelationCommand {
     List {
         #[arg(long)]
         of: String,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+}
+
+#[derive(Subcommand)]
+enum GrantCommand {
+    /// Write down whom you would share something with. Nothing is shared.
+    Create {
+        /// person, agent, space or project_space.
+        #[arg(long)]
+        recipient_kind: String,
+        /// The actor ID of a person or agent, or a space ID. Not checked:
+        /// Rikuri knows nobody else yet.
+        #[arg(long)]
+        recipient: String,
+        /// A concept, claim, relation, span or source ID; repeat for more.
+        /// Only these: a claim does not bring its evidence along.
+        #[arg(long = "object", required = true)]
+        objects: Vec<String>,
+        /// read, suggest, history, export or reshare; repeat for more. None
+        /// includes another.
+        #[arg(long = "use", required = true)]
+        uses: Vec<String>,
+        /// When it ends, in milliseconds since 1970 UTC.
+        #[arg(
+            long,
+            required_unless_present = "until_revoked",
+            conflicts_with = "until_revoked"
+        )]
+        expires_at_ms: Option<i64>,
+        /// It has no end of its own.
+        #[arg(long)]
+        until_revoked: bool,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Take a grant back, for good. It stays in the list.
+    Revoke {
+        #[arg(long)]
+        grant: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Your grants, oldest first, also revoked and expired ones.
+    List {
+        /// Start after this grant.
+        #[arg(long)]
+        after: Option<String>,
         #[arg(long, default_value_t = 50)]
         limit: u32,
     },
@@ -837,6 +890,7 @@ fn request(cmd: &Command) -> Result<Request, String> {
         Command::Concept(c) => concept(c),
         Command::Claim(c) => claim(c),
         Command::Relation(c) => relation(c),
+        Command::Grant(c) => grant(c),
         Command::Content(c) => content(c),
         Command::Source(c) => source(c),
         Command::Message(c) => message(c),
@@ -1068,6 +1122,41 @@ fn relation(cmd: &RelationCommand) -> Result<Request, String> {
             command::RELATION_LIST,
             json!({"of": of, "limit": limit}),
         )),
+    }
+}
+
+fn grant(cmd: &GrantCommand) -> Result<Request, String> {
+    match cmd {
+        GrantCommand::Create {
+            recipient_kind,
+            recipient,
+            objects,
+            uses,
+            expires_at_ms,
+            until_revoked,
+            idempotency_key,
+        } => write(
+            command::GRANT_CREATE,
+            json!({"recipient_kind": recipient_kind, "recipient": recipient,
+                   "objects": objects, "uses": uses, "expires_at": expires_at_ms,
+                   "until_revoked": until_revoked.then_some(true)}),
+            idempotency_key,
+        ),
+        GrantCommand::Revoke {
+            grant,
+            idempotency_key,
+        } => write(
+            command::GRANT_REVOKE,
+            json!({"grant_id": grant}),
+            idempotency_key,
+        ),
+        GrantCommand::List { after, limit } => {
+            let mut params = json!({"limit": limit});
+            if let Some(grant) = after {
+                params["after"] = json!(grant);
+            }
+            Ok(Request::new(command::GRANT_LIST, params))
+        }
     }
 }
 

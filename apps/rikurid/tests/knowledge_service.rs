@@ -1657,7 +1657,8 @@ fn an_older_home_gains_the_tables_and_stays_healthy() {
     k.store()
         .write(|tx| -> Result<(), StorageError> {
             Ok(tx.execute_batch(
-                "DROP TABLE rel; DROP TABLE claim_subject; DROP TABLE claim;
+                "DROP TABLE grant_object; DROP TABLE grant;
+                 DROP TABLE rel; DROP TABLE claim_subject; DROP TABLE claim;
                  DROP TABLE concept_alias; DROP TABLE concept; DROP TABLE space;
                  DELETE FROM schema_migrations WHERE component = 'knowledge';",
             )?)
@@ -1666,7 +1667,7 @@ fn an_older_home_gains_the_tables_and_stays_healthy() {
     drop(k);
     let k = open_with(&home, Box::new(NoCrash));
     let state = ok(k.handle(&Request::new(command::STATE_SHOW, json!({}))));
-    assert_eq!(state["schema"]["knowledge"], 4, "{state}");
+    assert_eq!(state["schema"]["knowledge"], 5, "{state}");
     assert_eq!(state["tasks"][0]["title"], "t");
     lifecycle(&mut |req| ok(k.handle(&req)));
     let health = ok(k.handle(&Request::new(command::SYSTEM_HEALTH, json!({}))));

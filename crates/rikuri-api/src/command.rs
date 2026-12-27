@@ -1,7 +1,7 @@
 //! The kernel's commands and their parameters: Stage 00, then knowledge
 //! (Stage Plan S01.14), encrypted content (S01.01), sources (S01.02),
-//! imports (S01.03), projects (S01.06), search (S01.07) and the Markdown
-//! projection (S01.08). Every parameter struct refuses unknown fields, so a
+//! imports (S01.03), projects (S01.06), search (S01.07), the Markdown
+//! projection (S01.08) and inert grants (S01.15). Every parameter struct refuses unknown fields, so a
 //! misspelled or injected field is an error rather than silently ignored.
 //!
 //! | Command | Consequential | Parameters |
@@ -35,6 +35,9 @@
 //! | `relation.correct` | yes | [`RelationCorrect`] |
 //! | `relation.show` | no | [`RelationRef`] |
 //! | `relation.list` | no | [`RelationList`] |
+//! | `grant.create` | yes | [`GrantCreate`] |
+//! | `grant.revoke` | yes | [`GrantRef`] |
+//! | `grant.list` | no | [`GrantList`] |
 //! | `content.put` | yes | [`ContentPut`] |
 //! | `content.show` | no | [`ContentShow`] |
 //! | `content.forget` | yes | [`ContentForget`] |
@@ -65,9 +68,9 @@
 use std::collections::BTreeSet;
 
 use rikuri_domain::{
-    AnyId, ClaimId, ConceptId, ContentId, ConversationId, DeletionUnitId, LocationId, MessageId,
-    PrivacyClass, ProjectId, ProjectionEditId, RelationId, RunId, SourceId, SourceSpanId,
-    SourceVersionId, TaskId, Timestamp, wire_enum,
+    AnyId, ClaimId, ConceptId, ContentId, ConversationId, DeletionUnitId, GrantId, LocationId,
+    MessageId, PrivacyClass, ProjectId, ProjectionEditId, RelationId, RunId, SourceId,
+    SourceSpanId, SourceVersionId, TaskId, Timestamp, wire_enum,
 };
 use serde::{Deserialize, Serialize};
 
@@ -100,6 +103,9 @@ pub const RELATION_REVIEW: &str = "relation.review";
 pub const RELATION_CORRECT: &str = "relation.correct";
 pub const RELATION_SHOW: &str = "relation.show";
 pub const RELATION_LIST: &str = "relation.list";
+pub const GRANT_CREATE: &str = "grant.create";
+pub const GRANT_REVOKE: &str = "grant.revoke";
+pub const GRANT_LIST: &str = "grant.list";
 pub const CONTENT_PUT: &str = "content.put";
 pub const CONTENT_SHOW: &str = "content.show";
 pub const CONTENT_FORGET: &str = "content.forget";
@@ -158,6 +164,9 @@ pub const ALL: &[&str] = &[
     RELATION_CORRECT,
     RELATION_SHOW,
     RELATION_LIST,
+    GRANT_CREATE,
+    GRANT_REVOKE,
+    GRANT_LIST,
     CONTENT_PUT,
     CONTENT_SHOW,
     CONTENT_FORGET,
@@ -210,6 +219,8 @@ pub fn is_consequential(command: &str) -> bool {
             | RELATION_CREATE
             | RELATION_REVIEW
             | RELATION_CORRECT
+            | GRANT_CREATE
+            | GRANT_REVOKE
             | CONTENT_PUT
             | CONTENT_FORGET
             | SOURCE_CAPTURE
@@ -509,6 +520,49 @@ pub struct RelationRef {
 pub struct RelationList {
     /// A concept, claim, span or source ID.
     pub of: AnyId,
+    /// 1–200; default 50.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+/// `grant.create`: write down a permission to share. It is a record only:
+/// nothing reads it, and nothing is shared by it (ADR 0017 §6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrantCreate {
+    /// `person`, `agent`, `space` or `project_space`.
+    pub recipient_kind: String,
+    /// An actor ID for a person or an agent, else a space ID. Not checked
+    /// against anything: there is no register of others yet.
+    pub recipient: AnyId,
+    /// 1–100 concept, claim, relation, span or source IDs. Only these: the
+    /// evidence of a claim, or the claims about a concept, are not included.
+    pub objects: Vec<AnyId>,
+    /// Of `read`, `suggest`, `history`, `export`, `reshare`; at least one.
+    /// None includes another.
+    pub uses: Vec<String>,
+    /// When it ends. Either this or `until_revoked` is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<Timestamp>,
+    #[serde(default)]
+    pub until_revoked: bool,
+}
+
+/// `grant.revoke`: take a grant back, for good. It stays in the list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrantRef {
+    pub grant_id: GrantId,
+}
+
+/// `grant.list`: the owner's grants, oldest first, revoked and expired ones
+/// too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrantList {
+    /// Start after this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<GrantId>,
     /// 1–200; default 50.
     #[serde(default = "default_limit")]
     pub limit: u32,
@@ -863,6 +917,8 @@ mod tests {
                 &RELATION_CREATE,
                 &RELATION_REVIEW,
                 &RELATION_CORRECT,
+                &GRANT_CREATE,
+                &GRANT_REVOKE,
                 &CONTENT_PUT,
                 &CONTENT_FORGET,
                 &SOURCE_CAPTURE,

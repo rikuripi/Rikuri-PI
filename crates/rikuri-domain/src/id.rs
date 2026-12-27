@@ -206,6 +206,8 @@ define_ids! {
     ClaimId => "claim",
     /// A typed relation between two knowledge objects of one space (ADR 0017).
     RelationId => "rel",
+    /// A permission to share objects of one space, not honored yet (ADR 0017 §6).
+    GrantId => "grant",
     /// An edit of a generated page, kept before the page was replaced.
     ProjectionEditId => "pedit",
     /// One backup of a Rikuri home (ADR 0014).
@@ -312,7 +314,13 @@ mod tests {
         assert!(concept.starts_with("concept_"));
         assert!(claim.starts_with("claim_"));
         assert!(rel.starts_with("rel_"));
-        for p in ["space", "concept", "claim", "rel"] {
+        assert!(
+            GrantId::generate(&src)
+                .unwrap()
+                .to_string()
+                .starts_with("grant_")
+        );
+        for p in ["space", "concept", "claim", "rel", "grant"] {
             assert!(PREFIXES.contains(&p), "{p} is not registered");
         }
         // one kind's text never parses as another kind

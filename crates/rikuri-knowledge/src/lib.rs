@@ -9,12 +9,17 @@
 
 mod error;
 mod forget;
+mod grants;
 mod model;
 mod ops;
 mod scope;
 
 pub use error::KnowledgeError;
 pub use forget::{Forget, Forgetting, forget, to_forget, units_here};
+pub use grants::{
+    Grant, GrantUse, MAX_GRANT_OBJECTS, NewGrant, RecipientKind, audit_grants, create_grant,
+    get_grant, list_grants, revoke_grant,
+};
 pub use model::*;
 pub use ops::*;
 pub use scope::SpaceScope;
@@ -459,5 +464,11 @@ CREATE TRIGGER rel_no_replace BEFORE INSERT ON rel
             = COALESCE(NEW.from_concept_id, NEW.from_claim_id, NEW.from_span_id, NEW.from_source_id)))
     BEGIN SELECT RAISE(ABORT, 'this relation already exists'); END;
 ",
+    }, Migration {
+        version: 5,
+        name: "grants, which nothing honors yet",
+        // Its trigger on `grant_object` names `concept`, `claim` and `rel`:
+        // whoever rebuilds one of those must drop and create it again.
+        sql: grants::TABLES,
     }],
 };

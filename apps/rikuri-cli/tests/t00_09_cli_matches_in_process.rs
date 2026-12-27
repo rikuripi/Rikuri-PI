@@ -23,6 +23,9 @@ use serde_json::{Value, json};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+/// Someone a grant is for; nobody by that ID exists.
+const FRIEND: &str = "actor_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+
 fn deterministic() -> KernelConfig {
     KernelConfig {
         ids: Box::new(FixtureIds::sequential(T0)),
@@ -693,6 +696,63 @@ fn knowledge_subcommands_give_the_same_envelopes() {
         command::RELATION_LIST,
         json!({"of": x, "limit": 1}),
     );
+    write(
+        &[
+            "grant",
+            "create",
+            "--recipient-kind",
+            "agent",
+            "--recipient",
+            FRIEND,
+            "--object",
+            &x,
+            "--object",
+            &a,
+            "--use",
+            "read",
+            "--use",
+            "history",
+            "--expires-at-ms",
+            "9000000000000",
+        ],
+        command::GRANT_CREATE,
+        json!({"recipient_kind": "agent", "recipient": FRIEND, "objects": [x, a],
+               "uses": ["read", "history"], "expires_at": 9_000_000_000_000_i64,
+               "until_revoked": false}),
+    );
+    let g = write(
+        &[
+            "grant",
+            "create",
+            "--recipient-kind",
+            "person",
+            "--recipient",
+            FRIEND,
+            "--object",
+            &y,
+            "--use",
+            "export",
+            "--until-revoked",
+        ],
+        command::GRANT_CREATE,
+        json!({"recipient_kind": "person", "recipient": FRIEND, "objects": [y],
+               "uses": ["export"], "until_revoked": true}),
+    );
+    let g = text(&g["grant_id"]);
+    write(
+        &["grant", "revoke", "--grant", &g],
+        command::GRANT_REVOKE,
+        json!({"grant_id": g}),
+    );
+    let grants = read(&["grant", "list"], command::GRANT_LIST, json!({}));
+    assert_eq!(grants["grants"][1]["id"], json!(g));
+    let first = text(&grants["grants"][0]["id"]);
+    let next = read(
+        &["grant", "list", "--after", &first, "--limit", "1"],
+        command::GRANT_LIST,
+        json!({"after": first, "limit": 1}),
+    );
+    assert_eq!(next["grants"], json!([grants["grants"][1]]));
     write(
         &["claim", "supersede", "--old", &x, "--new", &y],
         command::CLAIM_SUPERSEDE,
