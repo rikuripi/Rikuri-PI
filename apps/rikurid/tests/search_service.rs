@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use rikuri_api::payload::{self, PayloadFile};
 use rikuri_api::{Request, Response, command};
 use rikuri_domain::{SystemClock, SystemIdSource};
 use rikuri_storage::StorageError;
@@ -225,8 +226,17 @@ fn a_result_has_one_privacy_label() {
     w.chat("harbour", "harbour");
     ok(w.write(command::CONTENT_PUT, json!({"text": "harbour"})));
     ok(w.write(command::IDEA_CAPTURE, json!({"text": "harbour"})));
+    let file = PayloadFile {
+        path: "harbour.png".into(),
+        bytes: b"b",
+    };
+    let sent = payload::join(&[file]).unwrap();
+    let mut req = Request::new(command::ARTIFACT_SAVE, json!({}));
+    req.payload_bytes = Some(sent.len().try_into().unwrap());
+    let req = req.with_idempotency_key("search-artifact");
+    ok(w.k().handle_with(&req, &sent));
     let hits = w.hits("harbour");
-    assert_eq!(hits.len(), 6);
+    assert_eq!(hits.len(), 7);
     for h in hits {
         assert!(h["privacy_class"].is_string(), "{h}");
         assert_eq!(h["privacy_class"], h["provenance"]["privacy_class"]);

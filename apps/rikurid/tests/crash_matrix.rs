@@ -16,7 +16,8 @@
 //!   `relation.correct`: 52 cells) and, S01.15, for `grant.create` and
 //!   `grant.revoke` (8 cells), with every row and event compared before
 //!   and after, and the owner's words absent from the ledger.
-//! - **S01.02**: the same for both idea writes (8 cells).
+//! - **S01.02**: the same for both idea writes (8 cells) and for
+//!   `artifact.save` (4 cells).
 //! - **S01.03**: the same for `import.run`, over an export that brings a new
 //!   chat, a new version of a known one, and one brought back after a forget.
 //! - **S01.06**: the same for each registry write (`project.create` to
@@ -787,6 +788,78 @@ fn s01_02_kill_9_at_every_point_of_every_idea_write_then_one_effect() -> TestRes
             idea_cell(point, target)?;
         }
     }
+    Ok(())
+}
+
+/// S01.02: SIGKILL at every crash point of saving a file. After the restart
+/// there is none of it or all, after the retry there is one, and its name and
+/// bytes are nowhere in the home or the log.
+#[test]
+fn s01_02_kill_9_at_every_point_of_an_artifact_save_then_one_effect() -> TestResult {
+    for &point in CrashPoint::ALL {
+        artifact_cell(point)?;
+    }
+    Ok(())
+}
+
+fn artifact_cell(point: CrashPoint) -> TestResult {
+    let at = format!("{point}@{}", command::ARTIFACT_SAVE);
+    let dir = scratch()?;
+    let home = dir.path().join("home");
+    let mut d = Daemon::start(&home, &[("RIKURI_CRASH_AT", &at)])?;
+    ok(
+        &d.send(&Request::new(command::SYSTEM_INIT, json!({}))),
+        "init",
+    )?;
+    let space = Request::new(command::SPACE_CREATE, json!({"name": "P"}))
+        .with_idempotency_key("file-space");
+    ok(&d.send(&space), "space")?;
+    let name = format!("{TITLE}.bin");
+    let bytes = [&[0, 255, b'\n'], TITLE.as_bytes()].concat();
+    let file = PayloadFile {
+        path: name.clone(),
+        bytes: &bytes,
+    };
+    let sent = payload::join(&[file]).map_err(|e| e.message)?;
+    let mut req =
+        Request::new(command::ARTIFACT_SAVE, json!({})).with_idempotency_key("file-save-1");
+    req.payload_bytes = Some(u64::try_from(sent.len())?);
+    let files = |d: &Daemon| -> TestResult<Value> {
+        let all = d.send(&Request::new(command::ARTIFACT_LIST, json!({})));
+        Ok(ok(&all, "artifacts")?["artifacts"].clone())
+    };
+    let events = ledger(&d)?.len();
+    let lost = send_and_kill_with(&mut d, &req, &sent, point, true)?;
+    assert_eq!(code(&lost), "daemon_unavailable", "{at}: {lost:?}");
+
+    d = Daemon::start(&home, &[])?;
+    assert_clean(&d, &format!("{at} after restart"))?;
+    assert_eq!(files(&d)? != json!([]), after_commit(point), "{at}");
+    let retried = d.send_with(&req, &sent);
+    let result = ok(&retried, &format!("{at} retry"))?;
+    assert_eq!(retried.replayed, after_commit(point), "{at}");
+    let again = d.send_with(&req, &sent);
+    assert!(
+        again.replayed && again.result.as_ref() == Some(&result),
+        "{at}: {again:?}"
+    );
+    let now = files(&d)?;
+    assert_eq!(now.as_array().map(Vec::len), Some(1), "{at}: {now}");
+    assert_eq!(now[0]["name"], name, "{at}");
+    let read = json!({"artifact_id": result["artifact_id"]});
+    let read = ok(&d.send(&Request::new(command::ARTIFACT_READ, read)), "read")?;
+    let kept = read["base64"].as_str().and_then(rikuri_api::base64::decode);
+    assert_eq!(kept, Some(bytes), "{at}");
+    assert_eq!(ledger(&d)?.len(), events + 1, "{at}");
+    assert_clean(&d, &format!("{at} at the end"))?;
+
+    d.kill9()?;
+    for (path, bytes) in files_under(&home)? {
+        let found = bytes.windows(TITLE.len()).any(|w| w == TITLE.as_bytes());
+        assert!(!found, "{at}: the file is in {}", path.display());
+    }
+    let log = d.lines.iter().collect::<Vec<_>>().join("\n");
+    assert!(!log.contains(TITLE), "{at}: the file was logged: {log}");
     Ok(())
 }
 

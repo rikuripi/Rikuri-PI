@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use rikuri_api::payload::{self, PayloadFile};
 use rikuri_api::{Request, Response, command};
 use rikuri_domain::{AnyId, SystemIdSource, Timestamp};
 use rikuri_storage::StorageError;
@@ -143,6 +144,7 @@ mod support {
         pub span: Value,
         pub content: Value,
         pub idea: Value,
+        pub artifact: Value,
         pub edit: Value,
         pub project: Value,
     }
@@ -194,6 +196,15 @@ mod support {
         );
         let idea = json!({"text": "a tea clock"});
         let idea = id(command::IDEA_CAPTURE, idea, "idea_id");
+        let file = PayloadFile {
+            path: "tea.pdf".into(),
+            bytes: b"tea",
+        };
+        let sent = payload::join(&[file]).unwrap();
+        let mut req = Request::new(command::ARTIFACT_SAVE, json!({}));
+        req.payload_bytes = Some(sent.len().try_into().unwrap());
+        let req = req.with_idempotency_key("grants-artifact");
+        let artifact = ok(w.k().handle_with(&req, &sent))["artifact_id"].clone();
         let project = id(
             command::PROJECT_CREATE,
             json!({"name": "Kettle"}),
@@ -222,6 +233,7 @@ mod support {
             span,
             content,
             idea,
+            artifact,
             edit,
             project,
         }
@@ -274,6 +286,8 @@ mod support {
             (command::CONTENT_SHOW, json!({"content_id": t.content})),
             (command::IDEA_SHOW, json!({"idea_id": t.idea})),
             (command::IDEA_LIST, json!({})),
+            (command::ARTIFACT_READ, json!({"artifact_id": t.artifact})),
+            (command::ARTIFACT_LIST, json!({})),
             (command::SOURCE_LIST, json!({})),
             (command::SOURCE_LIST, json!({"limit": 1})),
             (

@@ -16,6 +16,7 @@ use rikuri_storage::{Repository, SqliteRepository, StorageError, StoreHealth, Tx
 use serde::Serialize;
 use serde_json::{Value, json};
 
+mod artifacts;
 mod content;
 mod grants;
 mod ideas;
@@ -23,6 +24,7 @@ mod knowledge;
 mod projection;
 mod projects;
 mod sources;
+use artifacts::ArtifactHistory;
 use content::ContentHistory;
 use grants::GrantHistory;
 use ideas::IdeaHistory;
@@ -236,7 +238,7 @@ pub(crate) struct TaskHistory {
 
 /// Replays every event and compares it with tasks, runs, the owner, the
 /// knowledge tables, the encrypted content's rows, the sources, the
-/// project registry, the ideas and the kept edits of generated pages.
+/// project registry, the ideas, the artifacts and the kept edits of generated pages.
 pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError> {
     let mut problems = vec![];
     let mut by_task: BTreeMap<TaskId, TaskHistory> = BTreeMap::new();
@@ -248,6 +250,7 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
     let mut projects = ProjectHistory::default();
     let mut grants = GrantHistory::default();
     let mut ideas = IdeaHistory::default();
+    let mut artifacts = ArtifactHistory::default();
     let mut projection = ProjectionHistory::default();
     let replayed = rikuri_ledger::replay(tx, |e| {
         if let Some(task) = e.task_id {
@@ -275,6 +278,7 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
         projects.apply(e, &mut problems);
         grants.apply(e, &mut problems);
         ideas.apply(e, &mut content, &mut problems);
+        artifacts.apply(e, &mut content, &mut problems);
         projection.apply(e, &mut content, &mut problems);
         events.insert(e.event_id, e.clone());
         Ok::<(), rikuri_ledger::LedgerError>(())
@@ -315,6 +319,7 @@ pub(crate) fn consistency(tx: &Tx<'_>) -> Result<ConsistencyReport, StorageError
     projects.check(tx, &mut problems)?;
     grants.check(tx, &mut problems)?;
     ideas.check(tx, &mut problems)?;
+    artifacts.check(tx, &mut problems)?;
     projection.check(tx, &mut problems)?;
     Ok(ConsistencyReport {
         events: replayed,

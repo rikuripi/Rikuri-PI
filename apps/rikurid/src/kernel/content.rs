@@ -90,6 +90,19 @@ pub(super) fn same_text(
     }
 }
 
+/// When the words of an object were forgotten, if they were.
+pub(crate) fn forgotten_at(
+    tx: &Tx<'_>,
+    unit: DeletionUnitId,
+) -> Result<Option<Timestamp>, ContentError> {
+    match rikuri_content::unit(tx, unit)? {
+        Some(unit) => Ok(unit.forgotten_at),
+        None => Err(ContentError::NotFound {
+            kind: "deletion unit of an object",
+        }),
+    }
+}
+
 impl From<ContentError> for Fail {
     fn from(e: ContentError) -> Fail {
         let code = match e {

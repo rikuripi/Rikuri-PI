@@ -4,7 +4,7 @@ Template C, [Engineering Templates v1.1](../../doc/Rikuri_Pi_Engineering_Templat
 
 ## Purpose
 
-Finds what the owner stored by its words: messages, notes, titles, stored texts, ideas, concepts and claims, each with its ID, the passage that matched and where it came from.
+Finds what the owner stored by its words: messages, notes, titles, stored texts, ideas, the names of artifacts, concepts and claims, each with its ID, the passage that matched and where it came from.
 
 ## Owns
 
@@ -17,7 +17,7 @@ Finds what the owner stored by its words: messages, notes, titles, stored texts,
 ## Must not own
 
 - Anything canonical. It reads; it writes no row, file, event or log.
-- Which text is current or forgotten (`rikuri-sources`, `rikuri-content`), what a concept or claim is (`rikuri-knowledge`), which ideas there are (`rikurid`, which gives them as `ideas`), who may see a space (`SpaceScope`).
+- Which text is current or forgotten (`rikuri-sources`, `rikuri-content`), what a concept or claim is (`rikuri-knowledge`), which ideas and artifacts there are (`rikurid`, which gives them as `objects`), who may see a space (`SpaceScope`).
 - The command, its answer's form and health (`rikurid`).
 
 ## Trust level / boundary
@@ -31,7 +31,7 @@ None is changed. The index holds the words of decrypted text and their places, i
 ## Public contracts / interfaces
 
 - `Query::parse(text)`, `MAX_QUERY_CHARS`.
-- `SearchIndex::search(View { tx, scope, content, ideas, state }, query, limit)` → `Found { hits, truncated, unreadable }`; a `Hit` is an `Item` (kind and ID), a `Passage` (text, and `start`/`end` in characters, as a span counts them) and its `Provenance`.
+- `SearchIndex::search(View { tx, scope, content, objects, state }, query, limit)` → `Found { hits, truncated, unreadable }`; a `Hit` is an `Item` (kind and ID), a `Passage` (text, and `start`/`end` in characters, as a span counts them) and its `Provenance`.
 - `state` is a number that changes whenever canonical state does; the caller gives the ledger's newest sequence number.
 - `SearchIndex::forget(unit)`, to call after a forget commits; `status()`.
 - `VectorIndex`, `Generation`, `VectorRecord`, `VectorHit`, `Modality`, `Metric`, `VectorError`.

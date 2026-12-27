@@ -1,12 +1,12 @@
 //! The kernel's own entities: the owner, projects and their locations, ideas,
-//! kept edits of generated pages, sample tasks and their runs. They live in the object registry
+//! artifacts, kept edits of generated pages, sample tasks and their runs. They live in the object registry
 //! (`rikuri-storage`); their history lives in the ledger.
 
 use rikuri_api::command::{Outcome, VerificationStatus};
 use rikuri_domain::{
-    ActorId, AnyId, ContentId, DeletionUnitId, EventId, ExecutionIntent, IdeaId, LocationId,
-    PrivacyClass, ProjectId, ProjectTrust, ProjectionEditId, RunId, SchemaVersion, SpaceId, TaskId,
-    Timestamp, wire_enum,
+    ActorId, AnyId, ArtifactId, ContentId, DeletionUnitId, EventId, ExecutionIntent, IdeaId,
+    LocationId, PrivacyClass, ProjectId, ProjectTrust, ProjectionEditId, RunId, SchemaVersion,
+    SpaceId, TaskId, Timestamp, wire_enum,
 };
 use rikuri_projects::Place;
 use rikuri_storage::Entity;
@@ -126,6 +126,36 @@ impl Entity for Idea {
     const KIND: &'static str = "idea";
     const SCHEMA: SchemaVersion = SchemaVersion::V1;
     fn id(&self) -> IdeaId {
+        self.id
+    }
+    fn privacy_class(&self) -> PrivacyClass {
+        self.privacy_class
+    }
+    fn deletion_unit(&self) -> Option<DeletionUnitId> {
+        Some(self.deletion_unit_id)
+    }
+}
+
+/// A finished file, kept exactly as it was. Its name and its bytes are
+/// encrypted content in one deletion unit of its own. Forgetting that unit
+/// leaves this row, without either.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Artifact {
+    pub id: ArtifactId,
+    pub space_id: SpaceId,
+    pub name_content_id: ContentId,
+    pub content_id: ContentId,
+    pub created_by: ActorId,
+    pub privacy_class: PrivacyClass,
+    pub deletion_unit_id: DeletionUnitId,
+}
+
+impl Entity for Artifact {
+    type Id = ArtifactId;
+    const KIND: &'static str = "artifact";
+    const SCHEMA: SchemaVersion = SchemaVersion::V1;
+    fn id(&self) -> ArtifactId {
         self.id
     }
     fn privacy_class(&self) -> PrivacyClass {

@@ -89,7 +89,7 @@ fn timeout_for(request: &Request, payload: &[u8]) -> Duration {
         [] if request.command == command::SEARCH_RUN => SEARCH_RESPONSE_TIMEOUT,
         [] if matches!(
             request.command.as_str(),
-            command::PROJECTION_BUILD | command::PROJECTION_STATUS
+            command::PROJECTION_BUILD | command::PROJECTION_STATUS | command::ARTIFACT_READ
         ) =>
         {
             PROJECTION_RESPONSE_TIMEOUT
@@ -141,7 +141,11 @@ mod tests {
         assert_eq!(timeout_for(&health, b"x"), Duration::from_secs(3600));
         let search = request(command::SEARCH_RUN);
         assert_eq!(timeout_for(&search, b""), Duration::from_secs(600));
-        for command in [command::PROJECTION_BUILD, command::PROJECTION_STATUS] {
+        for command in [
+            command::PROJECTION_BUILD,
+            command::PROJECTION_STATUS,
+            command::ARTIFACT_READ,
+        ] {
             assert_eq!(
                 timeout_for(&request(command), b""),
                 Duration::from_secs(600)

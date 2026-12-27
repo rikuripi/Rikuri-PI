@@ -22,6 +22,7 @@ use rikuri_storage::{Repository, SqliteRepository, StorageError, Tx, Written};
 use crate::entities::{Run, RunStatus, Task, TaskStatus};
 use crate::health::{TaskHistory, check_task_history};
 
+mod artifacts;
 mod content;
 mod grants;
 mod ideas;
@@ -32,6 +33,7 @@ mod projects;
 mod sources;
 mod spec;
 
+pub(crate) use artifacts::{Before as ArtifactBefore, check as check_artifact};
 pub(crate) use content::{Before as ContentBefore, check as check_content, content_failure};
 pub(crate) use grants::{Before as GrantsBefore, check as check_grants};
 pub(crate) use ideas::{Before as IdeasBefore, check as check_ideas};

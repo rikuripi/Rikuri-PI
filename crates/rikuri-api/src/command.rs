@@ -1,5 +1,5 @@
 //! The kernel's commands and their parameters: Stage 00, then knowledge
-//! (Stage Plan S01.14), encrypted content (S01.01), sources and ideas (S01.02),
+//! (Stage Plan S01.14), encrypted content (S01.01), sources, ideas and artifacts (S01.02),
 //! imports (S01.03), projects (S01.06), search (S01.07), the Markdown
 //! projection (S01.08) and inert grants (S01.15). Every parameter struct refuses unknown fields, so a
 //! misspelled or injected field is an error rather than silently ignored.
@@ -45,6 +45,9 @@
 //! | `idea.mark` | yes | [`IdeaMark`] |
 //! | `idea.show` | no | [`IdeaRef`] |
 //! | `idea.list` | no | [`IdeaList`] |
+//! | `artifact.save` | yes, with a [`crate::payload`] | [`ArtifactSave`] |
+//! | `artifact.list` | no | [`ArtifactList`] |
+//! | `artifact.read` | no | [`ArtifactRef`] |
 //! | `source.capture` | yes | [`SourceCapture`] |
 //! | `source.update` | yes | [`SourceUpdate`] |
 //! | `source.list` | no | [`SourceList`] |
@@ -72,9 +75,9 @@
 use std::collections::BTreeSet;
 
 use rikuri_domain::{
-    AnyId, ClaimId, ConceptId, ContentId, ConversationId, DeletionUnitId, GrantId, IdeaId,
-    LocationId, MessageId, PrivacyClass, ProjectId, ProjectionEditId, RelationId, RunId, SourceId,
-    SourceSpanId, SourceVersionId, TaskId, Timestamp, wire_enum,
+    AnyId, ArtifactId, ClaimId, ConceptId, ContentId, ConversationId, DeletionUnitId, GrantId,
+    IdeaId, LocationId, MessageId, PrivacyClass, ProjectId, ProjectionEditId, RelationId, RunId,
+    SourceId, SourceSpanId, SourceVersionId, TaskId, Timestamp, wire_enum,
 };
 use serde::{Deserialize, Serialize};
 
@@ -117,6 +120,9 @@ pub const IDEA_CAPTURE: &str = "idea.capture";
 pub const IDEA_MARK: &str = "idea.mark";
 pub const IDEA_SHOW: &str = "idea.show";
 pub const IDEA_LIST: &str = "idea.list";
+pub const ARTIFACT_SAVE: &str = "artifact.save";
+pub const ARTIFACT_LIST: &str = "artifact.list";
+pub const ARTIFACT_READ: &str = "artifact.read";
 pub const SOURCE_CAPTURE: &str = "source.capture";
 pub const SOURCE_UPDATE: &str = "source.update";
 pub const SOURCE_LIST: &str = "source.list";
@@ -182,6 +188,9 @@ pub const ALL: &[&str] = &[
     IDEA_MARK,
     IDEA_SHOW,
     IDEA_LIST,
+    ARTIFACT_SAVE,
+    ARTIFACT_LIST,
+    ARTIFACT_READ,
     SOURCE_CAPTURE,
     SOURCE_UPDATE,
     SOURCE_LIST,
@@ -237,6 +246,7 @@ pub fn is_consequential(command: &str) -> bool {
             | CONTENT_FORGET
             | IDEA_CAPTURE
             | IDEA_MARK
+            | ARTIFACT_SAVE
             | SOURCE_CAPTURE
             | SOURCE_UPDATE
             | MESSAGE_ADD
@@ -252,7 +262,7 @@ pub fn is_consequential(command: &str) -> bool {
 
 /// Whether bytes may follow the request line (see [`crate::payload`]).
 pub fn takes_payload(command: &str) -> bool {
-    command == IMPORT_RUN
+    matches!(command, IMPORT_RUN | ARTIFACT_SAVE)
 }
 
 /// Parameters of commands that take none.
@@ -682,6 +692,39 @@ pub struct IdeaList {
     pub limit: u32,
 }
 
+// ----------------------------------------------------------- artifacts
+
+/// `artifact.save`: a finished file, kept encrypted exactly as it is. The
+/// file is the request's payload, and its path there its name, without
+/// folders. `content.forget` of its deletion unit forgets both.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactSave {
+    /// Defaults to `local_only`, the class of content nobody has classified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_class: Option<PrivacyClass>,
+}
+
+/// `artifact.read`: one artifact, with its bytes as [`crate::base64`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactRef {
+    pub artifact_id: ArtifactId,
+}
+
+/// `artifact.list`: the owner's artifacts by name, oldest first, forgotten
+/// ones too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactList {
+    /// Start after this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<ArtifactId>,
+    /// 1–200; default 50.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
 // ------------------------------------------------------------- sources
 //
 // A source is one chat or one note. Its text and titles are encrypted under
@@ -997,6 +1040,7 @@ mod tests {
                 &CONTENT_FORGET,
                 &IDEA_CAPTURE,
                 &IDEA_MARK,
+                &ARTIFACT_SAVE,
                 &SOURCE_CAPTURE,
                 &SOURCE_UPDATE,
                 &MESSAGE_ADD,
