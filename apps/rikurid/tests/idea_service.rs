@@ -153,7 +153,7 @@ mod support {
 }
 use support::*;
 
-/// IDEA-001: the words are all it takes, and they come back as given.
+/// IDEA-001, 002: the words are all it takes, and they come back as given.
 #[test]
 fn an_idea_keeps_the_owners_words() {
     let mut w = world();
@@ -180,7 +180,7 @@ fn an_idea_keeps_the_owners_words() {
     w.clean();
 }
 
-/// IDEA-002, 003: an idea has a state of its own. Any may follow any other,
+/// IDEA-003: an idea has a state of its own. Any may follow any other,
 /// none makes a claim or a decision of it, and its words stay.
 #[test]
 fn an_idea_is_marked_and_stays_an_idea() {

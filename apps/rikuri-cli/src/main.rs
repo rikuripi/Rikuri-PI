@@ -90,8 +90,8 @@ enum Command {
     /// The places a project is.
     #[command(subcommand)]
     Location(LocationCommand),
-    /// Find messages, notes, titles, texts, concepts and claims that hold
-    /// every word, best match first.
+    /// Find messages, notes, titles, texts, ideas, concepts and claims that
+    /// hold every word, best match first.
     Search {
         /// Words, and phrases in double quotes: '"blue suitcase" piano'.
         #[arg(required = true)]
