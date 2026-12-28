@@ -254,6 +254,10 @@ mod support {
 }
 use support::*;
 
+#[cfg(test)]
+#[path = "backup_service/orders.rs"]
+mod orders;
+
 /// T01.09, T01.13: one of every kind of thing, and it is all the same after.
 #[test]
 fn everything_comes_back() {
@@ -1767,6 +1771,125 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
     prop::collection::vec(step, 4..16)
 }
 
+/// Follows `steps` and checks after each one what can be read.
+#[cfg(test)]
+fn follow(steps: Vec<Step>) -> Result<(), TestCaseError> {
+    let w = world();
+    let away = w.dir.path().join("drawer");
+    let mut texts: Vec<Value> = vec![];
+    let mut here: BTreeSet<usize> = BTreeSet::new();
+    let mut gone: BTreeSet<usize> = BTreeSet::new();
+    let mut gap = 0;
+    // after a restore that did not trust the record, the home may not
+    // take the folder for the one it knows, and then says it is behind
+    let mut unsure = false;
+    let mut backups: Vec<(PathBuf, BTreeSet<usize>, BTreeSet<usize>, u32)> = vec![];
+    for step in steps {
+        let connected = w.folder().exists();
+        let record = w.folder().join(RECORD).exists();
+        match step {
+            Step::Put => {
+                here.insert(texts.len());
+                let (k, text) = (open(&w.home()), format!("t{}", texts.len()));
+                let claim = json!({"text": text, "claim_type": "fact"});
+                // every other one is a claim: its words are in the database
+                texts.push(match texts.len() % 2 {
+                    0 => w.put(&k, &text),
+                    _ => w.write(&k, command::CLAIM_CREATE, claim),
+                });
+            }
+            Step::Forget(n) if !here.is_empty() => {
+                let n = *here.iter().nth(n % here.len()).unwrap();
+                let k = open(&w.home());
+                let said = match texts[n].get("claim_id") {
+                    Some(id) => w.write(&k, command::CLAIM_FORGET, json!({"claim_id": id})),
+                    None => w.forget(&k, &texts[n]),
+                };
+                drop(k);
+                let behind = said.get("backups_behind").is_some();
+                let expected = !record && !backups.is_empty();
+                prop_assert!(behind == expected || behind && unsure);
+                here.remove(&n);
+                gone.insert(n);
+            }
+            Step::Backup if connected => {
+                let again = !record && !backups.is_empty();
+                backups.push((w.backup(), here.clone(), gone.clone(), gap));
+                // it could be a copy; the owner says that it is not
+                if again {
+                    let out = w.run(&["backup", "--drop", w.folder().to_str().unwrap()]);
+                    if !out.status.success() {
+                        // several were used there: each is dropped by its ID
+                        let said = String::from_utf8(out.stderr).unwrap();
+                        let ids = said.lines().filter(|l| l.starts_with("bfolder_"));
+                        let ids: Vec<&str> = ids.filter_map(|l| l.split(' ').next()).collect();
+                        prop_assert!(ids.len() > 1, "{}", said);
+                        for id in ids {
+                            w.good(&["backup", "--drop", id]);
+                        }
+                    } else {
+                        let said = String::from_utf8(out.stdout).unwrap();
+                        prop_assert!(said.contains("is no longer told"), "{}", said);
+                    }
+                }
+            }
+            Step::Restore(n) if connected && !backups.is_empty() => {
+                // the folder learns of anything forgotten while it was away
+                drop(open(&w.home()));
+                w.wipe();
+                let (dir, had, _, its_gap) = &backups[n % backups.len()];
+                let args = w.restore_args(&[], dir, &w.spare()).join("\n");
+                let plain = w.run(&args.split('\n').collect::<Vec<_>>());
+                // the record holds all of `gone`, if there is one
+                let trusted = record && gap == *its_gap;
+                prop_assert_eq!(plain.status.success(), trusted, "{:?}", plain);
+                if !trusted {
+                    gap += 1;
+                    unsure = true;
+                    w.good(&w.restore_args(&["--record-lost"], dir, &w.spare()));
+                    if !record {
+                        gone = backups.iter().flat_map(|b| b.2.clone()).collect();
+                    }
+                }
+                here = had - &gone;
+            }
+            Step::LoseRecord if record => {
+                fs::remove_file(w.folder().join(RECORD)).unwrap();
+            }
+            Step::Move if connected => fs::rename(w.folder(), &away).unwrap(),
+            Step::Move => fs::rename(&away, w.folder()).unwrap(),
+            _ => {}
+        }
+        let k = open(&w.home());
+        prop_assert!(k.check_consistency().problems.is_empty());
+        for (n, stored) in texts.iter().enumerate() {
+            if let Some(id) = stored.get("claim_id") {
+                let r = k.handle(&Request::new(command::CLAIM_SHOW, json!({"claim_id": id})));
+                let text = r.result.map(|r| r["claim"]["text"].clone());
+                prop_assert_eq!(text, here.contains(&n).then(|| json!(format!("t{n}"))));
+                continue;
+            }
+            if here.contains(&n) {
+                w.assert_text(&k, stored, Some(&format!("t{n}")));
+            } else {
+                let id = json!({"content_id": stored["content_id"]});
+                let shown = k.handle(&Request::new(command::CONTENT_SHOW, id));
+                prop_assert!(shown.error.is_some(), "t{} is back", n);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Two lists were lost, and the backups from then name both folders: a home
+/// restored from one drops the old entries by their IDs.
+#[test]
+fn a_restored_home_that_names_two_lost_folders_goes_on() {
+    use Step::{Backup, LoseRecord, Restore};
+    let steps = vec![Backup, LoseRecord, Backup, LoseRecord, Restore(1), Backup];
+    follow(steps).unwrap();
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 24, ..ProptestConfig::default() })]
 
@@ -1777,97 +1900,6 @@ proptest! {
     /// out what any backup there knew.
     #[test]
     fn no_order_of_events_brings_something_forgotten_back(steps in steps()) {
-        let w = world();
-        let away = w.dir.path().join("drawer");
-        let mut texts: Vec<Value> = vec![];
-        let mut here: BTreeSet<usize> = BTreeSet::new();
-        let mut gone: BTreeSet<usize> = BTreeSet::new();
-        let mut gap = 0;
-        // after a restore that did not trust the record, the home may not
-        // take the folder for the one it knows, and then says it is behind
-        let mut unsure = false;
-        let mut backups: Vec<(PathBuf, BTreeSet<usize>, BTreeSet<usize>, u32)> = vec![];
-        for step in steps {
-            let connected = w.folder().exists();
-            let record = w.folder().join(RECORD).exists();
-            match step {
-                Step::Put => {
-                    here.insert(texts.len());
-                    let (k, text) = (open(&w.home()), format!("t{}", texts.len()));
-                    let claim = json!({"text": text, "claim_type": "fact"});
-                    // every other one is a claim: its words are in the database
-                    texts.push(match texts.len() % 2 {
-                        0 => w.put(&k, &text),
-                        _ => w.write(&k, command::CLAIM_CREATE, claim),
-                    });
-                }
-                Step::Forget(n) if !here.is_empty() => {
-                    let n = *here.iter().nth(n % here.len()).unwrap();
-                    let k = open(&w.home());
-                    let said = match texts[n].get("claim_id") {
-                        Some(id) => w.write(&k, command::CLAIM_FORGET, json!({"claim_id": id})),
-                        None => w.forget(&k, &texts[n]),
-                    };
-                    drop(k);
-                    let behind = said.get("backups_behind").is_some();
-                    let expected = !record && !backups.is_empty();
-                    prop_assert!(behind == expected || behind && unsure);
-                    here.remove(&n);
-                    gone.insert(n);
-                }
-                Step::Backup if connected => {
-                    let again = !record && !backups.is_empty();
-                    backups.push((w.backup(), here.clone(), gone.clone(), gap));
-                    // it could be a copy; the owner says that it is not
-                    if again {
-                        let said = w.good(&["backup", "--drop", w.folder().to_str().unwrap()]);
-                        prop_assert!(said.contains("is no longer told"), "{}", said);
-                    }
-                }
-                Step::Restore(n) if connected && !backups.is_empty() => {
-                    // the folder learns of anything forgotten while it was away
-                    drop(open(&w.home()));
-                    w.wipe();
-                    let (dir, had, _, its_gap) = &backups[n % backups.len()];
-                    let args = w.restore_args(&[], dir, &w.spare()).join("\n");
-                    let plain = w.run(&args.split('\n').collect::<Vec<_>>());
-                    // the record holds all of `gone`, if there is one
-                    let trusted = record && gap == *its_gap;
-                    prop_assert_eq!(plain.status.success(), trusted, "{:?}", plain);
-                    if !trusted {
-                        gap += 1;
-                        unsure = true;
-                        w.good(&w.restore_args(&["--record-lost"], dir, &w.spare()));
-                        if !record {
-                            gone = backups.iter().flat_map(|b| b.2.clone()).collect();
-                        }
-                    }
-                    here = had - &gone;
-                }
-                Step::LoseRecord if record => {
-                    fs::remove_file(w.folder().join(RECORD)).unwrap();
-                }
-                Step::Move if connected => fs::rename(w.folder(), &away).unwrap(),
-                Step::Move => fs::rename(&away, w.folder()).unwrap(),
-                _ => {}
-            }
-            let k = open(&w.home());
-            prop_assert!(k.check_consistency().problems.is_empty());
-            for (n, stored) in texts.iter().enumerate() {
-                if let Some(id) = stored.get("claim_id") {
-                    let r = k.handle(&Request::new(command::CLAIM_SHOW, json!({"claim_id": id})));
-                    let text = r.result.map(|r| r["claim"]["text"].clone());
-                    prop_assert_eq!(text, here.contains(&n).then(|| json!(format!("t{n}"))));
-                    continue;
-                }
-                if here.contains(&n) {
-                    w.assert_text(&k, stored, Some(&format!("t{n}")));
-                } else {
-                    let id = json!({"content_id": stored["content_id"]});
-                    let shown = k.handle(&Request::new(command::CONTENT_SHOW, id));
-                    prop_assert!(shown.error.is_some(), "t{} is back", n);
-                }
-            }
-        }
+        follow(steps)?;
     }
 }
