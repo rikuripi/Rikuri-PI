@@ -32,6 +32,7 @@ None.
 - `Importer`; `read(importer, files)` → `Checked` or `ImportError`.
 - `ChatGpt`: the JSON files of a ChatGPT export ([ADR 0021 §6](../../docs/architecture/adr/0021-import-identity-and-repeated-imports.md)).
 - `Markdown`: the notes of a folder, each with a path that begins with the folder's name ([ADR 0021 §7](../../docs/architecture/adr/0021-import-identity-and-repeated-imports.md)).
+  A page that Rikuri generated is refused ([ADR 0022 §4](../../docs/architecture/adr/0022-two-one-way-markdown-flows.md#4-what-went-out-does-not-come-in)).
 - `SnapshotFile`, `Candidate`, `Body`, `CandidateMessage`, and `LeftOut`, the numbers of what a chat has and its messages here do not. Their `Debug` leaves out text, titles, IDs and paths.
 - `ImportError { code, reason, item }`, `ImportErrorCode`: `not_recognized`, `unsupported_format`, `malformed`, `invalid_candidate`, `too_large`.
 - `MAX_CANDIDATES`, `MAX_MESSAGES`, `MAX_TEXT_BYTES`, `MAX_EXTERNAL_ID_BYTES`.
@@ -61,6 +62,7 @@ Architecture §20.1, §41.7, §42; ADR 0021.
 - Threat: a parser writes canonical data. Control: no dependency can reach the store. Test: `an_importer_has_nothing_to_write_with`.
 - Threat: an importer's mistake reaches the store. Control: `Checked`. Test: `every_broken_rule_is_refused_with_its_code_and_place`.
 - Threat: imported text leaks through errors or logs. Control: fixed reasons, `Debug` without text. Test: `debug_output_never_shows_what_was_imported`.
+- Threat: a page Rikuri wrote comes in as a note, so that a forget does not reach its words, and it looks like evidence from outside. Control: refused by its `generator` property. Tests: `a_generated_page_is_refused_and_a_note_about_one_is_not`; in `rikurid`, `a_generated_page_does_not_come_back_as_a_note`.
 
 ## Required tests
 
@@ -78,5 +80,5 @@ This file; ADR 0021; rustdoc; the [Build Record](../../docs/build-records/2026-1
 
 - The whole export and its candidates are in memory at once, and are not wiped when dropped.
 - ChatGPT's format is known from public descriptions only. No real export has been read yet.
-- Links and properties (frontmatter) of a note are not parsed. They are in the stored note.
+- Links and properties (frontmatter) of a note are not parsed. The mark of a generated page is looked for as a line, `generator: rikuri-projection/`, so another spelling of it is missed, and a note that begins with a `---` rule and has such a line before the next one is refused. They are in the stored note.
 - A file of an export that the owner did not name is not missed: `export_manifest.json` is not read.

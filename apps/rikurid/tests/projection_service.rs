@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use rikuri_api::payload::{self, PayloadFile};
 use rikuri_api::{Request, Response, command};
 use rikuri_domain::{SystemClock, SystemIdSource};
 use rikurid::crash::{CrashHook, CrashPoint, Crashed, NoCrash, Progress};
@@ -45,7 +46,7 @@ mod support {
     pub struct World {
         pub dir: tempfile::TempDir,
         pub k: Option<Kernel>,
-        n: std::cell::Cell<u32>,
+        pub n: std::cell::Cell<u32>,
     }
 
     /// An initialized home with the owner's space.
@@ -899,6 +900,65 @@ fn chats_and_notes_are_pages_too() {
     assert_eq!(w.holding("oak"), Vec::<PathBuf>::new());
     assert_eq!(w.events(), events, "building pages changed the ledger");
     assert_eq!(w.build()["unchanged"], 3);
+    w.assert_consistent();
+}
+
+/// ADR 0022 §4: what went out does not come in. Every kind of page is
+/// refused, the index too, one that was changed, and one among real notes;
+/// and nothing of such an import is stored.
+#[test]
+fn a_generated_page_does_not_come_back_as_a_note() {
+    let w = world();
+    let concept = w.concept("Harbour", "normal");
+    let params = json!({"text": "The harbour floods.", "claim_type": "fact",
+                        "subjects": [concept]});
+    ok(w.write(command::CLAIM_CREATE, params));
+    w.chat(WORDS);
+    w.note("Gulls", "They nest late.");
+    w.build();
+    let (mut pages, mut dirs) = (vec![], vec![w.pages()]);
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            match path.is_dir() {
+                true => dirs.push(path),
+                false => pages.push(fs::read_to_string(path).unwrap()),
+            }
+        }
+    }
+    assert_eq!(pages.len(), 5, "index, concept, claim, chat, note");
+    let changed = format!("{}\nMine: oolong.\n", pages[0]);
+    pages.push(changed);
+    let import = |notes: &[(&str, &str)]| {
+        let files: Vec<_> = notes
+            .iter()
+            .map(|(path, text)| PayloadFile {
+                path: (*path).into(),
+                bytes: text.as_bytes(),
+            })
+            .collect();
+        let payload = payload::join(&files).unwrap();
+        w.n.set(w.n.get() + 1);
+        let key = format!("projection-{:06}", w.n.get());
+        let params = json!({"importer": "markdown"});
+        let mut req = Request::new(command::IMPORT_RUN, params).with_idempotency_key(&key);
+        req.payload_bytes = Some(payload.len().try_into().unwrap());
+        w.k().handle_with(&req, &payload)
+    };
+    let sources = || ok(w.read(command::SOURCE_LIST, json!({})));
+    let before = (w.events(), sources());
+    for page in &pages {
+        let r = import(&[("Home/Own.md", "mine"), ("Home/Page.md", page)]);
+        let e = r.error.expect(page);
+        assert_eq!(e.details["import"], "not_recognized", "{page}");
+        assert_eq!(e.details["item"], 1, "{page}");
+    }
+    assert_eq!(
+        (w.events(), sources()),
+        before,
+        "a refused import left something"
+    );
+    ok(import(&[("Home/Own.md", "mine")]));
     w.assert_consistent();
 }
 
