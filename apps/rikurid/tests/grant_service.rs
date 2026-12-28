@@ -386,6 +386,77 @@ mod support {
         };
         split.iter().map(|(a, b)| (plain(a), plain(b))).collect()
     }
+
+    /// Makes the owner's space, with all that is in it, another person's: its
+    /// owner in the table and in history. Its rows still name this owner as their
+    /// author, which must not let them through either.
+    fn give_away(w: &World) {
+        let triggers = w
+            .k()
+            .store()
+            .read(|tx| -> Result<String, StorageError> {
+                Ok(tx.query_row(
+                    "SELECT group_concat(sql, ';') FROM sqlite_master
+                 WHERE name IN ('space_immutable', 'events_no_update')",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+        w.sql(&format!(
+            "DROP TRIGGER space_immutable; DROP TRIGGER events_no_update;
+         UPDATE space SET owner_actor_id = '{FRIEND}';
+         UPDATE events SET actor_id = '{FRIEND}' WHERE event_type = 'space.created';
+         {triggers};"
+        ));
+    }
+
+    /// A home in which somebody else has one of everything, every page of theirs
+    /// edited, and the owner has nothing yet.
+    pub fn beside_a_neighbour() -> (World, Things) {
+        let mut w = world();
+        let theirs = knowledge(&w);
+        for (name, page) in pages(&w) {
+            let path = w.home().join("knowledge/projection").join(name);
+            fs::write(path, page + "\ntheirs\n").unwrap();
+        }
+        ok(w.read(command::PROJECTION_BUILD, json!({})));
+        ok(w.read(command::SEARCH_RUN, json!({"query": "tea"})));
+        ok(w.grant(theirs.all(), json!({})));
+        give_away(&w);
+        // history and state still agree
+        w.restart(NOW, Box::new(NoCrash));
+        w.clean();
+        (w, theirs)
+    }
+
+    /// Every row of every table but the record of requests.
+    pub fn rows(w: &World) -> Vec<String> {
+        w.k()
+            .store()
+            .read(|tx| -> Result<Vec<String>, StorageError> {
+                let mut st = tx.prepare(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'idempotency'",
+                )?;
+                let tables: Vec<String> =
+                    st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+                let mut all = vec![];
+                for table in tables {
+                    let mut st = tx.prepare(&format!("SELECT * FROM \"{table}\""))?;
+                    let width = st.column_count();
+                    let mut found = st.query([])?;
+                    while let Some(r) = found.next()? {
+                        let cells: Result<Vec<_>, _> = (0..width)
+                            .map(|i| r.get_ref(i).map(|v| format!("{v:?}")))
+                            .collect();
+                        all.push(format!("{table}: {}", cells?.join("|")));
+                    }
+                }
+                all.sort();
+                Ok(all)
+            })
+            .unwrap()
+    }
 }
 use support::*;
 
@@ -878,49 +949,6 @@ fn the_replay_finds_what_does_not_add_up() {
 
 // ------------------------------------------------- every answer there is
 
-/// Makes the owner's space, with all that is in it, another person's: its
-/// owner in the table and in history. Its rows still name this owner as their
-/// author, which must not let them through either.
-fn give_away(w: &World) {
-    let triggers = w
-        .k()
-        .store()
-        .read(|tx| -> Result<String, StorageError> {
-            Ok(tx.query_row(
-                "SELECT group_concat(sql, ';') FROM sqlite_master
-                 WHERE name IN ('space_immutable', 'events_no_update')",
-                [],
-                |r| r.get(0),
-            )?)
-        })
-        .unwrap();
-    w.sql(&format!(
-        "DROP TRIGGER space_immutable; DROP TRIGGER events_no_update;
-         UPDATE space SET owner_actor_id = '{FRIEND}';
-         UPDATE events SET actor_id = '{FRIEND}' WHERE event_type = 'space.created';
-         {triggers};"
-    ));
-}
-
-/// A home in which somebody else has one of everything, every page of theirs
-/// edited, and the owner has nothing yet.
-fn beside_a_neighbour() -> (World, Things) {
-    let mut w = world();
-    let theirs = knowledge(&w);
-    for (name, page) in pages(&w) {
-        let path = w.home().join("knowledge/projection").join(name);
-        fs::write(path, page + "\ntheirs\n").unwrap();
-    }
-    ok(w.read(command::PROJECTION_BUILD, json!({})));
-    ok(w.read(command::SEARCH_RUN, json!({"query": "tea"})));
-    ok(w.grant(theirs.all(), json!({})));
-    give_away(&w);
-    // history and state still agree
-    w.restart(NOW, Box::new(NoCrash));
-    w.clean();
-    (w, theirs)
-}
-
 /// T01.17: beside another person's space with the same names and words in it,
 /// every answer, count, citation, search and page is what it is without that
 /// space, also as things are forgotten.
@@ -1111,31 +1139,4 @@ fn building_everything_derived_again_changes_nothing() {
     assert_eq!(answers(&w, &t), before);
     assert_eq!(rows(&w), stored);
     w.clean();
-}
-
-/// Every row of every table but the record of requests.
-fn rows(w: &World) -> Vec<String> {
-    w.k()
-        .store()
-        .read(|tx| -> Result<Vec<String>, StorageError> {
-            let mut st = tx.prepare(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'idempotency'",
-            )?;
-            let tables: Vec<String> = st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
-            let mut all = vec![];
-            for table in tables {
-                let mut st = tx.prepare(&format!("SELECT * FROM \"{table}\""))?;
-                let width = st.column_count();
-                let mut found = st.query([])?;
-                while let Some(r) = found.next()? {
-                    let cells: Result<Vec<_>, _> = (0..width)
-                        .map(|i| r.get_ref(i).map(|v| format!("{v:?}")))
-                        .collect();
-                    all.push(format!("{table}: {}", cells?.join("|")));
-                }
-            }
-            all.sort();
-            Ok(all)
-        })
-        .unwrap()
 }

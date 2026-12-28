@@ -48,3 +48,4 @@ Red run at `c5d1ad0`: `another_persons_space_changes_no_answer` and `what_is_ano
 - `what_is_another_persons_looks_like_nothing`: `idea.mark` was sent with a field and a value that do not exist (`status`, `accepted`), so it was refused for that and not for the ID. It now sends `state` and `adopted`. `concept.deprecate` was added.
 - `KNOWLEDGE` in the crash matrix: one more command, 64 cells for 60.
 - `WRITES`, the lifecycle, the drift cases and the property test of `knowledge_service.rs`, and the command-line comparison: the new command joins what they go through.
+- Three helper functions of `grant_service.rs` moved, unchanged, into its `support` module: Clippy allows `unwrap` only there.
