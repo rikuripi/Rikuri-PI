@@ -11,6 +11,14 @@ use crate::generations::{Store, item_from, item_text, refused, unavailable};
 
 pub struct SqliteVec {
     db: Connection,
+    /// Set by `E7_SQLITE_L2`: vectors of length 1 are compared by distance,
+    /// which gives the same order as the angle and is the only comparison
+    /// sqlite-vec has faster code for (`-DSQLITE_VEC_ENABLE_AVX`).
+    by_length: bool,
+}
+
+fn by_length(metric: Metric) -> bool {
+    metric == Metric::Cosine && std::env::var("E7_SQLITE_L2").is_ok()
 }
 
 /// The most `k` a query of sqlite-vec takes.
@@ -56,20 +64,21 @@ impl Store for SqliteVec {
 
     fn create(dir: &Path, dimension: usize, metric: Metric) -> Result<Self, VectorError> {
         let db = Self::connect(dir)?;
-        let metric = if metric == Metric::Cosine { "cosine" } else { "L2" };
+        let by_length = by_length(metric);
+        let metric = if metric == Metric::Cosine && !by_length { "cosine" } else { "L2" };
         db.execute_batch(&format!(
             "CREATE VIRTUAL TABLE vec USING vec0(id INTEGER PRIMARY KEY, v float[{dimension}] distance_metric={metric});
              CREATE TABLE rec(id INTEGER PRIMARY KEY, item TEXT NOT NULL, span TEXT NOT NULL, class TEXT NOT NULL, unit TEXT, UNIQUE(item, span));
              CREATE INDEX rec_unit ON rec(unit);"
         ))
         .map_err(unavailable)?;
-        Ok(SqliteVec { db })
+        Ok(SqliteVec { db, by_length })
     }
 
-    fn open(dir: &Path, _: usize, _: Metric) -> Result<Self, VectorError> {
+    fn open(dir: &Path, _: usize, metric: Metric) -> Result<Self, VectorError> {
         let db = Self::connect(dir)?;
         db.query_row("SELECT count(*) FROM rec", [], |r| r.get::<_, i64>(0)).map_err(unavailable)?;
-        Ok(SqliteVec { db })
+        Ok(SqliteVec { db, by_length: by_length(metric) })
     }
 
     fn insert(&mut self, records: &[VectorRecord], new: bool) -> Result<(), VectorError> {
@@ -121,7 +130,7 @@ impl Store for SqliteVec {
                     "" => None,
                     s => Some(s.parse().map_err(unavailable)?),
                 },
-                distance: distance as f32,
+                distance: if self.by_length { (distance * distance / 2.0) as f32 } else { distance as f32 },
             })
         })
         .collect()
