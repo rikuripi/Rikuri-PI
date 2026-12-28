@@ -71,6 +71,9 @@ pub(crate) struct Done<'a> {
 pub(crate) struct Before {
     owner: Option<(ActorId, SpaceScope)>,
     concepts: Vec<Concept>,
+    /// The strictest class of the concepts that the concepts a new claim or
+    /// relation names were merged into.
+    merged_into: PrivacyClass,
     claims: Vec<Claim>,
     /// Sources and passages, each with its source.
     evidence: Vec<(Node, Source)>,
@@ -109,6 +112,7 @@ impl BeforeForget {
         for edit in SqliteRepository::<ProjectionEdit>::new().list(tx, u32::MAX)? {
             let unit = edit.value.deletion_unit_id;
             if edit.value.page.is_some_and(|p| gone.contains(&p))
+                && scope.contains(edit.value.space_id)
                 && let Some(row) = content::unit(tx, unit).map_err(content_failure)?
                 && row.forgotten_at.is_none()
             {
@@ -128,6 +132,7 @@ impl Before {
         let mut before = Before {
             owner: None,
             concepts: vec![],
+            merged_into: PrivacyClass::Normal,
             claims: vec![],
             evidence: vec![],
             relation: None,
@@ -152,6 +157,7 @@ impl Before {
                 vec![]
             }
             Write::AcceptConcept { concept }
+            | Write::DeprecateConcept { concept }
             | Write::AddAlias { concept, .. }
             | Write::Unmerge { concept } => vec![Node::Concept(*concept)],
             Write::Merge { from, into } => vec![Node::Concept(*from), Node::Concept(*into)],
@@ -181,6 +187,30 @@ impl Before {
             before.relation =
                 knowledge::get_relation(tx, &scope, *relation).map_err(knowledge_failure)?;
         }
+        let mut next: Vec<ConceptId> = match (w, &before.relation) {
+            (Write::CreateClaim { .. } | Write::CreateRelation { .. }, _) => {
+                before.concepts.iter().map(|c| c.id).collect()
+            }
+            (Write::Correct { .. }, Some(r)) => [r.from, r.to]
+                .iter()
+                .filter_map(|n| match n {
+                    Node::Concept(id) => Some(*id),
+                    _ => None,
+                })
+                .collect(),
+            _ => vec![],
+        };
+        let mut seen = BTreeSet::new();
+        while let Some(id) = next.pop() {
+            // a loop, in a damaged store, is the plan's to report
+            if seen.insert(id)
+                && let Some(c) =
+                    knowledge::get_concept(tx, &scope, id).map_err(knowledge_failure)?
+            {
+                before.merged_into = before.merged_into.combine(c.privacy_class);
+                next.extend(c.merged_into);
+            }
+        }
         if let Write::AddAlias { concept, .. } = w {
             before.aliases = knowledge::aliases(tx, &scope, *concept).map_err(knowledge_failure)?;
         }
@@ -199,7 +229,8 @@ impl Before {
         self.claims.iter().find(|c| c.id == id)
     }
 
-    /// The strictest class among the rows the command names.
+    /// The strictest class among the rows the command names, and those the
+    /// concepts among them were merged into.
     fn strictest(&self) -> PrivacyClass {
         let concepts = self.concepts.iter().map(|c| c.privacy_class);
         let claims = self.claims.iter().map(|c| c.privacy_class);
@@ -207,7 +238,7 @@ impl Before {
         concepts
             .chain(claims)
             .chain(evidence)
-            .fold(PrivacyClass::Normal, PrivacyClass::combine)
+            .fold(self.merged_into, PrivacyClass::combine)
     }
 }
 
@@ -502,7 +533,10 @@ impl Spec<'_, '_> {
                 let Some(was) = before.concept(*id) else {
                     return Ok(None);
                 };
-                if was.status != ConceptStatus::Candidate {
+                if !matches!(
+                    was.status,
+                    ConceptStatus::Candidate | ConceptStatus::Deprecated
+                ) {
                     problems.push(format!("{id} was accepted but was {}", was.status));
                 }
                 let expected = Concept {
@@ -512,6 +546,31 @@ impl Spec<'_, '_> {
                 Self::row(problems, *id, &expected, concept(*id)?.as_ref());
                 Some(Effect {
                     event: "concept.accepted",
+                    subjects: vec![(*id).into()],
+                    inputs: vec![],
+                    results: vec![],
+                    metadata: json!({}),
+                    answer: json!({"concept_id": id, "status": expected.status}),
+                    rows: 1,
+                })
+            }
+            Write::DeprecateConcept { concept: id } => {
+                let Some(was) = before.concept(*id) else {
+                    return Ok(None);
+                };
+                if !matches!(
+                    was.status,
+                    ConceptStatus::Candidate | ConceptStatus::Accepted
+                ) {
+                    problems.push(format!("{id} was deprecated but was {}", was.status));
+                }
+                let expected = Concept {
+                    status: ConceptStatus::Deprecated,
+                    ..was.clone()
+                };
+                Self::row(problems, *id, &expected, concept(*id)?.as_ref());
+                Some(Effect {
+                    event: "concept.deprecated",
                     subjects: vec![(*id).into()],
                     inputs: vec![],
                     results: vec![],
@@ -817,7 +876,7 @@ impl Spec<'_, '_> {
                     valid_from: valid_from.of(was.valid_from),
                     valid_to: valid_to.of(was.valid_to),
                     created_at: self.at(),
-                    privacy_class: was.privacy_class,
+                    privacy_class: was.privacy_class.combine(before.merged_into),
                     deletion_unit: unit,
                     corrects: Some(*id),
                 };

@@ -371,8 +371,10 @@ impl Kernel {
             }
             Write::Forget { unit } => {
                 // `ContentStore::forget` makes a tombstone for a unit it does
-                // not know, so one that holds no content is refused here
-                if rikuri_content::unit(tx, *unit)?.is_none() {
+                // not know, so one that holds no content is refused here, and
+                // in the same words one that is in another space
+                let known = rikuri_content::unit(tx, *unit)?;
+                if known.is_none_or(|u| u.space_id != space_id) {
                     return Err(ContentError::NotFound {
                         kind: "deletion unit with content",
                     }

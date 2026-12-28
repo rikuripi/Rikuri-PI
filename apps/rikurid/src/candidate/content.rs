@@ -73,6 +73,9 @@ impl Before {
             };
             for edit in SqliteRepository::<ProjectionEdit>::new().list(tx, u32::MAX)? {
                 let its = edit.value.deletion_unit_id;
+                if !scope.contains(edit.value.space_id) {
+                    continue;
+                }
                 if let Some(row) = content::unit(tx, its).map_err(content_failure)?
                     && row.forgotten_at.is_none()
                     && its_page(edit.value.page)?

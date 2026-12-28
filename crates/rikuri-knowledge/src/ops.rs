@@ -421,24 +421,55 @@ pub fn list_concepts(
     Ok(out)
 }
 
-/// Accepts a candidate concept.
+/// Accepts a candidate concept, or takes a deprecated one back into use.
 pub fn accept_concept(
     tx: &Tx<'_>,
     scope: &SpaceScope,
     id: ConceptId,
 ) -> Result<Concept, KnowledgeError> {
-    let mut concept = need_concept(tx, scope, id)?;
-    if concept.status != ConceptStatus::Candidate {
+    let concept = need_concept(tx, scope, id)?;
+    if !matches!(
+        concept.status,
+        ConceptStatus::Candidate | ConceptStatus::Deprecated
+    ) {
         return Err(KnowledgeError::Conflict(format!(
-            "only a candidate can be accepted; this concept is {}",
+            "only a candidate or deprecated concept can be accepted; this one is {}",
             concept.status
         )));
     }
+    set_status(tx, concept, ConceptStatus::Accepted)
+}
+
+/// Marks a concept as no longer in use. Its row, names, claims and relations
+/// stay as they are; [`accept_concept`] takes it back into use.
+pub fn deprecate_concept(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    id: ConceptId,
+) -> Result<Concept, KnowledgeError> {
+    let concept = need_concept(tx, scope, id)?;
+    if !matches!(
+        concept.status,
+        ConceptStatus::Candidate | ConceptStatus::Accepted
+    ) {
+        return Err(KnowledgeError::Conflict(format!(
+            "only a candidate or accepted concept can be deprecated; this one is {}",
+            concept.status
+        )));
+    }
+    set_status(tx, concept, ConceptStatus::Deprecated)
+}
+
+fn set_status(
+    tx: &Tx<'_>,
+    mut concept: Concept,
+    status: ConceptStatus,
+) -> Result<Concept, KnowledgeError> {
     tx.execute(
-        "UPDATE concept SET status = 'accepted' WHERE concept_id = ?1",
-        params![id.to_string()],
+        "UPDATE concept SET status = ?2 WHERE concept_id = ?1",
+        params![concept.id.to_string(), status.as_str()],
     )?;
-    concept.status = ConceptStatus::Accepted;
+    concept.status = status;
     Ok(concept)
 }
 
@@ -524,9 +555,35 @@ pub fn resolve_concept(
     scope: &SpaceScope,
     id: ConceptId,
 ) -> Result<Option<ConceptId>, KnowledgeError> {
+    Ok(merge_chain(tx, scope, id)?.last().map(|c| c.id))
+}
+
+/// The strictest class of a concept and of those it was merged into, up to
+/// the one that stands for it now: a row about it is read as being about that
+/// one. `None` when `id` is not inside the scope.
+pub fn class_about(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    id: ConceptId,
+) -> Result<Option<PrivacyClass>, KnowledgeError> {
+    let chain = merge_chain(tx, scope, id)?;
+    Ok(chain
+        .into_iter()
+        .map(|c| c.privacy_class)
+        .reduce(PrivacyClass::combine))
+}
+
+/// The concept `id` and each it was merged into, one after the other; empty
+/// when `id` is not inside the scope.
+fn merge_chain(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    id: ConceptId,
+) -> Result<Vec<Concept>, KnowledgeError> {
     let Some(mut current) = concept_in_scope(tx, scope, id)? else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
+    let mut chain = Vec::new();
     // A merge can only point at a concept that is not itself merged, so a
     // chain has no fixed length but cannot loop, except in a damaged store.
     let mut seen = HashSet::from([current.id]);
@@ -534,11 +591,13 @@ pub fn resolve_concept(
         if !seen.insert(next) {
             return Err(KnowledgeError::Corrupt("a merge chain loops".into()));
         }
-        current = concept_in_scope(tx, scope, next)?.ok_or_else(|| {
+        let target = concept_in_scope(tx, scope, next)?.ok_or_else(|| {
             KnowledgeError::Corrupt("a merge points at a concept that is not there".into())
         })?;
+        chain.push(std::mem::replace(&mut current, target));
     }
-    Ok(Some(current.id))
+    chain.push(current);
+    Ok(chain)
 }
 
 /// Concepts whose label or alias is exactly `text`, with merged concepts
@@ -767,10 +826,11 @@ pub fn create_claim(
                 "a claim's subjects must be in the claim's space".into(),
             ));
         }
-        if new.privacy_class < c.privacy_class {
+        let class = class_about(tx, scope, *subject)?.unwrap_or(c.privacy_class);
+        if new.privacy_class < class {
             return Err(KnowledgeError::Invalid(format!(
-                "a claim about a {} concept cannot be {}",
-                c.privacy_class, new.privacy_class
+                "a claim about a {class} concept cannot be {}",
+                new.privacy_class
             )));
         }
     }
@@ -998,7 +1058,8 @@ fn relation_in_scope(
     Ok(None)
 }
 
-/// The space and privacy class of an endpoint inside the scope; none for
+/// The space of an endpoint inside the scope and the class of a relation to
+/// it (for a concept, [`class_about`] it); none for
 /// evidence, which is another component's: its trigger on `rel` checks both.
 fn endpoint_info(
     tx: &Tx<'_>,
@@ -1009,7 +1070,8 @@ fn endpoint_info(
         Node::Span(_) | Node::Source(_) => Ok(None),
         Node::Concept(id) => {
             let c = need_concept(tx, scope, id)?;
-            Ok(Some((c.space_id, c.privacy_class)))
+            let class = class_about(tx, scope, id)?.unwrap_or(c.privacy_class);
+            Ok(Some((c.space_id, class)))
         }
         Node::Claim(id) => {
             for space in scope.spaces() {
@@ -1027,6 +1089,18 @@ fn endpoint_info(
             Err(KnowledgeError::NotFound { kind: "claim" })
         }
     }
+}
+
+fn endpoints(
+    tx: &Tx<'_>,
+    scope: &SpaceScope,
+    ends: [Node; 2],
+) -> Result<Vec<(SpaceId, PrivacyClass)>, KnowledgeError> {
+    let mut out = Vec::new();
+    for node in ends {
+        out.extend(endpoint_info(tx, scope, node)?);
+    }
+    Ok(out)
 }
 
 /// Every rule a new relation must meet before it is written.
@@ -1068,10 +1142,7 @@ fn validate_relation(
         ));
     }
     let mut floor = PrivacyClass::Normal;
-    for node in [new.from, new.to] {
-        let Some((space, class)) = endpoint_info(tx, scope, node)? else {
-            continue;
-        };
+    for (space, class) in endpoints(tx, scope, [new.from, new.to])? {
         if space != new.space_id {
             return Err(KnowledgeError::Invalid(
                 "a relation's ends must be in the relation's space".into(),
@@ -1350,6 +1421,10 @@ pub fn correct_relation(
             "a correction changes the strength or the period".into(),
         ));
     }
+    // an end may have been merged into a stricter concept since
+    let privacy_class = endpoints(tx, scope, [old.from, old.to])?
+        .into_iter()
+        .fold(old.privacy_class, |class, (_, end)| class.combine(end));
     let new = NewRelation {
         space_id: old.space_id,
         kind: old.kind,
@@ -1362,7 +1437,7 @@ pub fn correct_relation(
         derived_by: None,
         valid_from: to.valid_from,
         valid_to: to.valid_to,
-        privacy_class: old.privacy_class,
+        privacy_class,
         deletion_unit: to.deletion_unit,
     };
     validate_relation(tx, scope, &new)?;

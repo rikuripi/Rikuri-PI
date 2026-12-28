@@ -525,6 +525,11 @@ impl Kernel {
                     concept: p.concept_id,
                 })
             }),
+            command::CONCEPT_DEPRECATE => self.write(req, |p: command::ConceptRef| {
+                Ok(Write::DeprecateConcept {
+                    concept: p.concept_id,
+                })
+            }),
             command::CONCEPT_ALIAS => self.write(req, |p: command::ConceptAlias| Ok(p.into())),
             command::CONCEPT_MERGE => self.write(req, |p: command::ConceptMerge| Ok(p.into())),
             command::CONCEPT_UNMERGE => self.write(req, |p: command::ConceptRef| {

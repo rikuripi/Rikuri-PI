@@ -288,8 +288,12 @@ fn blocked(all: &[Blocked]) -> Value {
     some(all)
 }
 
+/// The owner's kept edits. The registry they are in holds everybody's.
 fn edits(tx: &Tx<'_>) -> Result<Vec<Versioned<ProjectionEdit>>, Fail> {
-    Ok(SqliteRepository::new().list(tx, u32::MAX)?)
+    let (_, scope) = owner_scope(tx)?;
+    let mut all = SqliteRepository::<ProjectionEdit>::new().list(tx, u32::MAX)?;
+    all.retain(|e| scope.contains(e.value.space_id));
+    Ok(all)
 }
 
 /// The two texts of an edit, or none once it is forgotten.
@@ -442,7 +446,8 @@ fn held(
     Ok(Held { gone, edits: held })
 }
 
-/// The chats, notes, concepts and claims of the scope that were forgotten.
+/// The chats and notes of the scope that were forgotten, and every concept and
+/// claim that was: an ID that is not the owner's is in none of their pages.
 fn forgotten(tx: &Tx<'_>, scope: &SpaceScope) -> Result<BTreeSet<AnyId>, Fail> {
     let all = sources::list_sources(tx, scope, None, u32::MAX)?;
     let gone = all.iter().filter(|s| s.forgotten_at.is_some());

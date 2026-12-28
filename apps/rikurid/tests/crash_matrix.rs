@@ -523,7 +523,7 @@ fn t00_07_kill_9_at_every_point_of_every_command_then_one_effect() -> TestResult
 }
 
 /// The knowledge writes, each at least once, in an order each can follow.
-const KNOWLEDGE: [&str; 18] = [
+const KNOWLEDGE: [&str; 19] = [
     command::SPACE_CREATE,
     command::CONCEPT_CREATE,
     command::CONCEPT_CREATE,
@@ -541,6 +541,7 @@ const KNOWLEDGE: [&str; 18] = [
     command::GRANT_CREATE,
     command::GRANT_REVOKE,
     command::CLAIM_FORGET,
+    command::CONCEPT_DEPRECATE,
     command::CONCEPT_FORGET,
 ];
 
@@ -567,7 +568,7 @@ fn knowledge_request(i: usize, results: &[Value]) -> TestResult<Request> {
         15 => json!({"grant_id": id(14, "grant_id")}),
         // x holds again, then goes with both concepts
         16 => json!({ "claim_id": y }),
-        17 => json!({ "concept_id": a }),
+        17 | 18 => json!({ "concept_id": a }),
         other => return Err(format!("no step {other}").into()),
     };
     let key = format!("crash-knowledge-{i:02}");
@@ -601,7 +602,7 @@ fn s01_14_kill_9_at_every_point_of_every_knowledge_write_then_one_effect() -> Te
             }
         }
     }
-    assert_eq!(cells.len(), 60);
+    assert_eq!(cells.len(), 64);
     for (point, target) in cells {
         knowledge_cell(point, target)?;
     }

@@ -505,6 +505,16 @@ fn knowledge_subcommands_give_the_same_envelopes() {
         command::CONCEPT_ACCEPT,
         json!({"concept_id": a}),
     );
+    for (word, cmd) in [
+        ("deprecate", command::CONCEPT_DEPRECATE),
+        ("accept", command::CONCEPT_ACCEPT),
+    ] {
+        write(
+            &["concept", word, "--concept", &a],
+            cmd,
+            json!({"concept_id": a}),
+        );
+    }
     write(
         &[
             "concept",

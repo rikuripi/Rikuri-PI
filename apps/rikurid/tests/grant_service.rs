@@ -2,6 +2,10 @@
 //! the three commands do and refuse, that no other answer changes because of
 //! a grant, that crashes and retries give one effect, and that the replay
 //! finds grants and events that disagree.
+//!
+//! What it takes to compare every answer Rikuri gives also proves two things
+//! about the whole service, at the end: another person's space changes none
+//! (T01.17) but the two views of the whole machine, nor does building everything derived again (T01.18).
 #![cfg(unix)]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -165,6 +169,17 @@ mod support {
     }
 
     pub fn things(w: &World) -> Things {
+        let mut t = knowledge(w);
+        let params = json!({"name": "Kettle"});
+        t.project = ok(w.write(command::PROJECT_CREATE, params))["project_id"].clone();
+        let place = json!({"project_id": t.project, "kind": "git_remote",
+                           "address": "h:kettle", "authoritative": true});
+        ok(w.write(command::LOCATION_ADD, place));
+        t
+    }
+
+    /// `things` without the project, which belongs to no space.
+    pub fn knowledge(w: &World) -> Things {
         let id = |cmd: &str, params: Value, field: &str| ok(w.write(cmd, params))[field].clone();
         let concepts = [w.concept("Tea", "normal"), w.concept("Wine", "private")];
         let claims = ["Tea is a drink.", "Tea is no drink."].map(|text| {
@@ -203,16 +218,9 @@ mod support {
         let sent = payload::join(&[file]).unwrap();
         let mut req = Request::new(command::ARTIFACT_SAVE, json!({}));
         req.payload_bytes = Some(sent.len().try_into().unwrap());
-        let req = req.with_idempotency_key("grants-artifact");
+        w.n.set(w.n.get() + 1);
+        let req = req.with_idempotency_key(&format!("grants-{:06}", w.n.get()));
         let artifact = ok(w.k().handle_with(&req, &sent))["artifact_id"].clone();
-        let project = id(
-            command::PROJECT_CREATE,
-            json!({"name": "Kettle"}),
-            "project_id",
-        );
-        let place = json!({"project_id": project, "kind": "git_remote", "address": "h:kettle",
-                           "authoritative": true});
-        ok(w.write(command::LOCATION_ADD, place));
         // an edited page is kept as an edit
         ok(w.read(command::PROJECTION_BUILD, json!({})));
         let (name, page) = pages(w)
@@ -235,7 +243,7 @@ mod support {
             idea,
             artifact,
             edit,
-            project,
+            project: Value::Null,
         }
     }
 
@@ -267,11 +275,11 @@ mod support {
         command::SYSTEM_HEALTH,
     ];
 
-    /// The answer of every other read there is, in several ways, and the
-    /// pages. A read added later must be added here: this counts them.
-    pub fn answers(w: &World, t: &Things) -> Vec<(String, Value)> {
+    /// Every other read there is, in several ways. A read added later must be
+    /// added here: this counts them.
+    pub fn every_read(t: &Things) -> Vec<(&'static str, Value)> {
         let c = |id: &Value| json!({"concept_id": id});
-        let mut asked: Vec<(&str, Value)> = vec![
+        let mut asked: Vec<(&'static str, Value)> = vec![
             (command::STATE_SHOW, json!({})),
             (command::SPACE_SHOW, json!({})),
             (command::CONCEPT_SHOW, c(&t.concepts[0])),
@@ -326,7 +334,12 @@ mod support {
             .filter(|cmd| !command::is_consequential(cmd) && !ABOUT_GRANTS.contains(cmd))
             .collect();
         assert_eq!(covered, expected, "a read is not covered here");
-        let mut all: Vec<_> = asked
+        asked
+    }
+
+    /// The answers to `every_read`, and the pages.
+    pub fn answers(w: &World, t: &Things) -> Vec<(String, Value)> {
+        let mut all: Vec<_> = every_read(t)
             .into_iter()
             .map(|(cmd, params)| {
                 let r = w.read(cmd, params.clone());
@@ -372,6 +385,77 @@ mod support {
                 .collect()
         };
         split.iter().map(|(a, b)| (plain(a), plain(b))).collect()
+    }
+
+    /// Makes the owner's space, with all that is in it, another person's: its
+    /// owner in the table and in history. Its rows still name this owner as their
+    /// author, which must not let them through either.
+    fn give_away(w: &World) {
+        let triggers = w
+            .k()
+            .store()
+            .read(|tx| -> Result<String, StorageError> {
+                Ok(tx.query_row(
+                    "SELECT group_concat(sql, ';') FROM sqlite_master
+                 WHERE name IN ('space_immutable', 'events_no_update')",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+        w.sql(&format!(
+            "DROP TRIGGER space_immutable; DROP TRIGGER events_no_update;
+         UPDATE space SET owner_actor_id = '{FRIEND}';
+         UPDATE events SET actor_id = '{FRIEND}' WHERE event_type = 'space.created';
+         {triggers};"
+        ));
+    }
+
+    /// A home in which somebody else has one of everything, every page of theirs
+    /// edited, and the owner has nothing yet.
+    pub fn beside_a_neighbour() -> (World, Things) {
+        let mut w = world();
+        let theirs = knowledge(&w);
+        for (name, page) in pages(&w) {
+            let path = w.home().join("knowledge/projection").join(name);
+            fs::write(path, page + "\ntheirs\n").unwrap();
+        }
+        ok(w.read(command::PROJECTION_BUILD, json!({})));
+        ok(w.read(command::SEARCH_RUN, json!({"query": "tea"})));
+        ok(w.grant(theirs.all(), json!({})));
+        give_away(&w);
+        // history and state still agree
+        w.restart(NOW, Box::new(NoCrash));
+        w.clean();
+        (w, theirs)
+    }
+
+    /// Every row of every table but the record of requests.
+    pub fn rows(w: &World) -> Vec<String> {
+        w.k()
+            .store()
+            .read(|tx| -> Result<Vec<String>, StorageError> {
+                let mut st = tx.prepare(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'idempotency'",
+                )?;
+                let tables: Vec<String> =
+                    st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+                let mut all = vec![];
+                for table in tables {
+                    let mut st = tx.prepare(&format!("SELECT * FROM \"{table}\""))?;
+                    let width = st.column_count();
+                    let mut found = st.query([])?;
+                    while let Some(r) = found.next()? {
+                        let cells: Result<Vec<_>, _> = (0..width)
+                            .map(|i| r.get_ref(i).map(|v| format!("{v:?}")))
+                            .collect();
+                        all.push(format!("{table}: {}", cells?.join("|")));
+                    }
+                }
+                all.sort();
+                Ok(all)
+            })
+            .unwrap()
     }
 }
 use support::*;
@@ -861,4 +945,230 @@ fn the_replay_finds_what_does_not_add_up() {
         let r = w.grant(json!([tea]), json!({}));
         assert_eq!(code(&r), "quarantined");
     }
+}
+
+// ------------------------------------------------- every answer there is
+
+/// T01.17: beside another person's space with the same names and words in it,
+/// every answer, count, citation, search and page is what it is without that
+/// space, also as things are forgotten. All but `WHOLE_MACHINE`, below.
+#[test]
+fn another_persons_space_changes_no_answer() {
+    let run = |w: World| {
+        ok(w.write(command::SPACE_CREATE, json!({"name": "Personal"})));
+        let t = things(&w);
+        let mut all = answers(&w, &t);
+        for (cmd, params) in [
+            (
+                command::CONTENT_FORGET,
+                json!({"deletion_unit_id": t.chat["deletion_unit_id"]}),
+            ),
+            (command::CLAIM_FORGET, json!({"claim_id": t.claims[0]})),
+            (
+                command::CONCEPT_FORGET,
+                json!({"concept_id": t.concepts[0]}),
+            ),
+        ] {
+            all.push((cmd.into(), ok(w.write(cmd, params))));
+            all.extend(answers(&w, &t));
+        }
+        all.push(("grants".into(), json!(w.grants())));
+        w.clean();
+        let home = w.home().to_str().unwrap().to_owned();
+        without_ids(&all)
+            .into_iter()
+            .map(|(asked, answer)| (asked, answer.replace(&home, "HOME")))
+            .collect::<Vec<_>>()
+    };
+    let (alone, beside) = (run(bare()), run(beside_a_neighbour().0));
+    assert_eq!(alone.len(), beside.len());
+    for (a, b) in alone.iter().zip(&beside) {
+        assert_eq!(a, b);
+    }
+}
+
+/// The exception to T01.17: `ledger.tail` and `system.health` are about the
+/// whole machine, not a space. They tell the owner of the machine that there
+/// is more in it than theirs, by IDs and counts, and never in anybody's words.
+/// Whoever gives them a scope changes this test.
+#[test]
+fn the_two_views_of_the_whole_machine_hold_no_words() {
+    const WHOLE_MACHINE: [&str; 2] = [command::LEDGER_TAIL, command::SYSTEM_HEALTH];
+    let (w, t) = beside_a_neighbour();
+    let [ledger, health] = [json!({"limit": 1000}), json!({})];
+    let ledger = ok(w.read(WHOLE_MACHINE[0], ledger)).to_string();
+    let health = ok(w.read(WHOLE_MACHINE[1], health)).to_string();
+    assert!(ledger.contains(t.relation.as_str().unwrap()), "{ledger}");
+    assert!(health.contains("stored item(s)"), "{health}");
+    assert!(!health.contains(" 0 stored item(s)"), "{health}");
+    for words in [
+        "\"Tea\"",
+        "Wine",
+        "Tea is",
+        "On tea",
+        "What of",
+        "tea words",
+        "a tea clock",
+        "tea.pdf",
+        "theirs",
+        "mine",
+    ] {
+        assert!(!ledger.contains(words), "{words}: {ledger}");
+        assert!(!health.contains(words), "{words}: {health}");
+    }
+    w.clean();
+}
+
+/// T01.17: naming what is in another person's space gets, from every command
+/// that takes such an ID, the answer for something that does not exist, and
+/// changes nothing.
+#[test]
+fn what_is_another_persons_looks_like_nothing() {
+    let (w, t) = beside_a_neighbour();
+    ok(w.write(command::SPACE_CREATE, json!({"name": "Personal"})));
+    let mine = [w.concept("Tea", "normal"), w.concept("Wine", "normal")];
+    let claim = json!({"text": "Tea", "claim_type": "fact", "subjects": mine});
+    let claim = ok(w.write(command::CLAIM_CREATE, claim))["claim_id"].clone();
+    ok(w.read(command::PROJECTION_BUILD, json!({})));
+    let c = |id: &Value| json!({"concept_id": id});
+    let link = |kind: &str, from: &Value, to: &Value| json!({"relation_type": kind, "from": from, "to": to});
+    let (tea, said) = (&t.concepts[0], &t.claims[0]);
+    let unit = json!({"deletion_unit_id": t.chat["deletion_unit_id"]});
+    let writes = vec![
+        (command::CONCEPT_ACCEPT, c(tea)),
+        (command::CONCEPT_DEPRECATE, c(tea)),
+        (command::CONCEPT_UNMERGE, c(tea)),
+        (command::CONCEPT_FORGET, c(tea)),
+        (command::CLAIM_FORGET, json!({"claim_id": said})),
+        (
+            command::CONCEPT_ALIAS,
+            json!({"concept_id": tea, "alias": "x"}),
+        ),
+        (
+            command::CONCEPT_MERGE,
+            json!({"from": tea, "into": mine[0]}),
+        ),
+        (
+            command::CONCEPT_MERGE,
+            json!({"from": mine[0], "into": tea}),
+        ),
+        (
+            command::CLAIM_CREATE,
+            json!({"text": "x", "claim_type": "fact", "subjects": [tea]}),
+        ),
+        (
+            command::CLAIM_SUPERSEDE,
+            json!({"old_claim_id": said, "new_claim_id": claim}),
+        ),
+        (
+            command::CLAIM_SUPERSEDE,
+            json!({"old_claim_id": claim, "new_claim_id": said}),
+        ),
+        (command::RELATION_CREATE, link("uses", tea, &mine[0])),
+        (command::RELATION_CREATE, link("uses", &mine[0], tea)),
+        (command::RELATION_CREATE, link("contradicts", &claim, said)),
+        (command::RELATION_CREATE, link("supports", &t.span, &claim)),
+        (
+            command::RELATION_CREATE,
+            link("cites", &claim, &t.chat["source_id"]),
+        ),
+        (
+            command::RELATION_REVIEW,
+            json!({"relation_id": t.relation, "decision": "reject"}),
+        ),
+        (
+            command::RELATION_CORRECT,
+            json!({"relation_id": t.relation, "strength_permille": 1}),
+        ),
+        (command::GRANT_CREATE, w.asks(json!([tea]), json!({}))),
+        (command::GRANT_CREATE, w.asks(json!([t.span]), json!({}))),
+        (command::CONTENT_FORGET, unit),
+        (
+            command::IDEA_MARK,
+            json!({"idea_id": t.idea, "state": "adopted"}),
+        ),
+        (
+            command::SOURCE_UPDATE,
+            json!({"source_id": t.chat["source_id"], "text": "x"}),
+        ),
+        (
+            command::MESSAGE_ADD,
+            json!({"conversation_id": t.chat["conversation_id"], "role": "user",
+                   "source_version_id": t.chat["source_version_id"], "text": "x"}),
+        ),
+        (
+            command::SPAN_CREATE,
+            json!({"of": t.message, "start": 0, "end": 1}),
+        ),
+    ];
+    // the project of a neighbour is not kept from the owner: it has no space
+    let reads = every_read(&t)
+        .into_iter()
+        .filter(|(cmd, _)| !cmd.starts_with("project."));
+    // each ID with another in its place that nothing has
+    let unknown = |params: &Value| {
+        let mut text = params.to_string();
+        for id in params
+            .to_string()
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        {
+            let known = json!([mine[0], mine[1], claim]).to_string().contains(id);
+            if id.parse::<AnyId>().is_ok() && id != FRIEND && !known {
+                let kind = &id[..id.len() - 26];
+                text = text.replace(id, &format!("{kind}01ARZ3NDEKTSV4RRFFQ69G5FAZ"));
+            }
+        }
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+    let (events, everything) = (w.events(), rows(&w));
+    let mut asked = 0;
+    for (cmd, params) in reads.chain(writes) {
+        let ghost = unknown(&params);
+        if ghost == params {
+            continue;
+        }
+        asked += 1;
+        let send = |params: &Value| {
+            let r = match command::is_consequential(cmd) {
+                true => w.write(cmd, params.clone()),
+                false => w.read(cmd, params.clone()),
+            };
+            // a relation has no relations of its own, whoever's it is
+            let expected = match cmd {
+                command::RELATION_LIST if params["of"] == json!(t.relation) => "invalid_request",
+                _ => "not_found",
+            };
+            if *params != ghost {
+                assert_eq!(code(&r), expected, "{cmd} {params}: {r:?}");
+            }
+            unknown(&json!([r.result, r.error]))
+        };
+        assert_eq!(send(&params), send(&ghost), "{cmd} {params}");
+    }
+    assert!(asked > 40, "{asked}");
+    assert_eq!(w.events(), events);
+    assert_eq!(rows(&w), everything);
+    w.clean();
+}
+
+/// T01.18: with everything derived thrown away and built again, no row has
+/// changed, so no ID, space or author has, and every answer is the same. The
+/// search index is in memory: a start is without one.
+#[test]
+fn building_everything_derived_again_changes_nothing() {
+    let mut w = world();
+    let t = things(&w);
+    let merge = json!({"from": t.concepts[1], "into": t.concepts[0]});
+    ok(w.write(command::CONCEPT_MERGE, merge));
+    ok(w.read(command::PROJECTION_BUILD, json!({})));
+    let (before, stored) = (answers(&w, &t), rows(&w));
+    let folder = w.home().join("knowledge/projection");
+    fs::remove_dir_all(&folder).unwrap();
+    assert!(!folder.exists());
+    w.restart(NOW, Box::new(NoCrash));
+    let built = ok(w.read(command::PROJECTION_BUILD, json!({})));
+    assert!(built["written"].as_u64() > Some(3), "{built}");
+    assert_eq!(answers(&w, &t), before);
+    assert_eq!(rows(&w), stored);
+    w.clean();
 }

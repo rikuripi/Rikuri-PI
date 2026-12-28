@@ -455,6 +455,130 @@ fn privacy_is_inherited_and_cannot_be_lowered() {
     w.clean();
 }
 
+/// A row about a concept that was merged is read as being about the one it was
+/// merged into, so it is as private as that one, through every step up.
+#[test]
+fn what_is_new_is_as_private_as_what_a_merge_leads_to() {
+    let w = world();
+    let concept = |label: &str, class: &str| {
+        let params = json!({"label": label, "privacy_class": class});
+        w.done(command::CONCEPT_CREATE, params)["concept_id"].clone()
+    };
+    let (a, b, c) = (
+        concept("a", "normal"),
+        concept("b", "local_only"),
+        concept("c", "private"),
+    );
+    let other = concept("other", "normal");
+    let before = w.relation("uses", &a, &other);
+    w.done(command::CONCEPT_MERGE, json!({"from": a, "into": b}));
+    w.done(command::CONCEPT_MERGE, json!({"from": b, "into": c}));
+    let class = |cmd: &str, params: Value| {
+        let r = w.write(cmd, params);
+        match code(&r) {
+            "ok" => ok(r)["privacy_class"].as_str().unwrap().to_owned(),
+            other => other.to_owned(),
+        }
+    };
+    let claim = |about: &Value, class: Value| json!({"text": "t", "claim_type": "fact", "subjects": [about], "privacy_class": class});
+    let link = |kind: &str, class: Value| json!({"relation_type": kind, "from": a, "to": other, "privacy_class": class});
+    // the one in the middle is the strictest
+    for (cmd, params, expected) in [
+        (command::CLAIM_CREATE, claim(&a, Value::Null), "local_only"),
+        (
+            command::CLAIM_CREATE,
+            claim(&a, json!("private")),
+            "invalid_request",
+        ),
+        (command::CLAIM_CREATE, claim(&a, json!("secret")), "secret"),
+        // what was merged into it does not make a concept stricter
+        (command::CLAIM_CREATE, claim(&c, Value::Null), "private"),
+        (
+            command::RELATION_CREATE,
+            link("depends_on", json!("private")),
+            "invalid_request",
+        ),
+        (
+            command::RELATION_CREATE,
+            link("depends_on", Value::Null),
+            "local_only",
+        ),
+    ] {
+        assert_eq!(class(cmd, params.clone()), expected, "{cmd} {params}");
+    }
+    // a correction of an older relation takes the class of what it is now
+    // about; the older one never changes
+    let params = json!({"relation_id": before, "strength_permille": 5});
+    let new = w.done(command::RELATION_CORRECT, params)["relation_id"].clone();
+    let shown = |id: &Value| {
+        let r = w.read(command::RELATION_SHOW, json!({"relation_id": id}));
+        r["relation"]["privacy_class"].clone()
+    };
+    assert_eq!(
+        (shown(&before), shown(&new)),
+        (json!("normal"), json!("local_only"))
+    );
+    // and once the merge is undone, only the concept itself counts
+    w.done(command::CONCEPT_UNMERGE, json!({"concept_id": a}));
+    assert_eq!(
+        class(command::CLAIM_CREATE, claim(&a, Value::Null)),
+        "normal"
+    );
+    w.clean();
+}
+
+/// A concept that is no longer in use keeps all it has, says so wherever it
+/// is shown, and comes back when it is accepted.
+#[test]
+fn a_deprecated_concept_keeps_everything_and_can_come_back() {
+    let w = world();
+    let (a, b) = (w.concept("a"), w.concept("b"));
+    let claim = w.claim("x", &[&a]);
+    let link = w.relation("uses", &a, &b);
+    let of = |id: &Value| json!({"concept_id": id});
+    let done = w.done(command::CONCEPT_DEPRECATE, of(&a));
+    assert_eq!(done["status"], "deprecated");
+    assert_eq!(done["concept_id"], a);
+    let status = |id: &Value| w.read(command::CONCEPT_SHOW, of(id))["concept"]["status"].clone();
+    assert_eq!(
+        (status(&a), status(&b)),
+        (json!("deprecated"), json!("accepted"))
+    );
+    let found = w.read(command::CONCEPT_FIND, json!({"text": "a"}));
+    assert_eq!(names(&found, "concepts", "status"), ["deprecated"]);
+    let claims = w.read(command::CLAIM_LIST, of(&a));
+    assert_eq!(names(&claims, "claims", "id"), [claim.as_str().unwrap()]);
+    let links = w.read(command::RELATION_LIST, json!({"of": a}));
+    assert_eq!(names(&links, "relations", "id"), [link.as_str().unwrap()]);
+
+    // only once; not while it is merged; and a merge remembers it
+    let refused = |id: &Value| code(&w.write(command::CONCEPT_DEPRECATE, of(id)));
+    assert_eq!(refused(&a), "invalid_state");
+    w.done(command::CONCEPT_MERGE, json!({"from": a, "into": b}));
+    assert_eq!(refused(&a), "invalid_state");
+    assert_eq!(
+        code(&w.write(command::CONCEPT_ACCEPT, of(&a))),
+        "invalid_state"
+    );
+    w.done(command::CONCEPT_UNMERGE, of(&a));
+    assert_eq!(status(&a), "deprecated");
+    assert_eq!(
+        w.done(command::CONCEPT_ACCEPT, of(&a))["status"],
+        "accepted"
+    );
+
+    // a candidate that will not be needed after all
+    let c = w.done(
+        command::CONCEPT_CREATE,
+        json!({"label": "c", "candidate": true}),
+    );
+    w.done(command::CONCEPT_DEPRECATE, of(&c["concept_id"]));
+    assert_eq!(status(&c["concept_id"]), "deprecated");
+    let nobody = ConceptId::generate(&SystemIdSource::new()).unwrap();
+    assert_eq!(refused(&json!(nobody)), "not_found");
+    w.clean();
+}
+
 /// Every row has a deletion unit, and no two share one.
 #[test]
 fn every_row_can_be_forgotten_on_its_own() {
@@ -919,15 +1043,17 @@ fn lifecycle(send: &mut dyn FnMut(Request) -> Value) {
         command::CLAIM_SUPERSEDE,
         json!({"old_claim_id": x, "new_claim_id": y}),
     );
+    go(command::CONCEPT_DEPRECATE, json!({"concept_id": a}));
     // y stays while the concept is not all it is about; x holds again
     go(command::CONCEPT_FORGET, json!({"concept_id": a}));
     go(command::CLAIM_FORGET, json!({"claim_id": y}));
 }
 
-const WRITES: [&str; 13] = [
+const WRITES: [&str; 14] = [
     command::SPACE_CREATE,
     command::CONCEPT_CREATE,
     command::CONCEPT_ACCEPT,
+    command::CONCEPT_DEPRECATE,
     command::CONCEPT_ALIAS,
     command::CONCEPT_MERGE,
     command::CONCEPT_UNMERGE,
@@ -1041,7 +1167,7 @@ proptest! {
             let cmd = WRITES[op.kind];
             let params = (|| Some(match cmd {
                 command::CONCEPT_CREATE => json!({"label": format!("c{}", op.a), "candidate": op.b % 2 == 0}),
-                command::CONCEPT_ACCEPT | command::CONCEPT_UNMERGE | command::CONCEPT_FORGET => json!({"concept_id": pick("concept_id", op.a)?}),
+                command::CONCEPT_ACCEPT | command::CONCEPT_DEPRECATE | command::CONCEPT_UNMERGE | command::CONCEPT_FORGET => json!({"concept_id": pick("concept_id", op.a)?}),
                 command::CONCEPT_ALIAS => json!({"concept_id": pick("concept_id", op.a)?, "alias": format!("n{}", op.b)}),
                 command::CONCEPT_MERGE => json!({"from": pick("concept_id", op.a)?, "into": pick("concept_id", op.b)?}),
                 command::CLAIM_FORGET => json!({"claim_id": pick("claim_id", op.a)?}),
@@ -1284,7 +1410,8 @@ fn tampered_after(life: fn(&World), sql: &str) -> (World, Vec<String>) {
 }
 
 /// Two concepts, one an alias richer and one merged; two claims, one
-/// superseded; one rejected relation, and one corrected.
+/// superseded; one rejected relation, and one corrected; and a concept no
+/// longer in use.
 fn lifecycle_in(w: &World) {
     let (a, b) = (w.concept("a"), w.concept("b"));
     w.done(
@@ -1307,6 +1434,8 @@ fn lifecycle_in(w: &World) {
         command::CLAIM_SUPERSEDE,
         json!({"old_claim_id": x, "new_claim_id": y}),
     );
+    let c = w.concept("c");
+    w.done(command::CONCEPT_DEPRECATE, json!({"concept_id": c}));
 }
 
 /// Each way a stored row can drift from its events is found, and stops
@@ -1333,6 +1462,10 @@ fn the_replay_finds_every_kind_of_drift() {
         ),
         (
             "UPDATE concept SET status = 'candidate' WHERE status = 'accepted'",
+            "in: status",
+        ),
+        (
+            "UPDATE concept SET status = 'accepted' WHERE status = 'deprecated'",
             "in: status",
         ),
         ("DELETE FROM concept_alias", "in: aliases"),
@@ -1447,6 +1580,7 @@ fn the_replay_finds_events_that_cannot_have_happened() {
     };
     let accepted = the("concept", "concept_id", "accepted");
     let merged = the("concept", "concept_id", "merged");
+    let retired = the("concept", "concept_id", "deprecated");
     let old = the("claim", "claim_id", "superseded");
     let live = the("claim", "claim_id", "active");
     let link = "(SELECT json_array(rel_id) FROM rel WHERE rel_type = 'contradicts')".to_owned();
@@ -1462,6 +1596,9 @@ fn the_replay_finds_events_that_cannot_have_happened() {
     for (kind, subjects, metadata) in [
         ("concept.accepted", &accepted, "{}"),
         ("concept.accepted", &ghost, "{}"),
+        ("concept.accepted", &merged, "{}"),
+        ("concept.deprecated", &merged, "{}"),
+        ("concept.deprecated", &retired, "{}"),
         ("concept.alias_added", &merged, "{}"),
         ("concept.merged", &merged, "{}"),
         // names no concept to merge into

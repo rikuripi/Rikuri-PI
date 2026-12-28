@@ -1281,6 +1281,108 @@ fn a_relation_is_at_least_as_private_as_its_endpoints() {
     assert!(matches!(r, Err(KnowledgeError::Invalid(_))), "{r:?}");
 }
 
+/// What is written about a merged concept is as private as every concept on
+/// the way to the one that stands for it now, whoever writes it.
+#[test]
+fn a_row_about_a_merged_concept_is_as_private_as_what_it_leads_to() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let made = |label, class| {
+        let mut n = new_concept(w.space_a, label, w.a);
+        n.privacy_class = class;
+        w.store
+            .write(|tx| rikuri_knowledge::create_concept(tx, &sa, &w.ids, now(), &n))
+            .unwrap()
+            .id
+    };
+    let first = made("first", PrivacyClass::Normal);
+    let middle = made("middle", PrivacyClass::LocalOnly);
+    let last = made("last", PrivacyClass::Private);
+    let about = made("about", PrivacyClass::Normal);
+    for (from, into) in [(first, middle), (middle, last)] {
+        w.store
+            .write(|tx| rikuri_knowledge::merge_concepts(tx, &sa, from, into))
+            .unwrap();
+    }
+    let class = |scope: &SpaceScope, id| {
+        w.store
+            .read(|tx| rikuri_knowledge::class_about(tx, scope, id))
+            .unwrap()
+    };
+    assert_eq!(class(&sa, first), Some(PrivacyClass::LocalOnly));
+    assert_eq!(class(&sa, last), Some(PrivacyClass::Private));
+    assert_eq!(class(&sb, first), None, "nothing of another space");
+
+    let subjects = [first];
+    let say = |class| {
+        w.store.write(|tx| {
+            let mut n = new_claim(w.space_a, "t", &subjects, w.a);
+            n.privacy_class = class;
+            rikuri_knowledge::create_claim(tx, &sa, &w.ids, now(), &n)
+        })
+    };
+    let refused = say(PrivacyClass::Private).unwrap_err().to_string();
+    assert!(
+        refused.contains("a local_only concept cannot be private"),
+        "{refused}"
+    );
+    say(PrivacyClass::LocalOnly).unwrap();
+
+    let mut link = new_rel(
+        w.space_a,
+        RelationType::Uses,
+        Node::Concept(about),
+        Node::Concept(first),
+        RelationOrigin::Derived,
+        w.a,
+    );
+    link.derived_by = Some("x");
+    let rebuild = |link: &NewRelation<'_>| {
+        w.store.write(|tx| {
+            let all = std::slice::from_ref(link);
+            rikuri_knowledge::regenerate_derived(tx, &sa, &w.ids, now(), w.space_a, "x", all)
+        })
+    };
+    link.privacy_class = PrivacyClass::Private;
+    assert!(matches!(rebuild(&link), Err(KnowledgeError::Invalid(_))));
+    link.privacy_class = PrivacyClass::LocalOnly;
+    assert_eq!(rebuild(&link).unwrap().inserted, 1);
+}
+
+#[test]
+fn only_a_concept_in_use_is_deprecated_and_accepting_it_undoes_that() {
+    let w = world().unwrap();
+    let (sa, sb) = (scope_of(&w, w.a), scope_of(&w, w.b));
+    let made = concept(&w, &sa, w.space_a, "X", w.a);
+    let into = concept(&w, &sa, w.space_a, "Y", w.a);
+    let retire = |scope: &SpaceScope| {
+        w.store
+            .write(|tx| rikuri_knowledge::deprecate_concept(tx, scope, made.id))
+    };
+    let accept = || {
+        w.store
+            .write(|tx| rikuri_knowledge::accept_concept(tx, &sa, made.id))
+    };
+    assert!(is_not_found(retire(&sb)));
+    let gone = retire(&sa).unwrap();
+    let expected = rikuri_knowledge::Concept {
+        status: ConceptStatus::Deprecated,
+        ..made.clone()
+    };
+    assert_eq!(gone, expected);
+    let stored = w
+        .store
+        .read(|tx| rikuri_knowledge::get_concept(tx, &sa, made.id));
+    assert_eq!(stored.unwrap(), Some(expected));
+    assert!(matches!(retire(&sa), Err(KnowledgeError::Conflict(_))));
+    assert_eq!(accept().unwrap(), made);
+    assert!(matches!(accept(), Err(KnowledgeError::Conflict(_))));
+    w.store
+        .write(|tx| rikuri_knowledge::merge_concepts(tx, &sa, made.id, into.id))
+        .unwrap();
+    assert!(matches!(retire(&sa), Err(KnowledgeError::Conflict(_))));
+}
+
 // ------------------------------------------------ T01.18 regeneration
 
 fn derived(w: &World, kind: RelationType, from: ClaimId, to: ClaimId) -> NewRelation<'static> {
