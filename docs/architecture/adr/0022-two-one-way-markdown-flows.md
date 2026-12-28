@@ -1,6 +1,6 @@
 # ADR-0022: Two one-way Markdown flows
 
-Status: Accepted by the owner 2026-12-28, by merging [PR 142](https://github.com/rikuripi/Rikuri-PI/pull/142), section 4 included, which is a new rule and not built yet. Proposed the same day on those terms.
+Status: Accepted by the owner 2026-12-28, by merging [PR 142](https://github.com/rikuripi/Rikuri-PI/pull/142), section 4 included, which was a new rule and is built since the same day. Proposed the same day on those terms.
 Date: 2026-12-28
 Owners: Henry Chen (product owner, accepts); Stage 01 implementer
 Related requirements/tests: Stage Plan S01.05, S01.08, S01.12, T01.09, T01.13, T01.16; Architecture §20.3, §20.3.1; PRD KNOW-005, KNOW-011; Test Strategy §6.3; [ADR 0014](0014-backup-restore-and-lasting-forgetting.md), [ADR 0020](0020-content-encryption-and-crypto-shredding.md), [ADR 0021](0021-import-identity-and-repeated-imports.md) §7
@@ -60,16 +60,18 @@ It is like a mailbox and a noticeboard. Letters go in through the mailbox, and n
 - **After a forget the pages about it go.** One the owner changed stays, since Rikuri does not delete what somebody typed. The answer then names it and does not say `erased`.
 - Comparing an edit with its page, and turning it into a note or a proposed change, is product Stage 2. A change is then a new, reviewed revision, never a synchronisation.
 
-### 4. What went out does not come in (new, not built)
+### 4. What went out does not come in
 
 **A page that Rikuri generated is not a source.** An import should refuse it and say which file it is.
 
-Today nothing prevents it. Tried on December 28, 2026 with the built programs: `rikuri import markdown HOME/knowledge/projection` took each page, the index too, as a note of the owner's. Then:
+Before this rule nothing prevented it. Tried on December 28, 2026 with the built programs: `rikuri import markdown HOME/knowledge/projection` took each page, the index too, as a note of the owner's. Then:
 
 - The note behind a page was forgotten. The answer said `erased: true`, which was true of the note and its page, but its words were still found by search and stood on a new page, in the imported copy.
 - What Rikuri wrote looks like evidence from outside. A claim could come to rest on its own page.
 
-This takes a deliberate or mistaken import of that folder, or a page copied into the vault. The rule is to be built as a task of its own, with a failing test first. How a page is recognised is for that task; a page the owner copied and then rewrote is the hard case, and must not cost them their note. Until then the README of `rikuri-projection` names the gap.
+This takes a deliberate or mistaken import of that folder, or a page copied into the vault. The rule is to be built as a task of its own, with a failing test first. How a page is recognised is for that task; a page the owner copied and then rewrote is the hard case, and must not cost them their note.
+
+**Built 2026-12-28** ([Build Record](../../build-records/2026-12-28-s01-12-refuse-generated-pages.md)). A page is told by the `generator` property that Rikuri writes on each. One such page refuses the whole import, like a note that is not text: nothing is stored, and the client names the file. The file stays where it is. Someone who made a page a note of their own takes that line out, and it is imported. A page whose properties were taken off, or words copied from one, are not recognised.
 
 Not chosen: leaving it as a known limit, as the Build Records of S01.08 did ("if seen in use"). The loop defeats a forget without a word about it, and that is not noticed in use.
 
@@ -105,11 +107,12 @@ None. Both flows are in use with the schemas they were merged with.
 | `secret` stays out | `what_is_secret_is_left_out_and_the_page_says_so`, `a_secret_or_forgotten_source_has_no_page` |
 | An edit is kept first, or its page stays | `an_edit_is_kept_before_its_page_is_replaced`, `an_edit_that_cannot_be_kept_stays_where_it_is`, `an_editor_that_saves_at_any_step_is_not_overwritten`, `a_lost_or_damaged_manifest_makes_conflicts_not_losses` |
 | A forget reaches pages and kept edits | `a_forgotten_chat_is_gone_everywhere`, `a_changed_page_of_a_forgotten_chat_stays_and_is_named` |
+| A generated page is not a note (section 4) | `a_generated_page_is_refused_and_a_note_about_one_is_not`, `a_generated_page_does_not_come_back_as_a_note` |
 | Kept edits come back in a restore, forgotten ones do not | `everything_comes_back`, `what_was_forgotten_stays_forgotten` |
 
-Not yet proven: how the pages look and behave in Obsidian itself, a real vault, and section 4.
+Not yet proven: how the pages look and behave in Obsidian itself, and a real vault.
 
 ## Follow-up tests
 
-- Section 4: a generated page, the index, and a page copied into a vault are refused by name; a note that only quotes a page is not.
+- Section 4: a generated page, the index, and a page copied into a vault are refused by name; a note that only quotes a page is not. Done 2026-12-28.
 - T01.16 stays open in the Stage Plan. Its cases have tests above; closing it is a check of its own against Test Strategy §6.3.
