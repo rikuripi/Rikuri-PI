@@ -8,6 +8,8 @@ Version 1.2 | September 25, 2026 | Collaborative Intelligence North Star
 
 > *“Models are replaceable. Your Personal Intelligence is not.”*
 
+Rikuri Pi is a personal intelligence layer. Organize the interface around what the person wants to accomplish. Let them get a simple answer and leave, or choose to follow a question across projects and disciplines within their permissions.
+
 A user may lose or replace a device without losing the accumulated knowledge, context, projects, skills, and continuity of their digital life.
 
 | **Product**  | Rikuri Pi                                                            |
@@ -422,6 +424,10 @@ Most proactive work should collapse into a digest or morning brief. A subagent s
 The default Home screen should remain intentionally sparse: a centered or prominent text/voice conversation box plus a small horizontal row of named capability icons. The initial row should favor a small number of obvious entry points such as **Agent, Code, Research, Browser, Projects, and More**. Additional shortcuts may be pinned later based on user choice or repeated use. The icons are shortcuts into Rikuri capabilities and workspace templates, not separate silos of state.
 
 A user should be able to ignore the icons entirely and accomplish the same supported work through natural language. Conversely, common actions that can be done by clicking should also be expressible through text or voice where practical.
+
+Start with the outcome the person describes. Keep a single action accessible from Home or Quick Assist. Offer a workspace when the person needs to compare, create or supervise. If a device cannot finish the task, preserve the corrected goal and last verified step. Distinguish what Rikuri verified, what the person reported and what remains unknown.
+
+For example, someone who asks to inspect an installation should not need to know which settings panel owns it. If the device only allows guided steps, explain where to look. Opening the panel proves neither inspection nor removal.
 
 ## 7.9 Rikuri Workspace: spatial workbench
 
