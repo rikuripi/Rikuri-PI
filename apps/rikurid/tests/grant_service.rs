@@ -5,7 +5,7 @@
 //!
 //! What it takes to compare every answer Rikuri gives also proves two things
 //! about the whole service, at the end: another person's space changes none
-//! (T01.17), nor does building everything derived again (T01.18).
+//! (T01.17) but the two views of the whole machine, nor does building everything derived again (T01.18).
 #![cfg(unix)]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -951,7 +951,7 @@ fn the_replay_finds_what_does_not_add_up() {
 
 /// T01.17: beside another person's space with the same names and words in it,
 /// every answer, count, citation, search and page is what it is without that
-/// space, also as things are forgotten.
+/// space, also as things are forgotten. All but `WHOLE_MACHINE`, below.
 #[test]
 fn another_persons_space_changes_no_answer() {
     let run = |w: World| {
@@ -985,6 +985,36 @@ fn another_persons_space_changes_no_answer() {
     for (a, b) in alone.iter().zip(&beside) {
         assert_eq!(a, b);
     }
+}
+
+/// The exception to T01.17: `ledger.tail` and `system.health` are about the
+/// whole machine, not a space. They tell the owner of the machine that there
+/// is more in it than theirs, by IDs and counts, and never in anybody's words.
+/// Whoever gives them a scope changes this test.
+#[test]
+fn the_two_views_of_the_whole_machine_hold_no_words() {
+    const WHOLE_MACHINE: [&str; 2] = [command::LEDGER_TAIL, command::SYSTEM_HEALTH];
+    let (w, t) = beside_a_neighbour();
+    let [ledger, health] = WHOLE_MACHINE.map(|cmd| ok(w.read(cmd, json!({}))).to_string());
+    assert!(ledger.contains(t.relation.as_str().unwrap()), "{ledger}");
+    assert!(health.contains("stored item(s)"), "{health}");
+    assert!(!health.contains(" 0 stored item(s)"), "{health}");
+    for words in [
+        "\"Tea\"",
+        "Wine",
+        "Tea is",
+        "On tea",
+        "What of",
+        "tea words",
+        "a tea clock",
+        "tea.pdf",
+        "theirs",
+        "mine",
+    ] {
+        assert!(!ledger.contains(words), "{words}: {ledger}");
+        assert!(!health.contains(words), "{words}: {health}");
+    }
+    w.clean();
 }
 
 /// T01.17: naming what is in another person's space gets, from every command

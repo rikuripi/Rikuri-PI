@@ -446,7 +446,8 @@ fn held(
     Ok(Held { gone, edits: held })
 }
 
-/// The chats, notes, concepts and claims of the scope that were forgotten.
+/// The chats and notes of the scope that were forgotten, and every concept and
+/// claim that was: an ID that is not the owner's is in none of their pages.
 fn forgotten(tx: &Tx<'_>, scope: &SpaceScope) -> Result<BTreeSet<AnyId>, Fail> {
     let all = sources::list_sources(tx, scope, None, u32::MAX)?;
     let gone = all.iter().filter(|s| s.forgotten_at.is_some());
