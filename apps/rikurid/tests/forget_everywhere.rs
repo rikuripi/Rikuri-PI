@@ -184,14 +184,22 @@ mod support {
             format!("everywhere-{:06}", self.n.get())
         }
         pub fn write(&self, cmd: &str, params: Value) -> Value {
-            let texts = params.as_object().unwrap().values();
-            let texts = texts
-                .filter_map(Value::as_str)
-                .filter(|t| t.contains("canary"));
-            let mut hashes: Vec<_> = texts.map(|t| blake3::hash(t.as_bytes())).collect();
-            if !hashes.is_empty() {
-                let whole = rikuri_ledger::request_hash(cmd, &params);
-                hashes.push(blake3::Hash::from_hex(whole).unwrap());
+            let words = params.as_object().unwrap().iter();
+            let words = words.filter(|(_, v)| v.as_str().is_some_and(|t| t.contains("canary")));
+            // a hash of the request guesses the words it was taken with
+            let mut asked = vec![params.clone()];
+            let mut hashes = vec![];
+            for (name, text) in words {
+                hashes.push(blake3::hash(text.as_str().unwrap().as_bytes()));
+                for mut less in asked.clone() {
+                    less.as_object_mut().unwrap().remove(name);
+                    asked.push(less);
+                }
+            }
+            asked.pop(); // without any of them
+            for params in &asked {
+                let hash = rikuri_ledger::request_hash(cmd, params);
+                hashes.push(blake3::Hash::from_hex(hash).unwrap());
             }
             self.guesses(hashes);
             let req = Request::new(cmd, params).with_idempotency_key(&self.key());
@@ -374,9 +382,20 @@ mod support {
                 assert!(says, "{name}: {row}");
             }
         }
-        pub fn assert_healthy(&self) {
+        fn components(&self) -> Vec<Value> {
             let health = self.ask(command::SYSTEM_HEALTH, json!({}));
-            for c in health["components"].as_array().unwrap() {
+            health["components"].as_array().unwrap().clone()
+        }
+        /// How many things the index had at the last search. That it has none
+        /// of something forgotten before the next one, only a test inside
+        /// `rikurid` can see (`src/kernel/search.rs`).
+        pub fn indexed(&self) -> u64 {
+            let all = self.components();
+            let search = all.iter().find(|c| c["component"] == "search");
+            search.unwrap()["work_completed"].as_u64().unwrap()
+        }
+        pub fn assert_healthy(&self) {
+            for c in self.components() {
                 // nobody made a backup here
                 let fine = c["state"] == "healthy" || c["component"] == "backup";
                 assert!(fine, "{c}");
@@ -696,9 +715,14 @@ fn what_is_forgotten_is_gone_from_everywhere_and_the_rest_stays() {
     while let Some(thing) = left.pop() {
         let name = thing.name;
         let (cmd, params) = &thing.forget;
+        let indexed = w.indexed();
         let said = w.write(cmd, params.clone());
         assert_eq!(said["erased"], true, "{name}: {said}");
         w.assert_gone(&thing);
+        let searched = |by: &BTreeSet<_>| by.contains(command::SEARCH_RUN);
+        if thing.words.iter().any(|(_, by)| searched(by)) {
+            assert!(w.indexed() < indexed, "{name} is still in the index");
+        }
         w.assert_there(&left);
         gone.push(thing);
     }

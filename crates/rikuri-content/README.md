@@ -93,7 +93,7 @@ Operations run in the store's transactions, so failures of the disk, keys, rando
 - [x] the spare key — `apps/rikurid/tests/spare_key.rs`, through the real program
 - [x] through `rikurid`, with crash points and kill -9 — `apps/rikurid/tests/content_service.rs`, `apps/rikurid/tests/crash_matrix.rs`
 - [x] T01.10 — `apps/rikurid/tests/backup_service.rs`
-- [ ] T01.09 — its parts are tested in `rikurid`; ticked with the stage's demo
+- [x] T01.09, every kind of thing and every place — `apps/rikurid/tests/forget_everywhere.rs`
 
 ## Documentation / help entry points
 

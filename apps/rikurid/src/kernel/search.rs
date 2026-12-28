@@ -281,5 +281,26 @@ mod tests {
         let unit = json!({"deletion_unit_id": put["deletion_unit_id"]});
         run(command::CONTENT_FORGET, unit);
         assert_eq!(items(), 0);
+        for (made, forget, params, id) in [
+            (
+                command::CONCEPT_CREATE,
+                command::CONCEPT_FORGET,
+                json!({"label": "zeppelin"}),
+                "concept_id",
+            ),
+            (
+                command::CLAIM_CREATE,
+                command::CLAIM_FORGET,
+                json!({"text": "A zeppelin.", "claim_type": "fact"}),
+                "claim_id",
+            ),
+        ] {
+            let made = run(made, params);
+            run(command::SEARCH_RUN, json!({"query": "zeppelin"}));
+            assert_eq!(items(), 1);
+            run(forget, json!({ id: made[id] }));
+            let left = kernel.search.with_index(|i| i.status());
+            assert_eq!(left.map_or(0, |s| s.items), 0);
+        }
     }
 }

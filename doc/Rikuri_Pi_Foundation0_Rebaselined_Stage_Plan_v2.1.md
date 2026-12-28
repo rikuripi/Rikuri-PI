@@ -131,7 +131,7 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 
 **Build**
 
-- [ ] S01.01 `rikuri-content`: encrypted blobs, per-deletion-unit DEK, key registry, materialize/forget lifecycle
+- [x] S01.01 `rikuri-content`: encrypted blobs, per-deletion-unit DEK, key registry, materialize/forget lifecycle. December 28, 2026 note: built since December 23; closed by T01.09 ([Build Record](../docs/build-records/2026-12-28-s01-01-forget-everywhere.md))
 - [x] S01.02 Canonical object families: project, source, source\_version, conversation, message, source\_span, idea, artifact, relation, version, tombstone. December 26, 2026 note: a `relation` can now join a claim or concept to a source or a passage of one ([Build Record](../docs/build-records/2026-12-26-s01-02-evidence-links.md)). December 27, 2026 note: an `idea` can be captured, marked with a state, listed, found and forgotten ([Build Record](../docs/build-records/2026-12-27-s01-02-ideas.md)); `idea.attach` and the Inbox stay in S05.03. An `artifact`, a finished file kept as an encrypted copy, can be saved, listed, found by name, copied back out and forgotten ([Build Record](../docs/build-records/2026-12-27-s01-02-artifacts.md)); it was the last open part
 - [x] S01.03 Importer contract: source → validated candidates + provenance + hashes; parser cannot write canonical DB; all-or-nothing transaction
 - [x] S01.04 ChatGPT importer (minimum + representative + changed-schema fixtures)
@@ -168,7 +168,7 @@ Each receipt says **Pass, Fail, or Not yet proven**, names the exact test/probe 
 - [ ] T01.06 Search → provenance → open original source span works for every corpus question
 - [ ] T01.07 Retrieval corpus baseline hit rate recorded and CI-gated as a no-regression floor
 - [ ] T01.08 Delete all derived indexes → rebuild → corpus passes identically; canonical state unchanged (property)
-- [ ] T01.09 Forget one object → plaintext cannot materialize; absent from projection, index, search; tombstone remains
+- [x] T01.09 Forget one object → plaintext cannot materialize; absent from projection, index, search; tombstone remains. December 28, 2026 note: for every kind of thing that can be forgotten. A kept edit of another page that has the words stays, is named in the answer, and can be forgotten too ([Build Record](../docs/build-records/2026-12-28-s01-01-forget-everywhere.md))
 - [x] T01.10 Sequence: create → backup A → forget X → purge → backup B → wipe → restore B → X cannot materialize. Also restore the *pre-forget* managed backup A with the current revocation record → X cannot materialize. Restore A without a trustworthy revocation record → safe refusal/quarantine, never silent resurrection (**F6**).
 - [ ] T01.11 Restore onto clean Ubuntu environment from docs alone; `restore --verify` passes integrity manifest
 - [x] T01.12 One real schema migration through backup → upgrade → restore. December 26, 2026 note: knowledge 3 → 4 and sources 1 → 2, with the programs before and after ([Build Record](../docs/build-records/2026-12-26-s01-02-evidence-links.md) §4)
