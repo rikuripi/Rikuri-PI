@@ -70,7 +70,7 @@ Architecture §39; ADR 0014; [ADR 0020](../../docs/architecture/adr/0020-content
 ## Required tests
 
 - [x] format, damage, trust, a failure at every step, tables — `tests/backup_folder.rs`
-- [x] through the real program, T01.10, E3's random orders — `apps/rikurid/tests/backup_service.rs`; SIGKILL at every step, T01.14 — `apps/rikurid/tests/crash_matrix.rs`
+- [x] through the real program, T01.10, E3's random orders — `apps/rikurid/tests/backup_service.rs`, `apps/rikurid/tests/backup_service/orders.rs`; SIGKILL at every step, T01.14 — `apps/rikurid/tests/crash_matrix.rs`
 - [x] T01.12, a real migration through backup, upgrade and restore — once by hand with the programs before and after it ([Build Record](../../docs/build-records/2026-12-26-s01-02-evidence-links.md) §4)
 
 ## Documentation / help entry points
