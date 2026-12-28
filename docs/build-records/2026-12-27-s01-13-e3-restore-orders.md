@@ -83,11 +83,16 @@ It ran the full gate (15 steps, pass) and found no defect in Rikuri.
 | I1. The new test failed on macOS: it compared a path with the resolved one that `rikurid` prints | The test resolves it too. Red on the Mac, and on Linux with a temporary folder behind a link; green on both after |
 | I2. "No backup whose list was whole was refused" was false: after a restore without a list some are, by design, and the test excused every refusal from then on | The test compares the gaps and excuses only what ADR 0014 §2 names. The sentences here and in the Stage Plan are corrected |
 
-- **Nits, corrected:** the times a restore prints are now checked, a dropped check is back (§3), and any failure of the runner itself fails the test. The gap defect it saw missed is now noticed.
+- **Nits, corrected:** the times a restore prints are now checked, to the minute, a dropped check is back (§3), and any failure of the runner itself fails the test. The gap defect it saw missed is now noticed.
 - **After it, at `252de46`:** full gate on Ubuntu and the macOS tests, both green ([run](https://github.com/rikuripi/Rikuri-PI/actions/runs/52210508045)).
 - [PR 138](https://github.com/rikuripi/Rikuri-PI/pull/138) was merged at that point, before the sentences in the documents were corrected. This record and the Stage Plan were put right in the pull request after it.
 
 **What this does not prove.** ADR 0014 §4 stands as the owner accepted it: a stick that was away when something was forgotten, and is all that is left, cannot know. A restore from it can bring the thing back; it says until when the stick was told, and to forget again what was forgotten later. That is announced, and not refused. Nor does this cover a power cut in the middle (T01.14 has SIGKILL), a real USB stick, or copies outside Rikuri's own restore (T01.15).
+
+### Independent verifier, round 2, corrections only, at `252de46` and `012a75a`: PASS
+
+- I1 and I2 are corrected; macOS and Ubuntu are green on `main` too ([run](https://github.com/rikuripi/Rikuri-PI/actions/runs/52211637879)).
+- **For the backlog:** an order runs within seconds, and times are printed to the minute. A restore that printed its own time instead of the time the stick was last told would pass this test. The program prints the right one. "The times are wrong" in the table is a defect in both kinds of times; with only the "last told" one wrong, the gate's orders pass and the long runs notice.
 
 ### Risk note: protected paths
 
@@ -110,3 +115,4 @@ It ran the full gate (15 steps, pass) and found no defect in Rikuri.
 | --- | --- | --- | --- |
 | Kills in the middle of a step, in random orders | Not done | The crash matrix kills at every step already, in fixed orders | If one is found that the matrix misses |
 | Revoked grants after a restore | Deferred | Nothing honors a grant yet | Before Stage 6 |
+| A fixed test, with a clock set minutes apart, that a restore prints the time the stick was last told and not its own | Backlog | A nit of review round 2; the program is right today | With the next change to what a restore says |
