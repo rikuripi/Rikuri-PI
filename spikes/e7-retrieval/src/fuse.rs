@@ -71,3 +71,30 @@ pub fn fuse() {
     }
     println!("among the first 10 by vectors and not by any word: {}; the other way round: {}", only.0, only.1);
 }
+
+/// How long the word search takes, as crates/rikuri-search has it: FTS5 in
+/// memory. Beyond 100,000 texts they come again.
+pub fn words(n: usize) {
+    use std::time::Instant;
+    let read = |name: &str| fs::read_to_string(format!("/work/data/{name}.tsv")).unwrap();
+    let (texts, asked) = (read("wiki"), read("wiki-queries"));
+    let start = Instant::now();
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE VIRTUAL TABLE t USING fts5(text, content='', tokenize = 'porter unicode61 remove_diacritics 2')").unwrap();
+    let tx = db.transaction().unwrap();
+    for (i, text) in texts.lines().cycle().take(n).enumerate() {
+        tx.prepare_cached("INSERT INTO t(rowid, text) VALUES (?1, ?2)").unwrap().execute(params![i as i64, text]).unwrap();
+    }
+    tx.commit().unwrap();
+    println!("== words, {n} texts: indexed in {:.1} s, peak memory {:.0} MB", start.elapsed().as_secs_f64(), crate::peak_memory());
+    for (name, with, most) in [("all of a sentence", " ", usize::MAX), ("any of a sentence", " OR ", usize::MAX), ("any of its first 5", " OR ", 5)] {
+        let mut find = db.prepare("SELECT rowid FROM t WHERE t MATCH ?1 ORDER BY bm25(t), rowid LIMIT 10").unwrap();
+        let times = asked.lines().take(300).map(|q| {
+            let quoted: Vec<String> = q.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(most).map(|w| format!("\"{w}\"")).collect();
+            let start = Instant::now();
+            find.query_map([quoted.join(with)], |r| r.get::<_, i64>(0)).unwrap().for_each(|r| assert!(r.is_ok()));
+            start.elapsed()
+        });
+        println!("{name}: {}", crate::percentiles(times.collect()));
+    }
+}

@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Plan for an owner-approved experiment (E7, Stage Plan S01.16). Not run.** Facts below marked "measured" were checked on 2026-12-09; everything else is a design choice |
+| Status | **Plan for an owner-approved experiment (E7, Stage Plan S01.16). E7a was run on 2026-12-28 ([Build Record](../../../docs/build-records/2026-12-28-s01-16-e7a-retrieval-backends.md)); E7b was not.** Facts below marked "measured" were checked on 2026-12-09; everything else is a design choice |
 | Date | 2026-12-09 |
 | Question | Which retrieval index backend, if any, meets the [ADR 0018](../../../docs/architecture/adr/0018-proposed-retrieval-index-boundary-and-backend-experiment.md) rules and scales to 1 million items? |
 | Time box | 5 working days (owner-approved 2026-12-09), split E7a / E7b below |

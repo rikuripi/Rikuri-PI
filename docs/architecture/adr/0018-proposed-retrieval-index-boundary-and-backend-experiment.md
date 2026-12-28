@@ -116,3 +116,12 @@ This ADR fixes where a vector index lives; the full-text index was left open. FT
 - A `forget` removes the unit's words from it before the command answers, so no file or backup that Rikuri makes can hold them. The operating system may still write memory to its swap space, as for any text Rikuri has open.
 
 The price is time and memory: the first search after a start reads every text. The [Build Record](../../build-records/2026-12-24-s01-07-full-text-search.md) has the measurements. If that becomes too slow, the alternatives are an encrypted index file, which needs a new dependency, or a file on a volume the owner has encrypted. Either replaces this section and changes no canonical data.
+
+## What E7a found (2026-12-28, S01.16)
+
+The part of the experiment that needs no real questions was run. **It chooses no backend.** Measurements and limits are in the [Build Record](../../build-records/2026-12-28-s01-16-e7a-retrieval-backends.md). For what this ADR said of the candidates from their documentation:
+
+- **sqlite-vec**, "latency grows with the corpus": confirmed. At 1 million vectors p95 was 521 ms as the package builds it, and 293 ms tuned. Forgetting leaves no bytes.
+- **LanceDB**, "older dataset versions may keep deleted vectors until cleanup": confirmed, and its own `optimize` does not remove them. A stricter purge does; it took 196 s at 1 million. It is fast: p95 6 ms. It does not pass this repository's dependency policy today.
+- **Neither encrypts its files** (rule 5).
+- Every backend must pass the suite in `crates/rikuri-search/tests/vector_contract/`.

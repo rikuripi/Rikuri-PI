@@ -5,6 +5,7 @@
 mod data;
 mod fuse;
 mod generations;
+#[cfg(feature = "lancedb")]
 mod lance;
 mod sqlite_vec;
 #[path = "../../../crates/rikuri-search/tests/vector_contract/mod.rs"]
@@ -26,6 +27,7 @@ const BATCH: usize = 10_000;
 fn open(backend: &str, dir: &Path) -> Result<Box<dyn VectorIndex>, VectorError> {
     Ok(match backend {
         "sqlite-vec" => Box::new(Generational::<sqlite_vec::SqliteVec>::open(dir)?),
+        #[cfg(feature = "lancedb")]
         "lancedb" => Box::new(Generational::<lance::Lance>::open(dir)?),
         other => panic!("no backend {other}"),
     })
@@ -44,6 +46,7 @@ fn main() {
         ["work", backend, dir, n, first] => work_until_killed(backend, Path::new(dir), n.parse().unwrap(), first.parse().unwrap()),
         ["rebuild", backend, name, n] => rebuild(backend, name, n.parse().unwrap()),
         ["fuse"] => fuse::fuse(),
+        ["words", n] => fuse::words(n.parse().unwrap()),
         _ => panic!("see README.md"),
     }
 }
