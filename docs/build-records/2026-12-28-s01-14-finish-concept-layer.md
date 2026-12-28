@@ -49,3 +49,49 @@ Red run at `c5d1ad0`: `another_persons_space_changes_no_answer` and `what_is_ano
 - `KNOWLEDGE` in the crash matrix: one more command, 64 cells for 60.
 - `WRITES`, the lifecycle, the drift cases and the property test of `knowledge_service.rs`, and the command-line comparison: the new command joins what they go through.
 - Three helper functions of `grant_service.rs` moved, unchanged, into its `support` module: Clippy allows `unwrap` only there.
+
+## 4. Verify
+
+I will know this works when a concept can be retired and taken back through the real program, a new statement about a merged concept is as private as what it leads to, and every answer is the same with and without another person's space in the store.
+
+| Case | Test |
+| --- | --- |
+| Deprecate and take back; only once; not while merged; a merge remembers it; claims and relations stay | `a_deprecated_concept_keeps_everything_and_can_come_back`, `only_a_concept_in_use_is_deprecated_and_accepting_it_undoes_that` |
+| Through the command line and in the process, the same answers | `knowledge_subcommands_give_the_same_envelopes` |
+| `kill -9` at every crash point, then one effect | `s01_14_kill_9_at_every_point_of_every_knowledge_write_then_one_effect` |
+| A planted defect in the plan, and events that cannot have happened | `kernel/knowledge_check_tests.rs`, `the_replay_finds_every_kind_of_drift`, `the_replay_finds_events_that_cannot_have_happened` |
+| The class of new claims, relations and corrections through two merges, and after undoing one | `what_is_new_is_as_private_as_what_a_merge_leads_to`, `a_row_about_a_merged_concept_is_as_private_as_what_it_leads_to` |
+| **T01.17.** With a second person's space full of the same names and words, every read, count, citation, search and page is as without it, also after three forgets | `another_persons_space_changes_no_answer` |
+| **T01.17.** Every command that takes an ID answers to the second person's IDs as to IDs that do not exist, and changes nothing | `what_is_another_persons_looks_like_nothing` |
+| **T01.17.** A limit larger than the scope, and the same name in both | `reads_never_cross_spaces_even_with_the_same_label_and_a_huge_limit` |
+| **T01.18.** Merge is reversible, redirects and deletes nothing | `merge_is_reversible_redirects_and_deletes_nothing`, `concepts_are_found_by_any_name_and_merges_are_reversible` |
+| **T01.18.** Regeneration keeps corrected and rejected rows, and changes no stored row (property) | `regeneration_keeps_human_decisions_and_never_reproposes_a_rejection`, `a_rebuild_never_changes_a_row_or_loses_a_decision` |
+| **T01.18.** A superseded claim stays readable with its period; both sides of a contradiction come back with their authors | `rikuri-knowledge`'s `knowledge_contract.rs`, with `opposing_views_come_back_from_both_sides_with_their_authors` |
+| **T01.18.** Pages thrown away and the search index lost, then both built again: no stored row and no answer changes | `building_everything_derived_again_changes_nothing` |
+
+- **Mutants** on the changed lines, at `82f22ca`, whole workspace: 54, of which 28 caught, 26 did not compile, none survived.
+- **Full gate:** first run at `6f7ad0d` **FAIL** at Clippy (`unwrap` in three test helpers); after the repair, at `b1bca30`: **PASS**, 15 steps. Only this record changed after that.
+
+### Risk note: protected paths
+
+- **ADR 0017:** a dated clarification of §3. No decision is changed or removed.
+- **Stage Plan:** T01.17 and T01.18 ticked, a note at S01.14, which stays open. No gate, order or criterion changes.
+- **Not touched:** the guard, its policy, CI, the quality scripts, `REVIEW.md` and `AGENTS.md`.
+
+## 5. Close Out
+
+- **Outcome:** as in §1.
+- **Safety:** no live node, no new package, no schema change, nothing sent anywhere.
+- **Limits used:** one repair cycle (Clippy).
+- **Status:** waiting for the owner's merge (high-risk).
+- **Next:** the owner's answer on subject tags closes S01.14 or adds a slice to it.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| Subject tags (`domain_ids`, the registry of domains) | With the owner | In ADR 0017 §3, never built and never recorded as open. Nothing reads them in Foundation-0 | The owner's answer |
+| Claims and relations that exist when their concept is merged into a stricter one | Known limit | They never change; the owner can forget one and write it again | If the owner wants a merge to say so |
+| A grant on a merged concept has the class of that concept only | Deferred | It names just that one, and nothing honors a grant | Before Stage 6 honors a grant |
+| Derived relations through the daemon | Deferred | There is no extractor yet | With the first extractor |
+| T01.08 with the retrieval corpus | Open | Needs the corpus of S01.09 | S01.09 |
