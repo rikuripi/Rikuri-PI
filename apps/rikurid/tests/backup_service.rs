@@ -1827,6 +1827,9 @@ fn follow(steps: Vec<Step>) -> Result<(), TestCaseError> {
                         for id in ids {
                             w.good(&["backup", "--drop", id]);
                         }
+                    } else {
+                        let said = String::from_utf8(out.stdout).unwrap();
+                        prop_assert!(said.contains("is no longer told"), "{}", said);
                     }
                 }
             }

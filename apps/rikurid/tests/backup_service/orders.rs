@@ -10,11 +10,14 @@
 //!    had it.
 //! 2. Once a stick's list names a thing, no restore from that stick gives it
 //!    back, unless the list itself was lost or replaced by an older one.
-//! 3. A forgotten thing that is back was announced: the restore named the time
-//!    it was forgotten as one it cannot vouch for.
+//! 3. A forgotten thing that is back was announced: the restore printed times
+//!    it cannot vouch for, and it was forgotten then. Where a list was lost,
+//!    now or before, a warning without times is enough.
 //! 4. A forget reaches every stick this home uses, or its answer names those
 //!    it did not reach.
-//! 5. A stick nobody tampered with is never refused.
+//! 5. A stick nobody tampered with is refused only if its list and the backup
+//!    are from before and after a restore that had no list, or from after two
+//!    of them; and then it always is (ADR 0014 §2, a home's gap).
 //! 6. What cannot be read is not found by a search, and its words are in no
 //!    file of the home, the generated pages included.
 //!
@@ -29,7 +32,7 @@ use std::io::Write;
 use proptest::test_runner::{RngSeed, TestCaseResult, TestError, TestRunner};
 use rikuri_backup::{Backup, BackupFolder, Forgotten};
 use rikuri_content::BackupKey;
-use rikuri_domain::{BackupFolderId, Clock};
+use rikuri_domain::{BackupFolderId, Clock, Timestamp};
 
 use super::*;
 
@@ -147,12 +150,16 @@ struct Diary<'a> {
     /// The sticks this home uses, by the name in their list, and where. A
     /// name stays when its list is lost, as it does in the home.
     used: BTreeMap<BackupFolderId, (usize, usize)>,
-    /// Some restore had to go on without a list.
-    insisted: bool,
 }
 
 fn now() -> i64 {
     SystemClock.now().millis()
+}
+
+/// A time as `rikurid` prints it.
+fn shown(t: Timestamp) -> String {
+    let t = rikuri_projection::time(t);
+    format!("{} {} UTC", &t[..10], &t[11..16])
 }
 
 fn no_step() -> std::io::Result<()> {
@@ -180,7 +187,6 @@ impl Diary<'_> {
             here: BTreeSet::new(),
             sticks: (0..PLACES).map(stick).collect(),
             used: BTreeMap::new(),
-            insisted: false,
         }
     }
 
@@ -399,7 +405,8 @@ impl Diary<'_> {
             }
         }
         for (p, count) in untold {
-            let path = place(&self.w, p);
+            // as Rikuri names it: on a Mac the temporary folder is behind a link
+            let path = place(&self.w, p).canonicalize().unwrap();
             let behind = said["backups_behind"].as_array();
             let named = behind.map_or(0, |b| b.iter().filter(|f| **f == json!(path)).count());
             prop_assert!(named >= count, "{} not told at {}: {}", count, p, said);
@@ -487,13 +494,15 @@ impl Diary<'_> {
         let trusted = out.status.success();
         prop_assert_eq!(tried.status.success(), trusted, "{:?} {:?}", tried, out);
         self.tally.borrow_mut().restores += 1;
+        let gap = Backup::open(&dir, &key).unwrap().manifest().gap;
+        let one_gap = list.as_ref().is_some_and(|l| l.gap == gap);
+        prop_assert!(one_gap || !trusted, "stick {} was trusted: {:?}", s, out);
         if !trusted {
             // rule 5
-            let excused = self.sticks[s].tampered || self.insisted;
+            let excused = self.sticks[s].tampered || !one_gap;
             prop_assert!(excused, "stick {} was refused: {:?}", s, out);
             prop_assert!(!self.w.home().exists());
             self.tally.borrow_mut().refused += 1;
-            self.insisted = true;
             let args = self.w.restore_args(&["--record-lost"], &dir, &spare);
             out = self.w.run(&args);
             prop_assert!(out.status.success(), "{:?}", out);
@@ -545,14 +554,13 @@ impl Diary<'_> {
                 self.tally.borrow_mut().announced += 1;
                 continue;
             };
-            let later = list.as_of.millis() <= from;
-            let between = |(a, b): &(_, _)| {
-                let (a, b): (&rikuri_domain::Timestamp, &rikuri_domain::Timestamp) = (a, b);
-                a.millis() <= from && to <= b.millis()
+            let told = format!("was last told what was forgotten at {}.", shown(list.as_of));
+            let between = |(a, b): &(Timestamp, Timestamp)| {
+                let line = format!("forgotten between {} and {} may", shown(*a), shown(*b));
+                a.millis() <= from && to <= b.millis() && said.contains(&line)
             };
-            let announced = later && said.contains("was last told what was forgotten at")
+            let announced = list.as_of.millis() <= from && said.contains(&told)
                 || list.unheard.iter().any(between)
-                    && said.matches("forgotten between").count() == list.unheard.len()
                 || list.gap.is_some() && said.contains("had no trustworthy record");
             prop_assert!(announced, "{} is back without a word: {}", n, said);
             self.tally.borrow_mut().announced += 1;
@@ -658,8 +666,10 @@ fn no_order_with_two_sticks_brings_something_back_unannounced() {
         let mut diary = Diary::new(&tally);
         steps.iter().try_for_each(|step| diary.follow(step))
     });
-    if let Err(TestError::Fail(why, steps)) = result {
-        panic!("{why}\nafter {steps:?}");
+    match result {
+        Ok(()) => {}
+        Err(TestError::Fail(why, steps)) => panic!("{why}\nafter {steps:?}"),
+        Err(e) => panic!("{e}"),
     }
     let t = tally.into_inner();
     writeln!(std::io::stderr(), "E3: {t:?}").unwrap();
