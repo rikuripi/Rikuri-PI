@@ -121,7 +121,7 @@ The price is time and memory: the first search after a start reads every text. T
 
 The part of the experiment that needs no real questions was run. **It chooses no backend.** Measurements and limits are in the [Build Record](../../build-records/2026-12-28-s01-16-e7a-retrieval-backends.md). For what this ADR said of the candidates from their documentation:
 
-- **sqlite-vec**, "latency grows with the corpus": confirmed. At 1 million vectors p95 was 521 ms as the package builds it, and 293 ms tuned. Forgetting leaves no bytes.
-- **LanceDB**, "older dataset versions may keep deleted vectors until cleanup": confirmed, and its own `optimize` does not remove them. A stricter purge does; it took 196 s at 1 million. It is fast: p95 6 ms. It does not pass this repository's dependency policy today.
+- **sqlite-vec**, "latency grows with the corpus": confirmed. At 1 million vectors p95 was 521 ms as the package builds it, and 293 ms tuned. Forgetting leaves no bytes with SQLite's `secure_delete` on; without it, IDs stay until `VACUUM`.
+- **LanceDB**, "older dataset versions may keep deleted vectors until cleanup": confirmed, and its own `optimize` does not remove them. A stricter purge does; it took 196 s at 1 million. It is fast: p95 6 ms at 1 million made-up vectors, with the files in the system's cache. It does not pass this repository's dependency policy today.
 - **Neither encrypts its files** (rule 5).
 - Every backend must pass the suite in `crates/rikuri-search/tests/vector_contract/`.

@@ -10,6 +10,9 @@
 //! index comes to the exact answer, nor rule 5 (encryption), 7 (where the
 //! folder is) and 9 (never sent): these are for whoever calls the index, and
 //! for the measurements of E7.
+//!
+//! Its largest index has 300 vectors. A backend that makes an approximate
+//! index only from some size on must also be run with that index forced on.
 
 use std::error::Error;
 use std::fs;
@@ -826,8 +829,8 @@ fn stale_says_so(open: Open<'_>) -> Check {
     Ok(())
 }
 
-/// With its files damaged or cut short, it gives an error or the right
-/// answer. It never gives a wrong or shorter one.
+/// With all its files overwritten or cut in half, it gives an error or the
+/// right answer, never a wrong or shorter one. Smaller damage is not tried.
 fn damage_is_seen(open: Open<'_>) -> Check {
     for (what, damage) in [
         ("overwritten", overwrite as fn(&Path) -> std::io::Result<()>),

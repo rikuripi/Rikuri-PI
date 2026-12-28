@@ -35,4 +35,4 @@ chmod -R a+rX "$E7_WORK/cargo"
 | `words N` | 2, for FTS5 in memory, the control |
 | `fuse` | 9: words, vectors and both, on SciFact |
 
-`BACKEND` is `sqlite-vec` or `lancedb`. Settings: `E7_LANCE_INDEX`, `E7_LANCE_PURGE`, `E7_PROBES`, `E7_REFINE`, `E7_SECURE_DELETE`, `E7_SQLITE_L2`; see where they are read. `N` of `kill sqlite-vec` must be under 3,900, since sqlite-vec gives at most 4,096 hits.
+`BACKEND` is `sqlite-vec` or `lancedb`. Settings: `E7_LANCE_INDEX`, `E7_LANCE_PURGE`, `E7_PROBES`, `E7_REFINE`, `E7_SECURE_DELETE`, `E7_SQLITE_L2`; see where they are read. `N` of `kill sqlite-vec` must be under 3,900, since sqlite-vec gives at most 4,096 hits, and `N` of `kill` a multiple of 500.
