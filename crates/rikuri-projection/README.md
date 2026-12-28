@@ -104,5 +104,5 @@ This file; rustdoc; the Build Records of [step 1](../../docs/build-records/2026-
 - If a build stops after moving a page away and an editor then saves the old page there again, the edit is kept with the page that was about to be written as its base.
 - An edit of over 32 MiB, or that is not text, is left in place and reported at each build until the owner moves it.
 - A bare web address in stored text stays clickable. It is not opened by itself.
-- An import refuses these pages ([ADR 0022](../../docs/architecture/adr/0022-two-one-way-markdown-flows.md) §4), which it tells by the `generator` property. A page without it, or words copied from one, would come in as the owner's, and forgetting the chat would not forget those.
+- An import refuses these pages ([ADR 0022](../../docs/architecture/adr/0022-two-one-way-markdown-flows.md) §4), which it tells by the `generator` property. A page without it or with it spelled another way, words copied from one, or a page given to `source capture`, would come in as the owner's, and forgetting the chat would not forget those.
 - Creating a page needs a file system with hard links; on one without them, nothing is written and the reason is given.

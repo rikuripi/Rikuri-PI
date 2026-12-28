@@ -80,5 +80,5 @@ This file; ADR 0021; rustdoc; the [Build Record](../../docs/build-records/2026-1
 
 - The whole export and its candidates are in memory at once, and are not wiped when dropped.
 - ChatGPT's format is known from public descriptions only. No real export has been read yet.
-- Links and properties (frontmatter) of a note are not parsed, but for that one property. They are in the stored note.
+- Links and properties (frontmatter) of a note are not parsed. The mark of a generated page is looked for as a line, `generator: rikuri-projection/`, so another spelling of it is missed, and a note that begins with a `---` rule and has such a line before the next one is refused. They are in the stored note.
 - A file of an export that the owner did not name is not missed: `export_manifest.json` is not read.

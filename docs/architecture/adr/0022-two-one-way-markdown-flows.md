@@ -71,7 +71,7 @@ Before this rule nothing prevented it. Tried on December 28, 2026 with the built
 
 This takes a deliberate or mistaken import of that folder, or a page copied into the vault. The rule is to be built as a task of its own, with a failing test first. How a page is recognised is for that task; a page the owner copied and then rewrote is the hard case, and must not cost them their note.
 
-**Built 2026-12-28** ([Build Record](../../build-records/2026-12-28-s01-12-refuse-generated-pages.md)). A page is told by the `generator` property that Rikuri writes on each. One such page refuses the whole import, like a note that is not text: nothing is stored, and the client names the file. The file stays where it is. Someone who made a page a note of their own takes that line out, and it is imported. A page whose properties were taken off, or words copied from one, are not recognised.
+**Built 2026-12-28** ([Build Record](../../build-records/2026-12-28-s01-12-refuse-generated-pages.md)). A page is told by the `generator` property that Rikuri writes on each. One such page refuses the whole import, like a note that is not text: nothing is stored, and the client names the file. The file stays where it is. Someone who made a page a note of their own takes that line out, and it is imported. What it does not recognise: a page whose properties were taken off or spelled in another way (such as `"generator":` in quotes), words copied from a page, and a page given to `rikuri source capture`, which takes one text by itself. A page imported before this rule stays until it is forgotten.
 
 Not chosen: leaving it as a known limit, as the Build Records of S01.08 did ("if seen in use"). The loop defeats a forget without a word about it, and that is not noticed in use.
 
@@ -85,7 +85,7 @@ Not chosen: leaving it as a known limit, as the Build Records of S01.08 did ("if
 
 ## Security / privacy impact
 
-High-risk subject: private text in plain files, and forgetting. This record changes no behaviour. The new exposure, the readable copy, was the owner's choice (section 2). Copies that a cloud service or another program makes of either folder are out of Rikuri's reach.
+High-risk subject: private text in plain files, and forgetting. This record changed no behaviour until section 4 was built, which only refuses. The new exposure, the readable copy, was the owner's choice (section 2). Copies that a cloud service or another program makes of either folder are out of Rikuri's reach.
 
 ## Data / migration impact
 
@@ -95,7 +95,7 @@ None. Both flows are in use with the schemas they were merged with.
 
 - Pages out: delete `HOME/knowledge/` and do not build. No record is lost, but changes typed there since the last build are, so build once first.
 - Notes in: do not import. What was imported can be forgotten, one source at a time.
-- Section 4: can be declined by striking it before the merge, or later by a dated clarification.
+- Section 4: revert the change that built it, with a dated clarification here.
 
 ## Evidence
 
