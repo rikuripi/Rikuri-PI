@@ -166,18 +166,19 @@ mod support {
                 daemon.wait().unwrap();
             }
         }
-        fn send(&self, req: &Request, payload: &[u8]) -> Option<Value> {
+        fn send(&self, req: &Request, payload: &[u8]) -> Result<Value, String> {
             let socket = server::socket_path(&self.home());
             let r = client::send_with(&socket, req, payload);
-            if let Some(e) = &r.error {
-                let refusals = ["not_found", "invalid_state"];
-                assert!(refusals.contains(&e.code.as_str()), "{req:?}: {e:?}");
-            }
-            r.result
+            let Some(e) = r.error else {
+                return Ok(r.result.unwrap());
+            };
+            let refusals = ["not_found", "invalid_state"];
+            assert!(refusals.contains(&e.code.as_str()), "{req:?}: {e:?}");
+            Err(format!("{e:?}"))
         }
         pub fn ask(&self, cmd: &str, params: Value) -> Value {
             let answer = self.send(&Request::new(cmd, params), &[]);
-            answer.unwrap_or_else(|| panic!("{cmd} was refused"))
+            answer.unwrap_or_else(|e| panic!("{cmd} was refused: {e}"))
         }
         fn key(&self) -> String {
             self.n.set(self.n.get() + 1);
@@ -277,9 +278,14 @@ mod support {
             for id in &ids {
                 let prefix = id.rsplit_once('_').unwrap().0;
                 for (_, cmd, param) in BY_ID.iter().filter(|r| r.0 == prefix) {
-                    let Some(mut answer) = self.send(&Request::new(cmd, json!({*param: id})), &[])
-                    else {
-                        continue;
+                    let req = Request::new(cmd, json!({*param: id}));
+                    let mut answer = match self.send(&req, &[]) {
+                        Ok(answer) => answer,
+                        // a refusal can quote what it refuses
+                        Err(why) => {
+                            all.push((cmd, why));
+                            continue;
+                        }
                     };
                     self.answered.borrow_mut().insert((prefix.to_owned(), *cmd));
                     if let Some(bytes) = answer["base64"].as_str() {
@@ -471,6 +477,8 @@ mod support {
             .replace("\"Hello\"", "\"canaryimported\"")
             .replace("\"Hi\"", "\"canaryquestion\"")
             .replace("chat-min", "canary-chat-id");
+        let texts = ["canaryimported", "canaryquestion", "canary-chat-id"];
+        w.guesses(texts.map(|t| blake3::hash(t.as_bytes())).to_vec());
         let params = json!({"importer": "chatgpt"});
         w.hand_in(
             command::IMPORT_RUN,
