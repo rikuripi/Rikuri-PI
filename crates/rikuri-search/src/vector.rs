@@ -2,7 +2,8 @@
 //!
 //! Declared only. No backend is chosen, nothing calls this, and full-text
 //! search does not depend on it. Whether one is built is experiment E7's
-//! answer (S01.16), which also brings the test suite every backend must pass.
+//! answer (S01.16). Every backend must pass the suite in
+//! `tests/vector_contract/`.
 //!
 //! The rules a backend must keep, by their number in ADR 0018 §1:
 //!
@@ -81,7 +82,9 @@ pub struct VectorHit {
 
 #[derive(Debug, Error)]
 pub enum VectorError {
-    /// Wrong dimension, a Secret record, or a generation that is not there.
+    /// Wrong dimension or model, a number that is not finite, a Secret
+    /// record, or a generation that is not there. A refused batch leaves
+    /// nothing behind.
     #[error("refused: {0}")]
     Refused(String),
     /// It cannot answer now; full-text search still can.
@@ -113,7 +116,8 @@ pub trait VectorIndex {
 
     /// The up to `k` nearest of the scope, whatever other spaces hold. The
     /// query's vector must be of `model`, the model the promoted generation
-    /// was made with.
+    /// was made with. A space of the scope that has no promoted generation is
+    /// an error, never an empty answer (rule 10).
     fn search(
         &self,
         scope: &SpaceScope,

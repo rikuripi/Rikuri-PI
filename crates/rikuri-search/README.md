@@ -72,7 +72,7 @@ Architecture §22, §23; ADR 0018, with the clarification of 2026-12-24 on where
 - [x] contract, and T01.08's property for this index — `tests/search.rs`; query and index internals — `src/`
 - [x] through `rikurid` — `apps/rikurid/tests/search_service.rs`; through the CLI — `apps/rikuri-cli/tests/t00_09_cli_matches_in_process.rs`
 - [ ] T01.06, T01.07 — need the retrieval corpus (S01.09)
-- [ ] the `VectorIndex` suite — S01.16
+- [x] the `VectorIndex` suite — `tests/vector_contract/`, tried in `tests/vector_index.rs` on an exact index and on planted defects; a backend, once chosen, runs it in its own test (S01.16)
 
 ## Documentation / help entry points
 
