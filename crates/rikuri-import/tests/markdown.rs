@@ -63,3 +63,46 @@ fn what_is_not_a_note_is_refused_with_its_place() {
     }
     assert_eq!(read(&Markdown, &[]).unwrap_err().code, NotRecognized);
 }
+
+/// ADR 0022 §4: a page Rikuri generated is not a note, also after an editor
+/// wrote its properties anew. What only speaks of one is, and so is a page
+/// whose owner took the mark out.
+#[test]
+fn a_generated_page_is_refused_and_a_note_about_one_is_not() {
+    let page = "---\nid: source_1\ngenerator: rikuri-projection/3\n---\n\n# Tea\n";
+    let code = |text: &str| {
+        let files = [file("Home/a.md", b"a"), file("Home/b.md", text.as_bytes())];
+        match read(&Markdown, &files) {
+            Ok(_) => None,
+            Err(e) => Some((e.code, e.item)),
+        }
+    };
+    for text in [
+        page.to_owned(),
+        page.replace("/3", "/12"),
+        page.replace('\n', "\r\n"),
+        format!("\u{feff}{page}"),
+        page.replace("rikuri-projection/3", "\"rikuri-projection/3\""),
+        page.replace("rikuri-projection/3", "'rikuri-projection/3'"),
+        page.replace("generator: ", "generator:   "),
+        page.replace("id: source_1\n", "tags:\n  - tea\n"),
+        page.replace("---\n\n", "---  \n\n"),
+        page.replace("# Tea", "# Tea\n\nMine: oolong."),
+    ] {
+        assert_eq!(code(&text), Some((NotRecognized, Some(1))), "{text:?}");
+    }
+    for text in [
+        page.replace("generator: rikuri-projection/3\n", ""),
+        page.replace("rikuri-projection/3", "pandoc"),
+        page.replace("rikuri-projection/3", "my-rikuri-projection/3"),
+        page.replace("generator:", "made with:"),
+        page.replace("generator:", "  generator:"),
+        format!("My page says:\n\n{page}"),
+        format!("---\ntitle: Pages\n---\n\n{page}"),
+        format!("---\ntitle: Pages\n---\n\n    {page}"),
+        "---\n\ngenerator: rikuri-projection/3 is what it says\n".to_owned(),
+        "generator: rikuri-projection/3\n".to_owned(),
+    ] {
+        assert_eq!(code(&text), None, "{text:?}");
+    }
+}
