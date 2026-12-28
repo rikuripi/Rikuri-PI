@@ -287,6 +287,26 @@ fn a_plan_that_does_something_else_is_refused() {
             )],
         ),
         (
+            keyed(
+                command::CONCEPT_DEPRECATE,
+                json!({"concept_id": w.candidate}),
+            ),
+            vec![
+                (
+                    Write::AcceptConcept {
+                        concept: w.candidate,
+                    },
+                    "in: status",
+                ),
+                (
+                    Write::DeprecateConcept {
+                        concept: w.accepted,
+                    },
+                    "in: status",
+                ),
+            ],
+        ),
+        (
             keyed(command::CONCEPT_UNMERGE, json!({"concept_id": w.merged})),
             vec![(
                 Write::AcceptConcept {
@@ -933,6 +953,10 @@ fn a_command_the_earlier_rows_do_not_allow_is_refused() {
         (
             (command::CONCEPT_ACCEPT, json!({"concept_id": w.accepted})),
             "was accepted but was accepted",
+        ),
+        (
+            (command::CONCEPT_DEPRECATE, json!({"concept_id": w.merged})),
+            "was deprecated but was merged",
         ),
         (
             (

@@ -52,6 +52,9 @@ pub(crate) enum Write {
     AcceptConcept {
         concept: ConceptId,
     },
+    DeprecateConcept {
+        concept: ConceptId,
+    },
     AddAlias {
         concept: ConceptId,
         alias: String,
@@ -400,6 +403,19 @@ pub(super) fn strictest(
     Ok(class)
 }
 
+/// What a new claim or relation about `nodes` inherits: [`strictest`], and for
+/// a concept also the class of those it was merged into since.
+fn inherited(tx: &Tx<'_>, scope: &SpaceScope, nodes: &[Node]) -> Result<PrivacyClass, Fail> {
+    let mut class = strictest(tx, scope, nodes)?;
+    for n in nodes {
+        if let Node::Concept(id) = *n {
+            let about = knowledge::class_about(tx, scope, id)?;
+            class = class.combine(about.ok_or_else(|| not_found("concept"))?);
+        }
+    }
+    Ok(class)
+}
+
 /// Refuses a node that is not in the scope: a mistyped ID is an error, not
 /// an empty list.
 fn require(tx: &Tx<'_>, scope: &SpaceScope, node: Node) -> Result<(), Fail> {
@@ -485,9 +501,15 @@ impl Kernel {
                     e,
                 )
             }
-            Write::AcceptConcept { concept } => {
-                let c = knowledge::accept_concept(tx, &scope, *concept)?;
-                let mut e = event("concept.accepted")?;
+            Write::AcceptConcept { concept } | Write::DeprecateConcept { concept } => {
+                let (c, kind) = if matches!(w, Write::AcceptConcept { .. }) {
+                    let c = knowledge::accept_concept(tx, &scope, *concept)?;
+                    (c, "concept.accepted")
+                } else {
+                    let c = knowledge::deprecate_concept(tx, &scope, *concept)?;
+                    (c, "concept.deprecated")
+                };
+                let mut e = event(kind)?;
                 about(&mut e, vec![c.id.into()], vec![], vec![]);
                 (
                     json!({"concept_id": c.id, "status": c.status, "event_id": e.event_id}),
@@ -535,7 +557,7 @@ impl Kernel {
                 privacy,
             } => {
                 let nodes: Vec<Node> = subjects.iter().map(|s| Node::Concept(*s)).collect();
-                let inherited = strictest(tx, &scope, &nodes)?;
+                let inherited = inherited(tx, &scope, &nodes)?;
                 let c = knowledge::create_claim(
                     tx,
                     &scope,
@@ -586,7 +608,7 @@ impl Kernel {
                 valid_to,
                 privacy,
             } => {
-                let inherited = strictest(tx, &scope, &[*from, *to])?;
+                let inherited = inherited(tx, &scope, &[*from, *to])?;
                 let class = privacy.unwrap_or(inherited);
                 // rikuri-knowledge says so of concepts and claims only
                 if class < inherited {

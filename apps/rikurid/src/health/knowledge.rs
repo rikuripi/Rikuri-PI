@@ -134,12 +134,25 @@ impl KnowledgeHistory {
             (
                 "concept.accepted",
                 Now::Concept {
-                    status: ConceptStatus::Candidate,
+                    status: ConceptStatus::Candidate | ConceptStatus::Deprecated,
                     aliases,
                     ..
                 },
             ) => Now::Concept {
                 status: ConceptStatus::Accepted,
+                merged_into: None,
+                status_before_merge: None,
+                aliases,
+            },
+            (
+                "concept.deprecated",
+                Now::Concept {
+                    status: ConceptStatus::Candidate | ConceptStatus::Accepted,
+                    aliases,
+                    ..
+                },
+            ) => Now::Concept {
+                status: ConceptStatus::Deprecated,
                 merged_into: None,
                 status_before_merge: None,
                 aliases,

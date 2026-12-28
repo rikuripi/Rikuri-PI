@@ -18,6 +18,7 @@
 //! | `space.show` | no | none |
 //! | `concept.create` | yes | [`ConceptCreate`] |
 //! | `concept.accept` | yes | [`ConceptRef`] |
+//! | `concept.deprecate` | yes | [`ConceptRef`] |
 //! | `concept.alias` | yes | [`ConceptAlias`] |
 //! | `concept.merge` | yes | [`ConceptMerge`] |
 //! | `concept.unmerge` | yes | [`ConceptRef`] |
@@ -93,6 +94,7 @@ pub const SPACE_CREATE: &str = "space.create";
 pub const SPACE_SHOW: &str = "space.show";
 pub const CONCEPT_CREATE: &str = "concept.create";
 pub const CONCEPT_ACCEPT: &str = "concept.accept";
+pub const CONCEPT_DEPRECATE: &str = "concept.deprecate";
 pub const CONCEPT_ALIAS: &str = "concept.alias";
 pub const CONCEPT_MERGE: &str = "concept.merge";
 pub const CONCEPT_UNMERGE: &str = "concept.unmerge";
@@ -161,6 +163,7 @@ pub const ALL: &[&str] = &[
     SPACE_SHOW,
     CONCEPT_CREATE,
     CONCEPT_ACCEPT,
+    CONCEPT_DEPRECATE,
     CONCEPT_ALIAS,
     CONCEPT_MERGE,
     CONCEPT_UNMERGE,
@@ -230,6 +233,7 @@ pub fn is_consequential(command: &str) -> bool {
             | SPACE_CREATE
             | CONCEPT_CREATE
             | CONCEPT_ACCEPT
+            | CONCEPT_DEPRECATE
             | CONCEPT_ALIAS
             | CONCEPT_MERGE
             | CONCEPT_UNMERGE
@@ -374,8 +378,8 @@ pub struct ConceptCreate {
     pub privacy_class: Option<PrivacyClass>,
 }
 
-/// Commands about one concept: `concept.accept`, `concept.unmerge`,
-/// `concept.forget`, `concept.show`.
+/// Commands about one concept: `concept.accept`, `concept.deprecate`,
+/// `concept.unmerge`, `concept.forget`, `concept.show`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConceptRef {
@@ -1024,6 +1028,7 @@ mod tests {
                 &SPACE_CREATE,
                 &CONCEPT_CREATE,
                 &CONCEPT_ACCEPT,
+                &CONCEPT_DEPRECATE,
                 &CONCEPT_ALIAS,
                 &CONCEPT_MERGE,
                 &CONCEPT_UNMERGE,

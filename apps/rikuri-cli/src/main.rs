@@ -232,8 +232,16 @@ enum ConceptCommand {
         #[arg(long)]
         idempotency_key: Option<String>,
     },
-    /// Confirm a candidate.
+    /// Confirm a candidate, or use a deprecated concept again.
     Accept {
+        #[arg(long)]
+        concept: String,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Mark a concept as no longer in use. Everything about it stays;
+    /// `accept` undoes it.
+    Deprecate {
         #[arg(long)]
         concept: String,
         #[arg(long)]
@@ -1073,6 +1081,14 @@ fn concept(cmd: &ConceptCommand) -> Result<Request, String> {
             idempotency_key,
         } => write(
             command::CONCEPT_ACCEPT,
+            json!({"concept_id": concept}),
+            idempotency_key,
+        ),
+        ConceptCommand::Deprecate {
+            concept,
+            idempotency_key,
+        } => write(
+            command::CONCEPT_DEPRECATE,
             json!({"concept_id": concept}),
             idempotency_key,
         ),

@@ -976,6 +976,7 @@ fn what_is_another_persons_looks_like_nothing() {
     let unit = json!({"deletion_unit_id": t.chat["deletion_unit_id"]});
     let writes = vec![
         (command::CONCEPT_ACCEPT, c(tea)),
+        (command::CONCEPT_DEPRECATE, c(tea)),
         (command::CONCEPT_UNMERGE, c(tea)),
         (command::CONCEPT_FORGET, c(tea)),
         (command::CLAIM_FORGET, json!({"claim_id": said})),
@@ -1087,6 +1088,28 @@ fn what_is_another_persons_looks_like_nothing() {
     assert!(asked > 40, "{asked}");
     assert_eq!(w.events(), events);
     assert_eq!(rows(&w), everything);
+    w.clean();
+}
+
+/// T01.18: with everything derived thrown away and built again, no row has
+/// changed, so no ID, space or author has, and every answer is the same. The
+/// search index is in memory: a start is without one.
+#[test]
+fn building_everything_derived_again_changes_nothing() {
+    let mut w = world();
+    let t = things(&w);
+    let merge = json!({"from": t.concepts[1], "into": t.concepts[0]});
+    ok(w.write(command::CONCEPT_MERGE, merge));
+    ok(w.read(command::PROJECTION_BUILD, json!({})));
+    let (before, stored) = (answers(&w, &t), rows(&w));
+    let folder = w.home().join("knowledge/projection");
+    fs::remove_dir_all(&folder).unwrap();
+    assert!(!folder.exists());
+    w.restart(NOW, Box::new(NoCrash));
+    let built = ok(w.read(command::PROJECTION_BUILD, json!({})));
+    assert!(built["written"].as_u64() > Some(3), "{built}");
+    assert_eq!(answers(&w, &t), before);
+    assert_eq!(rows(&w), stored);
     w.clean();
 }
 
