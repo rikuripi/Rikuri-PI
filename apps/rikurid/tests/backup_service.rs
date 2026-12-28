@@ -254,6 +254,10 @@ mod support {
 }
 use support::*;
 
+#[cfg(test)]
+#[path = "backup_service/orders.rs"]
+mod orders;
+
 /// T01.09, T01.13: one of every kind of thing, and it is all the same after.
 #[test]
 fn everything_comes_back() {
@@ -1768,6 +1772,7 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
 }
 
 /// Follows `steps` and checks after each one what can be read.
+#[cfg(test)]
 fn follow(steps: Vec<Step>) -> Result<(), TestCaseError> {
     let w = world();
     let away = w.dir.path().join("drawer");
