@@ -288,8 +288,12 @@ fn blocked(all: &[Blocked]) -> Value {
     some(all)
 }
 
+/// The owner's kept edits. The registry they are in holds everybody's.
 fn edits(tx: &Tx<'_>) -> Result<Vec<Versioned<ProjectionEdit>>, Fail> {
-    Ok(SqliteRepository::new().list(tx, u32::MAX)?)
+    let (_, scope) = owner_scope(tx)?;
+    let mut all = SqliteRepository::<ProjectionEdit>::new().list(tx, u32::MAX)?;
+    all.retain(|e| scope.contains(e.value.space_id));
+    Ok(all)
 }
 
 /// The two texts of an edit, or none once it is forgotten.

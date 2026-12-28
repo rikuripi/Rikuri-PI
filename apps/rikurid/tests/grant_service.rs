@@ -1024,7 +1024,7 @@ fn what_is_another_persons_looks_like_nothing() {
         (command::CONTENT_FORGET, unit),
         (
             command::IDEA_MARK,
-            json!({"idea_id": t.idea, "status": "accepted"}),
+            json!({"idea_id": t.idea, "state": "adopted"}),
         ),
         (
             command::SOURCE_UPDATE,

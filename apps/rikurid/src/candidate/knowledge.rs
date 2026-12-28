@@ -109,6 +109,7 @@ impl BeforeForget {
         for edit in SqliteRepository::<ProjectionEdit>::new().list(tx, u32::MAX)? {
             let unit = edit.value.deletion_unit_id;
             if edit.value.page.is_some_and(|p| gone.contains(&p))
+                && scope.contains(edit.value.space_id)
                 && let Some(row) = content::unit(tx, unit).map_err(content_failure)?
                 && row.forgotten_at.is_none()
             {
