@@ -104,6 +104,16 @@ The stage names below identify existing homes. The examples are proposals for th
 | 9 · Team readiness | Exercise sharing and revocation before exposing collaborative evidence. Keep personal reflections private by default. |
 | 10 · Inquiry and Discovery | Compare perspectives across literature, philosophy and other disciplines. Label analogy, contradictory evidence and open questions. Evaluate whether users can independently defend or revise the synthesis. |
 
+### Threads and tapestries
+
+A thread is a question with its sources, earlier interpretations and unresolved doubts. A tapestry is one possible answer woven from several threads. These are ways to view existing records. A passage can support competing readings without changing the original.
+
+- **Stage 2.** A writer asks why an ending feels predictable. Offer one question if invited. “What did the reader assume that the scene never actually said?” Let the author try or reject a different reading, keep both drafts or pause without saving a lesson.
+- **Stages 4 and 6.** Measure how reliably a method cites the supplied passage. Review proposed relationships under current permissions before using them across projects. Keep generated summaries separate from independent evidence.
+- **Stage 10.** In an authorized inquiry, try the same question on a design brief. Does “fast text entry” imply a physical keyboard? A tactile accessibility need could make the keyboard essential. The analogy suggests a test of input methods with the intended users. It supplies no evidence about their preferences. Show the shared assumption, where the comparison breaks and which decision the test could change.
+
+For proposed comparisons and failure cases, see [Test Strategy §22](Rikuri_Pi_Foundation0_Test_Replay_and_Acceptance_Strategy_v1.2.md#22-paideia-direction-and-future-acceptance). These examples preserve the stage order and require no new store.
+
 ## 7. First proposed study after the relevant approvals
 
 **Can a writer find and challenge a pattern in a classic?** Use an authorized edition and a writer-selected question such as whether interruptions increase during conflict. Begin with ordinary text search and manual notes. Define an interruption, inspect matched passages and counterexamples, and distinguish counts from interpretations. Link each observation to its edition and passage. Let the writer save a technique, reject an inference and apply an idea to an original scene.
