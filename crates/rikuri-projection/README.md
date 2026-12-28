@@ -62,7 +62,7 @@ None is changed.
 
 ## Architecture / ADR links
 
-Architecture §20.3, §20.3.1; PRD KNOW-005, KNOW-011, SEC-023; [ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md); [ADR 0020](../../docs/architecture/adr/0020-content-encryption-and-crypto-shredding.md); [Test Strategy](../../doc/Rikuri_Pi_Foundation0_Test_Replay_and_Acceptance_Strategy_v1.2.md) §6.3.
+Architecture §20.3, §20.3.1; PRD KNOW-005, KNOW-011, SEC-023; [ADR 0017](../../docs/architecture/adr/0017-proposed-concept-layer-and-knowledge-spaces.md); [ADR 0020](../../docs/architecture/adr/0020-content-encryption-and-crypto-shredding.md); [ADR 0022](../../docs/architecture/adr/0022-two-one-way-markdown-flows.md); [Test Strategy](../../doc/Rikuri_Pi_Foundation0_Test_Replay_and_Acceptance_Strategy_v1.2.md) §6.3.
 
 ## Threat / control links
 
@@ -104,5 +104,5 @@ This file; rustdoc; the Build Records of [step 1](../../docs/build-records/2026-
 - If a build stops after moving a page away and an editor then saves the old page there again, the edit is kept with the page that was about to be written as its base.
 - An edit of over 32 MiB, or that is not text, is left in place and reported at each build until the owner moves it.
 - A bare web address in stored text stays clickable. It is not opened by itself.
-- Importing this folder as a vault is not prevented; its pages would come in as the owner's notes, and forgetting the chat would not forget those.
+- Importing this folder as a vault is not prevented; its pages would come in as the owner's notes, and forgetting the chat would not forget those. [ADR 0022](../../docs/architecture/adr/0022-two-one-way-markdown-flows.md) §4 proposes to refuse them.
 - Creating a page needs a file system with hard links; on one without them, nothing is written and the reason is given.

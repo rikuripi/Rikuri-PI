@@ -52,7 +52,7 @@ Targets follow Stage Plan v2.1, not the historical 13-week calendar. ADR numbers
 | 0005 | Per-deletion-unit key / crypto-shredding contract. *December 23, 2026: 0005 is now the E1 decision; this contract is ADR 0020* | Stage 01 |
 | 0006 | Import source identity and re-import idempotency. *December 23, 2026: 0006 is now the Orchard decision; this one is ADR 0021* | Stage 01 |
 | 0007 | FTS5 baseline + VectorIndex boundary | Stage 01 |
-| 0008 | Two one-way Markdown flows | Stage 01 |
+| 0008 | Two one-way Markdown flows. *December 28, 2026: 0008 is now the Paideia decision; this one is ADR 0022* | Stage 01 |
 | 0009 | Context Package + instruction-authority model | Stage 02 |
 | 0010 | Hard-budget reservation and unknown-cost behavior | Stage 02 |
 | 0011 | Egress by construction + envelope assurance levels | Stage 02 contract; Stage 03 assurance evidence |
@@ -65,6 +65,7 @@ Targets follow Stage Plan v2.1, not the historical 13-week calendar. ADR numbers
 | 0019 | Sharing policy and collaboration paths (accepted December 9, 2026) | Stage 2 (document export path), Stage 6 (policy engine) |
 | 0020 | Content encryption and crypto-shredding (proposed December 23, 2026); takes the former 0005 slot | Stage 01, before imported content is stored |
 | 0021 | Import identity and repeated imports (proposed December 23, 2026); takes the former 0006 slot | Stage 01, before the first importer |
+| 0022 | Two one-way Markdown flows (proposed December 28, 2026); takes the former 0008 slot | Stage 01 |
 
 ## Supersession rule
 
