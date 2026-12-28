@@ -51,7 +51,7 @@ None of the texts or the model is in the repository.
 
 **The box** (`sealed.sh`): packages were fetched first, which runs none of their code, then built and run without network or secrets, as another user. `sealed-check.sh` tries eight forbidden things; all were refused.
 
-- The contract, the suite and the harness reached `main` with [PR 146](https://github.com/rikuripi/Rikuri-PI/pull/146), which the owner opened and merged while the measurements ran; its Ubuntu gate and macOS tests were green. The results came after it, with a tuned setting for sqlite-vec and the timing of the word search, in a pull request of their own.
+- The contract, the suite and the harness reached `main` with [PR 146](https://github.com/rikuripi/Rikuri-PI/pull/146), which the owner opened and merged while the measurements ran; its Ubuntu gate was green, and the macOS tests on `main` after it. The results came after it, with a tuned setting for sqlite-vec and the timing of the word search, in [PR 147](https://github.com/rikuripi/Rikuri-PI/pull/147), which was merged before the independent check had ended. Its corrections are in the pull request after that.
 
 ## 4. Verify
 
@@ -61,17 +61,19 @@ Cloud container, 4 cores, 15 GB of memory, Ubuntu, Rust 1.98.1. No other work ra
 
 | | sqlite-vec | LanceDB |
 | --- | --- | --- |
-| Contract suite | 18 of 18 | 18 of 18, with the strict purge below |
+| Contract suite | 18 of 18 | 18 of 18, with the strict purge below; also with each approximate index forced on, which the suite's sizes do not reach by themselves (run by the verifier) |
 | Ten people, 100,000 vectors, one with nine tenths and one with none | nothing of another person, no answer changed by the others, none too short | the same |
 | Forget, then search | not found | not found |
 | … bytes in the files before the purge | none left (with `secure_delete`; without it the IDs stay until `VACUUM`) | **all left**, in the files and in a copy made then |
 | … bytes after the purge | none | none with the strict purge; **all left with LanceDB's own `optimize`** |
-| 41 kills during build, promote, insert, forget and purge | whole each time | whole each time (3,000 vectors, and 5,000 with an approximate index) |
+| 41 kills, at times spread over build, promote, insert, forget and purge | whole each time (3,000 vectors) | whole each time (3,000 vectors, and 5,000 with an approximate index; at 5,000 none came during an insert) |
 | Built twice, 100,000 real / 1 million made-up | the same answer to 300 / 300 of 300 questions | to 292 / 299 of 300 |
 
 - **Control for the ten people:** choosing everybody's ten nearest first and filtering afterwards left a small person 0.14 of 10 hits.
 - **LanceDB's own `optimize`** keeps files with under a tenth deleted, and old versions for a week. The strict purge sets the first to zero and removes every old version at once, which LanceDB allows only while nothing else uses the table.
 - **What the scan for bytes cannot see:** LanceDB packs text, so at 20,000 vectors IDs were not visible before the forget either, and their absence later proves nothing there; in the suite's smaller files they were visible, and gone after. Its usual index keeps codes instead of vectors. The same test with an index that keeps the vectors as they are (`ivf_hnsw_flat`) showed none after the purge.
+- **Damage:** the suite overwrites or halves whole files, and both refuse those. Single changed bytes are another matter: with the signs of one stored vector flipped, both answered wrongly without an error (tried by the verifier). Neither checks what it stored.
+- **An early kill run looked broken and was not:** at 6,000 LanceDB vectors the harness asked for only 4,000 and then missed the rest. Corrected, it is whole after 41 of 41 kills (run by the verifier).
 - **Encryption (rule 5):** neither encrypts its files. Either would need an encrypted volume, or encryption of our own.
 
 ### Speed and recall
@@ -83,7 +85,7 @@ Ten nearest of 384 dimensions. Times in milliseconds, p50 / p95, with the files 
 | In memory, plain Rust, 1 thread | 0.6 / 0.8 | 15.6 / 16.4 | 153 / **165** | not measured |
 | … 4 threads | 0.3 / 0.3 | 3.8 / 4.2 | 39 / **41** | not measured |
 | sqlite-vec, as the package builds it | 4.4 / 4.5 | 52 / 53 | 516 / **521** | 532 / 591 |
-| sqlite-vec, built for AVX, unit vectors by distance | not measured | 29 / 30 | 280 / **293** | 307 / 340 |
+| sqlite-vec, built with `-DSQLITE_VEC_ENABLE_AVX -mavx`, unit vectors by distance | not measured | 29 / 30 | 280 / **293** | 307 / 340 |
 | LanceDB, `ivf_hnsw_sq` | 3.1 / 3.5 | 4.0 / 4.5 | 5.8 / **6.3** | 13 / 17 |
 
 | At 1 million, made-up | sqlite-vec | LanceDB, `ivf_hnsw_sq` | In memory |
@@ -108,7 +110,7 @@ For the first minutes of the 1 million run a second copy of it ran beside it.
 - **Recall at 10, 100,000 real:** sqlite-vec and LanceDB without an index 1.000; LanceDB `ivf_hnsw_sq` 0.997; `ivf_pq` 0.805, with its default settings, 20 probes and refine 5. Made-up vectors support no claim about recall (plan §4).
 - "Whole run" includes the exact answers the harness computes for recall, about 1.5 GB of it.
 - The contract suite fails for the AVX setting on one rule, the metric: it is right only for vectors of length 1, which the caller would have to ensure. During the 1 million run of that setting a contract check of a few seconds ran beside it.
-- 5 million was not run; the memory here does not hold the exact answers.
+- 5 million was not run. The plan has it as optional, and LanceDB took 5.3 GB at 1 million, the harness's own share included.
 
 ### Do vectors find what words do not?
 
@@ -121,7 +123,7 @@ SciFact: 693 claims, 5,183 abstracts, and people's marks of which abstract answe
 | Vectors | 0.671 | 0.898 | 0.929 |
 | Any word and vectors, fused | 0.772 | 0.922 | 0.960 |
 
-**Loosening the word search helped far more than vectors did.** These claims share many words with their abstracts, and are English and scientific; the owner's questions to old chats may not be like that. The Module Contract already leaves this question to S01.09. **It is not free:** a sentence whose every word may match is slow (the control above), so common words would have to be left out.
+**Today's word search is what fails here, and either change alone recovers most answers.** Any word is a little ahead of vectors, mostly in first place, and vectors on top of it add 0.009 at 10. Vectors on top of today's search give 0.690, 0.902 and 0.932 (measured by the verifier). These claims share many words with their abstracts, and are English and scientific; the owner's questions to old chats may not be like that. The Module Contract already leaves this question to S01.09. **It is not free:** a sentence whose every word may match is slow (the control above), so common words would have to be left out.
 
 ### What adopting one would mean here
 
@@ -155,3 +157,24 @@ Neither candidate is disqualified by the isolation or forget test. The choice is
 - **Stage Plan:** a dated note on S01.16, which stays unticked, and a partial Outcome for E7. The claim, method, kill criterion and order are unchanged.
 - **ADR 0018:** a dated section with what E7a found; the rules and the owner's decisions are unchanged.
 - **Not touched:** the guard, its policy, CI, the quality scripts, `REVIEW.md`, `AGENTS.md`.
+
+### Independent verifier, round 1, at `bc8c5dd`, with PR 146: PASS, no Important finding
+
+It read the gate's result (15 steps, pass; [CI](https://github.com/rikuripi/Rikuri-PI/pull/147) green), ran the suite and kills again, and compared the numbers with the raw logs. Nits, all corrected in the text above, the Stage Plan, ADR 0018, the suite's comments and the spike's README: loosening the word search was said to help "far more" than vectors, which the table does not show; the Stage Plan did not say that macOS is owed; what the suite does not see (small damage, an index that begins above its sizes); how the kills were spread; and seven small ones.
+
+## 5. Close Out
+
+- **Outcome:** both candidates keep the rules an index can break by itself, LanceDB with a strict purge; one of them, and exact search without a package, stay under 300 ms at 1 million as built, and sqlite-vec only when tuned. No backend is chosen.
+- **Evidence:** §4.
+- **Safety:** no product behaviour changed; no package was added to the product; public and made-up data only; third-party code ran without network. The scratch folder is on a disposable container.
+- **Limits used:** no repair cycle; one review round.
+- **Status:** E7a done, except what "Not proven" names. S01.16 stays open.
+- **Next:** S01.09, which needs at least 20 real questions from the owner; then E7b.
+
+## Skipped / Deferred — visible, never silent
+
+| Item | Disposition | Reason | Reactivation |
+| --- | --- | --- | --- |
+| Known answers, image case, macOS, open issues of the candidates | Not proven | See the table in §4 | E7b |
+| Letting a question match without all its words | Backlog | Needs the real questions, and a way to stay fast | S01.09 |
+| A check that notices small damage in a vector index | Backlog | No backend is chosen | With the first backend |

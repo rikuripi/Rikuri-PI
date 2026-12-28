@@ -229,4 +229,3 @@ impl Store for Lance {
         })
     }
 }
-
