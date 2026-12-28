@@ -88,7 +88,7 @@ Corrections only. Three nits: the new test read only the latest 20 events (it no
 ### Risk note: protected paths
 
 - **ADR 0017:** a dated clarification of §3. No decision is changed or removed.
-- **Stage Plan:** T01.17 and T01.18 ticked, a note at S01.14, which stays open. No gate, order or criterion changes.
+- **Stage Plan:** T01.17 and T01.18 ticked, a note at S01.14, ticked after the owner's answer. No gate, order or criterion changes.
 - **Not touched:** the guard, its policy, CI, the quality scripts, `REVIEW.md` and `AGENTS.md`.
 
 ## 5. Close Out
@@ -96,14 +96,14 @@ Corrections only. Three nits: the new test read only the latest 20 events (it no
 - **Outcome:** as in §1.
 - **Safety:** no live node, no new package, no schema change, nothing sent anywhere.
 - **Limits used:** two repair cycles (Clippy; the claim).
-- **Status:** waiting for the owner's merge (high-risk).
-- **Next:** the owner's answer on subject tags closes S01.14 or adds a slice to it.
+- **Status:** done. Merged by the owner on 2026-12-28 ([#140](https://github.com/rikuripi/Rikuri-PI/pull/140), `96df844`); Ubuntu and macOS green on `main`.
+- **Next:** the owner chose to leave subject tags for later (2026-12-28), which closes S01.14. A follow-up change of documents only records this and ticks it; it is routine.
 
 ## Skipped / Deferred — visible, never silent
 
 | Item | Disposition | Reason | Reactivation |
 | --- | --- | --- | --- |
-| Subject tags (`domain_ids`, the registry of domains) | With the owner | In ADR 0017 §3, never built and never recorded as open. Nothing reads them in Foundation-0 | The owner's answer |
+| Subject tags (`domain_ids`, the registry of domains) | Deferred (owner, 2026-12-28, "Leave tags for later") | In ADR 0017 §3; nothing reads them in Foundation-0 | With the first optional extractor that reads them |
 | Claims and relations that exist when their concept is merged into a stricter one | Known limit | They never change; the owner can forget one and write it again | If the owner wants a merge to say so |
 | A grant on a merged concept has the class of that concept only | Deferred | It names just that one, and nothing honors a grant | Before Stage 6 honors a grant |
 | Derived relations through the daemon | Deferred | There is no extractor yet | With the first extractor |
