@@ -71,7 +71,7 @@ A **space** is the unit that owns knowledge and carries its privacy boundary.
 
 - **Deprecated** means no longer in use. Only the owner sets it, on a candidate or an accepted concept. The concept keeps its names, claims and relations, is still found, and says what it is. Accepting it brings it back. A merge remembers it, and undoing the merge restores it.
 - **Privacy after a merge.** A new claim or relation about a concept that was merged is read as being about the one it was merged into, so it is at least as private as that one too, and as every one in between. What existed before the merge keeps its class, as claims and relations never change.
-- **`domain_ids` and the registry of domains are not built.** Whether they come with Foundation-0 or with the first optional extractor that reads them is with the owner.
+- **`domain_ids` and the registry of domains are not built.** **Chosen by the owner 2026-12-28** (decision card, "Leave tags for later"): they come with the first optional extractor that reads them, after Foundation-0. They can be added then without redoing anything.
 
 ### 4. Claim
 
