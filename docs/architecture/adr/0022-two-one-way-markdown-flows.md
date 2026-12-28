@@ -1,6 +1,6 @@
 # ADR-0022: Two one-way Markdown flows
 
-Status: Proposed 2026-12-28. The owner merging the pull request that adds it accepts it, section 4 included, which is a new rule and not built.
+Status: Accepted by the owner 2026-12-28, by merging [PR 142](https://github.com/rikuripi/Rikuri-PI/pull/142), section 4 included, which is a new rule and not built yet. Proposed the same day on those terms.
 Date: 2026-12-28
 Owners: Henry Chen (product owner, accepts); Stage 01 implementer
 Related requirements/tests: Stage Plan S01.05, S01.08, S01.12, T01.09, T01.13, T01.16; Architecture §20.3, §20.3.1; PRD KNOW-005, KNOW-011; Test Strategy §6.3; [ADR 0014](0014-backup-restore-and-lasting-forgetting.md), [ADR 0020](0020-content-encryption-and-crypto-shredding.md), [ADR 0021](0021-import-identity-and-repeated-imports.md) §7

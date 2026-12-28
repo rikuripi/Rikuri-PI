@@ -10,7 +10,7 @@
 | Stage Gate | Foundation-0 Stage 01, S01.12. Nothing here closes or claims a gate |
 | Related ADR / requirement | [ADR 0022](../architecture/adr/0022-two-one-way-markdown-flows.md) (proposed here); Architecture §20.3, §20.3.1; PRD KNOW-005, KNOW-011 |
 | Risk tier | **High-risk** by the "when unsure" rule: documentation only, but it decides how private text and forgetting are treated |
-| Status | Ready for the owner's decision |
+| Status | COMPLETE: accepted by the owner, see §5 |
 
 ## 1. Plan — Task Contract
 
@@ -62,3 +62,12 @@ Run in this cloud container, which has no live node.
 - **Safety:** no code, permission or data changed; no live node, no new package. To undo, revert the merge.
 - **Artifacts:** the scratch home and its script are removed.
 - **Next:** after the owner's decision: the status lines of ADR 0014, 0021 and 0022, and S01.12 ticked; then ADR 0022 §4 if accepted. S01.09 waits for the owner's questions.
+
+## 5. Acceptance (2026-12-28)
+
+The owner merged #142, told that merging accepts ADR 0022 with section 4. Recorded after that, in a pull request of its own (routine: it records decisions already made and changes no rule):
+
+- The status lines of ADR 0014, 0021 and 0022, and their rows and that of ADR 0020 in the ADR Starter Pack. The merges are named from GitHub: 128 to 131 and 134 for ADR 0014; 114, 116, 118, 119 and 120 for ADR 0021; all by the owner's account.
+- S01.12 ticked: every ADR it names is accepted. This closes no gate; the Stage 01 exit decision needs more than its ADRs.
+- Checked: links and anchors, `git diff --check`; CI on the pull request.
+- **Next:** ADR 0022 §4, a task of its own.
