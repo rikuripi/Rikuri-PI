@@ -63,9 +63,9 @@ Targets follow Stage Plan v2.1, not the historical 13-week calendar. ADR numbers
 | 0017 | Concept layer and knowledge spaces (proposed December 9, 2026) | Stage 01, before the `sources`/`relations` tables |
 | 0018 | Retrieval index boundary and backend experiment (accepted December 9, 2026; backend chosen by E7); takes the former "0007 — FTS5 baseline + VectorIndex boundary" slot (0007 is now RIEMS) | Stage 01 |
 | 0019 | Sharing policy and collaboration paths (accepted December 9, 2026) | Stage 2 (document export path), Stage 6 (policy engine) |
-| 0020 | Content encryption and crypto-shredding (proposed December 23, 2026); takes the former 0005 slot | Stage 01, before imported content is stored |
-| 0021 | Import identity and repeated imports (proposed December 23, 2026); takes the former 0006 slot | Stage 01, before the first importer |
-| 0022 | Two one-way Markdown flows (proposed December 28, 2026); takes the former 0008 slot | Stage 01 |
+| 0020 | Content encryption and crypto-shredding (accepted December 23, 2026); takes the former 0005 slot | Stage 01, before imported content is stored |
+| 0021 | Import identity and repeated imports (accepted December 24, 2026); takes the former 0006 slot | Stage 01, before the first importer |
+| 0022 | Two one-way Markdown flows (accepted December 28, 2026); takes the former 0008 slot | Stage 01 |
 
 ## Supersession rule
 

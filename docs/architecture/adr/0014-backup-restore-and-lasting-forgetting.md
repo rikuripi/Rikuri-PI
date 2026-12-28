@@ -1,6 +1,6 @@
 # ADR-0014: Backup, restore, and forgetting that lasts
 
-Status: Proposed 2026-12-25. The owner merging the pull request that adds it accepts it.
+Status: Accepted by the owner 2026-12-25, by merging [PR 128](https://github.com/rikuripi/Rikuri-PI/pull/128). Proposed the same day on those terms: "The owner merging the pull request that adds it accepts it." Changed since, each by a pull request the owner merged: 129, 130, 131 and 134. This line was brought up to date 2026-12-28.
 Date: 2026-12-25
 Owners: Henry Chen (product owner, accepts); Stage 01 implementer
 Related requirements/tests: Stage Plan S01.10, S01.11, S01.12, T01.10, T01.11, T01.12, T01.14, T01.15, E3, F6; Architecture §39; [ADR 0020](0020-content-encryption-and-crypto-shredding.md) §4, §8
