@@ -1,0 +1,24 @@
+# Throwaway harness of experiment E7 (Stage Plan S01.16). Its own workspace:
+# nothing here is built, tested or shipped with the product.
+[workspace]
+
+[package]
+name = "e7-retrieval"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rikuri-domain = { path = "../../crates/rikuri-domain" }
+rikuri-knowledge = { path = "../../crates/rikuri-knowledge" }
+rikuri-search = { path = "../../crates/rikuri-search" }
+rikuri-storage = { path = "../../crates/rikuri-storage" }
+rusqlite = { version = "=0.41.1", features = ["bundled"] }
+sqlite-vec = "=0.1.9"
+lancedb = { version = "=0.42.1", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+futures = "0.3"
+# The contract suite is included from crates/rikuri-search/tests.
+rikuri-testkit = { path = "../../crates/rikuri-testkit" }
+tempfile = "3"
+libc = "0.2"
