@@ -995,7 +995,9 @@ fn another_persons_space_changes_no_answer() {
 fn the_two_views_of_the_whole_machine_hold_no_words() {
     const WHOLE_MACHINE: [&str; 2] = [command::LEDGER_TAIL, command::SYSTEM_HEALTH];
     let (w, t) = beside_a_neighbour();
-    let [ledger, health] = WHOLE_MACHINE.map(|cmd| ok(w.read(cmd, json!({}))).to_string());
+    let [ledger, health] = [json!({"limit": 1000}), json!({})];
+    let ledger = ok(w.read(WHOLE_MACHINE[0], ledger)).to_string();
+    let health = ok(w.read(WHOLE_MACHINE[1], health)).to_string();
     assert!(ledger.contains(t.relation.as_str().unwrap()), "{ledger}");
     assert!(health.contains("stored item(s)"), "{health}");
     assert!(!health.contains(" 0 stored item(s)"), "{health}");

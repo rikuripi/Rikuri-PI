@@ -73,13 +73,17 @@ I will know this works when a concept can be retired and taken back through the 
 | **T01.18.** Pages thrown away and the search index lost, then both built again: no stored row and no answer changes | `building_everything_derived_again_changes_nothing` |
 
 - **Mutants** on the changed lines, at `82f22ca`, whole workspace: 54, of which 28 caught, 26 did not compile, none survived.
-- **Full gate:** first run at `6f7ad0d` **FAIL** at Clippy (`unwrap` in three test helpers); after the repair, at `b1bca30`: **PASS**, 15 steps. After the repair below: see there.
+- **Full gate:** first run at `6f7ad0d` **FAIL** at Clippy (`unwrap` in three test helpers); after the repair, at `b1bca30`: **PASS**, 15 steps. Again after the repair below, at `c0495b3`: **PASS**, 15 steps.
 
 ### Independent verifier, round 1, at `f8ff8fa`: FAIL on one claim that was too wide, no defect in the new code
 
 - **Important:** the record and the tick of T01.17 said "every read", but the test left out `ledger.tail` and `system.health` without saying so, and both show or count the other person's rows. **Repair:** the exception is named in the test, in §3 and at the tick, and has a test of its own. No behaviour changed.
 - **Nits,** corrected: the two commands the write test leaves out are named; projects and tasks are named; the outcome says "new"; one comment in `kernel/projection.rs`.
 - It ran the full gate (PASS, 15 steps), the red commit (both tests fail as recorded), 54 mutants (28 caught, 26 did not compile, none survived) and the real programs.
+
+### Independent verifier, round 2, at `c0495b3`: PASS
+
+Corrections only. Three nits: the new test read only the latest 20 events (it now reads all; the test and Clippy ran again, and CI runs the whole gate on it), the gate result was missing here (added), and the ledger also shows types, times and classes, not only IDs and counts.
 
 ### Risk note: protected paths
 
