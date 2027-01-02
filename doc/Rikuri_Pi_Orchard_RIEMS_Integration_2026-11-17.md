@@ -23,7 +23,7 @@ The current Orchard v0.3 remains a *bounded one-Codex-worker prototype*. There i
 
 - **Orchard M2/M3:** Keep the existing review/apply contract, policy boundaries, reliability tests and one-worker defaults. Collect compatible evidence; do not launch a parallel team.
 - **Rikuri product Stage 4:** Compare model/tool routing and measured single-worker strategies; learned selection remains gated.
-- **Rikuri product Stage 6:** Qualify outcome-driven team selection, dependency-aware orchestration, and strategy replanning against deterministic/single-agent baselines.
+- **Rikuri product Stage 6:** Qualify outcome-driven team selection, dependency-aware orchestration, and strategy replanning against deterministic/single-agent baselines. See the [organizational intelligence research plan](research/riems/organizational-experiments.md) for proposed tests of delegation, dissent, independent evaluation and leadership succession. Implementation is deferred to this stage and requires separate approval.
 - **Rikuri product Stage 7:** Qualify trusted mesh placement, fairness and privacy isolation separately.
 
 **Failure gate:** A strategy that costs more, delays verification, increases conflicts, weakens privacy or cannot meet explicit acceptance must be rejected or returned to the user as a transparent tradeoff, not presented as a smarter workforce.
