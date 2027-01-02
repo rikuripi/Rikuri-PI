@@ -57,6 +57,20 @@ Score output blind to titles and experimental condition where feasible. Then ins
 
 Only later consider competing simulated firms. Results about AI teams alone cannot establish how people or economies behave.
 
+## Follow-up study — does the fix create a bigger problem?
+
+**Solve the user's problem and check what the solution changes elsewhere.** A faster component can leave the whole system worse off. For example, a local model might shorten review time while consuming the memory a node needs to stay responsive.
+
+Test whether Orchard can spot an alternative the user did not know to ask about, then reject it when the evidence favors the existing design.
+
+1. Define the desired outcome in plain language. Set limits for neighboring workloads, correctness, privacy, downtime, cost and operator effort before comparing tools. Include a task where leaving the system alone is the best answer.
+2. Give one team the current implementation to improve. Give another the same constraints and permission to reconsider the architecture, language, runtime or model. Compare both with the unchanged baseline on identical hardware and representative workloads. Include a reviewer independent of the maintainers.
+3. Use public release and roadmap checks to find candidates. Distinguish announced features from shipped ones. Record source, date, version, license, hardware support and uncertainties. For local models, record quantization, context, peak memory and verified task results. Test the assigned agent's competence with a working sample.
+4. Prototype one replaceable component in isolation. Measure end-to-end outcomes under normal load and failure, including resource contention, maintenance burden and new dependencies. Have a fresh worker reproduce the result and restore the previous version from retained artifacts. Verify data and behavior after rollback.
+5. Recommend **keep, tune, pilot, migrate or wait**. Explain the tradeoff to a novice. When waiting, name the blocker and a concrete trigger for retesting. For migration, document the smallest reversible step, stop conditions and required approval. A release announcement alone authorizes no change.
+
+Have the isolated evaluator check whether each team noticed downstream harm, preserved the user's constraints and justified switching costs. Record rejected alternatives and the evidence that would reverse the decision so later agents can revisit it without inheriting a preference for a particular tool.
+
 ## Decision after each study
 
 Record the protocol, versions, evidence, negative findings, limits and recommendation in the existing project evidence system. Prefer the simplest strategy meeting the user's outcome contract. Promote a practice only after independent replication on held-out work, explicit review of tradeoffs and the authorization required under RIEMS-007 through RIEMS-009. Keep the previous strategy available for rollback. Experimental scores never change production authority, security controls or routing automatically.
