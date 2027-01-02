@@ -1,0 +1,17 @@
+# Build record — RIEMS organizational research
+
+2027-01-01 · Codex · `docs/riems-organizational-experiments` · Routine documentation · ADR 0007
+
+## Plan
+
+1. **Outcome.** Preserve the owner's management goal and a falsifiable experiment plan for product Stage 6.
+2. **Scope.** Add one research note and link it from the Orchard integration plan. No runtime, authority, data, interface, release gate or current stage change.
+3. **Done when.** Verify the Markdown links, whitespace and three-file scope. Record the PR checks separately.
+4. **Authority.** Owner approved documentation now via GitHub branch and PR. Routine prose only, no independent code review required.
+5. **Limits.** One task, at most two repairs and two review rounds. No experiments, deployment or merge.
+
+## Baseline and review
+
+ADR 0007 assigns team selection to product Stage 6. The integration plan preserves one-worker Orchard operation. The new note should distinguish existing baseline evidence from proposed tests and keep independent acceptance separate from organizational evaluation.
+
+Verification pending. Revert the documentation change as a unit to withdraw the proposal.
